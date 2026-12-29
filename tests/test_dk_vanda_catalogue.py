@@ -194,17 +194,12 @@ def test_station_origins_round_trip_the_projected_coordinates():
 
 
 def test_catalogue_enrollment_is_now_declared():
-    """dk_vanda joined ORIGIN_GATE_ENROLLED_PROVIDERS once catalogue publication
-    was unblocked (Effort #800, step 5: terms of use are now established, see
-    origins.py and research/dk-vanda-source-access.md's "Terms and attribution:
-    resolved (2026-11-14)" section); enforce_catalogue_origins must accept a
-    correctly declared mapping rather than refusing on enrollment alone, the
-    way it did before this step (see git history for that prior assertion)."""
-    from rivretrieve._internal.catalogue_origins import ORIGIN_GATE_ENROLLED_PROVIDERS, enforce_catalogue_origins
+    from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
     from rivretrieve._internal.primitives import ProviderId
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
     from rivretrieve._internal.providers.dk_vanda.origins import STATION_CATALOGUE_ORIGINS
 
-    assert ProviderId("dk_vanda") in ORIGIN_GATE_ENROLLED_PROVIDERS
+    assert "dk_vanda" in BUILTIN_PROVIDER_IDS
     native = station_native_table([station("A")], retrieved_at=RetrievedAt(datetime(2026, 11, 9, tzinfo=UTC)))
     _, stations, _ = catalogue_tables(native, pl.DataFrame(schema=ASSOCIATION_SCHEMA), checked_on=date(2026, 11, 9))
     enforce_catalogue_origins(ProviderId("dk_vanda"), STATION_CATALOGUE_ORIGINS, native, stations)

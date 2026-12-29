@@ -20,13 +20,8 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers import plugin as plugin_module
-from rivretrieve._internal.providers import registration
-from rivretrieve._internal.providers.registration import (
-    BulkStore,
-    ProviderDeclaration,
-    register_lazy_manifest,
-    register_manifest,
-)
+from rivretrieve._internal.providers.plugin import register_lazy_plugins, register_plugins
+from rivretrieve._internal.providers.registration import BulkStore
 from rivretrieve._internal.registry import ProviderRegistry, _registry
 from rivretrieve._internal.store import StoreRoot
 from rivretrieve._internal.store.lifecycle import StoreLifecycleError
@@ -206,7 +201,7 @@ def test_resolve_store_root_canonicalises_registered_paths_and_keeps_remote_unto
     assert discovery._resolve_store_root("zz_bulk", remote) is remote
 
 
-def test_register_manifests_resolve_cache_root_without_following_managed_entries(
+def test_register_plugins_resolve_cache_root_without_following_managed_entries(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     stub_packaged_catalogue_artifact,
@@ -220,38 +215,32 @@ def test_register_manifests_resolve_cache_root_without_following_managed_entries
     cat_dir = synthetic_provider.catalogue_dir(spec)
     plugin = build_bulk_plugin(spec, cat_dir)
     expected = StoreRoot(real_cache / "zz_bulk" / "store")
-
-    bulk_decl = ProviderDeclaration(
-        catalogue=plugin.catalogue,
-        observations=plugin.observations,
-        service_policies=plugin.service_policies,
-    )
-    assert isinstance(bulk_decl.observations, BulkStore)
+    assert isinstance(plugin.observations, BulkStore)
 
     lazy_reg = ProviderRegistry()
-    register_lazy_manifest(lazy_reg, ("zz_bulk",), declaration_loader=lambda _: bulk_decl, cache_root=cache_link)
+    register_lazy_plugins(lazy_reg, ("zz_bulk",), plugin_loader=lambda _: plugin, cache_root=cache_link)
     assert lazy_reg.get("zz_bulk")._store_root == expected
 
     eager_reg = ProviderRegistry()
-    register_manifest(
+    register_plugins(
         eager_reg,
         ("zz_bulk",),
-        declaration_loader=lambda _: bulk_decl,
+        plugin_loader=lambda _: plugin,
         artifact_loader=lambda _: stub_packaged_catalogue_artifact("zz_bulk"),
         cache_root=cache_link,
     )
     assert eager_reg.get("zz_bulk")._store_root == expected
 
-    monkeypatch.setattr(registration, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
+    monkeypatch.setattr(plugin_module, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
     default_lazy = ProviderRegistry()
-    register_lazy_manifest(default_lazy, ("zz_bulk",), declaration_loader=lambda _: bulk_decl)
+    register_lazy_plugins(default_lazy, ("zz_bulk",), plugin_loader=lambda _: plugin)
     assert default_lazy.get("zz_bulk")._store_root == expected
 
     default_eager = ProviderRegistry()
-    register_manifest(
+    register_plugins(
         default_eager,
         ("zz_bulk",),
-        declaration_loader=lambda _: replace(bulk_decl),
+        plugin_loader=lambda _: replace(plugin),
         artifact_loader=lambda _: stub_packaged_catalogue_artifact("zz_bulk"),
     )
     assert default_eager.get("zz_bulk")._store_root == expected
@@ -275,7 +264,6 @@ def test_cache_status_recover_and_clear_under_symlinked_default_cache(
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("RIVRETRIEVE_CACHE_DIR", raising=False)
-    monkeypatch.setattr(registration, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
     monkeypatch.setattr(plugin_module, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
     monkeypatch.setattr(discovery, "user_cache_dir", lambda *args, **kwargs: str(cache_link))
     monkeypatch.setattr(discovery, "_DEFAULT_PROVIDER_REGISTRATION_ENABLED", False)

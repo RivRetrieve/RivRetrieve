@@ -633,20 +633,6 @@ def test_cached_schema_validators_preserve_compiled_and_accumulated_refusals(tmp
         validate_store(StoreRoot(accumulated), ProviderId("fixture_live"))
     assert raised2.value.refusal.defect == "manifest.type:built_at"
 
-    # MLIT revision 11 requires prerequisite_acquisition_ids on source calls.
-    mlit = tmp_path / "mlit"
-    shutil.copytree(FIXTURES / "accumulated" / "valid_native_rows", mlit)
-    mlit_manifest = _manifest(mlit)
-    mlit_manifest["provider_id"] = "jp_mlit"
-    for item in mlit_manifest["series"]:
-        item["provider_id"] = "jp_mlit"
-    mlit_manifest["source_calls"] = [{"call_id": "c1"}]
-    _write_manifest(mlit, mlit_manifest)
-    with pytest.raises(ObservationStoreRefusedError) as mlit_err:
-        validate_store(StoreRoot(mlit), ProviderId("jp_mlit"))
-    assert mlit_err.value.refusal.kind is StoreRefusalKind.INCOMPATIBLE
-    assert "clear_cache before refreshing" in mlit_err.value.refusal.defect
-
 
 def test_metadata_relation_defects_preserve_exact_refusal_strings(tmp_path: Path) -> None:
     def prepare_valid(name: str) -> tuple[Path, dict[str, object]]:

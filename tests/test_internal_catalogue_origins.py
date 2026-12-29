@@ -8,7 +8,6 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal.catalogue_origins import (
-    ORIGIN_GATE_ENROLLED_PROVIDERS,
     Authored,
     AuthoredValue,
     Documented,
@@ -267,58 +266,14 @@ def test_catalogue_origin_forms_never_compare_equal_to_each_other() -> None:
     assert Documented(DocumentedValue(value), Evidence(value)) != NotPublished(Evidence(value))
 
 
-def test_origin_gate_retains_registered_and_deferred_providers() -> None:
-    expected = frozenset(
-        {
-            ProviderId("ar_ina"),
-            ProviderId("ar_snih"),
-            ProviderId("at_ehyd"),
-            ProviderId("au_bom"),
-            ProviderId("ba_fhmzbih"),
-            ProviderId("be_wal"),
-            ProviderId("bg_nimh"),
-            ProviderId("br_ana"),
-            ProviderId("ca_eccc"),
-            ProviderId("ch_foen"),
-            ProviderId("cl_dga"),
-            ProviderId("co_ideam"),
-            ProviderId("cz_chmi"),
-            ProviderId("de_bayern"),
-            ProviderId("de_niwis"),
-            ProviderId("de_pegelonline"),
-            ProviderId("de_rlp"),
-            ProviderId("dk_vanda"),
-            ProviderId("ee_est"),
-            ProviderId("es_aca"),
-            ProviderId("es_cedex"),
-            ProviderId("fi_syke"),
-            ProviderId("fr_hubeau"),
-            ProviderId("fr_hydroportail"),
-            ProviderId("ie_opw"),
-            ProviderId("il_iwa"),
-            ProviderId("is_imo"),
-            ProviderId("it_arpae"),
-            ProviderId("it_bolzano"),
-            ProviderId("it_piemonte"),
-            ProviderId("it_sir"),
-            ProviderId("lt_lhmt"),
-            ProviderId("lv_lvgmc"),
-            ProviderId("nl_rws"),
-            ProviderId("no_nve"),
-            ProviderId("pe_senamhi"),
-            ProviderId("pl_imgw"),
-            ProviderId("se_smhi"),
-            ProviderId("si_arso"),
-            ProviderId("th_thaiwater"),
-            ProviderId("uk_ea"),
-            ProviderId("uk_nrfa"),
-            ProviderId("us_usgs"),
-        }
-    )
+def test_origin_gate_covers_all_discovered_builtin_providers() -> None:
+    from rivretrieve._internal.provider_discovery import discover_provider_ids
+
+    discovered = frozenset(map(ProviderId, discover_provider_ids()))
     registered = frozenset(map(ProviderId, rr.providers().get_column("provider_id").to_list()))
 
-    assert expected == ORIGIN_GATE_ENROLLED_PROVIDERS
-    assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS
+    assert registered == discovered
+    assert len(discovered) > 0
 
 
 @pytest.mark.derived("src/rivretrieve/_internal/providers/pl_imgw/catalogue/native.parquet")

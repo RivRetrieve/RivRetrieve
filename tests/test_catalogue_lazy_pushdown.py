@@ -1056,15 +1056,12 @@ def test_extract_bundle_provenance_enforces_non_null_sha256_provider_scope_and_z
     extra_zip = _rewrite_zip_bundle(default_sel, extra_entries={"rogue.txt": b"evil"})
     with pytest.raises(ValueError, match="unexpected|missing"):
         rr.bundle_provenance(extra_zip)
-    bad_pub_id = _rewrite_zip_bundle(
-        rr.to_bundle(
-            rr.find(provider="fr_hubeau", quantity="discharge", frequency="P1D", statistic="mean"),
-            include_provenance=False,
-        ),
-        manifest_mutator=lambda d: d.update({"publication_service": "wrong"}),
+    extra_manifest_key = _rewrite_zip_bundle(
+        default_sel,
+        manifest_mutator=lambda d: d.update({"unexpected_key": "value"}),
     )
-    with pytest.raises(ValueError, match="publication_service"):
-        rr.bundle_provenance(bad_pub_id)
+    with pytest.raises(ValueError, match="schema"):
+        rr.bundle_provenance(extra_manifest_key)
 
     # 3. Result bundles must enforce non-null SHA-256, provider containment, and ZIP/publication checks.
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))

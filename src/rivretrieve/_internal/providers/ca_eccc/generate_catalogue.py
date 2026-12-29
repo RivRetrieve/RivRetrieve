@@ -20,7 +20,6 @@ if TYPE_CHECKING:
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
@@ -541,46 +540,6 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
     return SourceDescriptions(
         provider_id=str(PROVIDER_ID),
         descriptions=tuple(source_description(product) for product in artifact.products["product_id"]),
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedCaEcccCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-) -> None:
-    """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .config import config as source_config
-    from .origins import (
-        STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
-        STATION_METADATA_NOTICE,
-        TRANSFORMATION_IMPLEMENTATIONS,
-    )
-
-    if build_inputs is None or native_table is None:
-        raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
-
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        transformation_implementations=TRANSFORMATION_IMPLEMENTATIONS,
-        source_config=source_config,
-        source_describer=describe_catalogue,
-        products_parquet_statistics=False,
     )
 
 

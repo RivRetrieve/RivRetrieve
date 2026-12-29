@@ -1,4 +1,4 @@
-"""Boundary-probe run : (DeclaredProvider | ProviderPlugin)* × (LiveProbe | StoreProbe)* → ProbeResult* | BoundaryProbeContractError."""
+"""Boundary-probe run : ProviderPlugin* × (LiveProbe | StoreProbe)* → ProbeResult* | BoundaryProbeContractError."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import polars as pl
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.plugin import ProviderPlugin
-from rivretrieve._internal.providers.registration import BulkStore, DeclaredProvider, LiveStages, ProviderKind
+from rivretrieve._internal.providers.registration import BulkStore, LiveStages, ProviderKind
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.store import StoreQuery, read_store
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
@@ -23,7 +23,7 @@ LAST_WALL_CLOCK_TIME = "last_wall_clock_time"
 BOUNDARY_ASSERTIONS = frozenset({READING_COUNT, FIRST_WALL_CLOCK_TIME, LAST_WALL_CLOCK_TIME})
 
 type ProviderProduct = tuple[ProviderId, ProductId]
-type BoundaryProvider = DeclaredProvider | ProviderPlugin
+type BoundaryProvider = ProviderPlugin
 type ProbeRunner = Callable[[ReplayTransport], pl.DataFrame]
 
 
@@ -204,20 +204,18 @@ def _provider_product(value: object) -> ProviderProduct:
 def _normalize_providers(
     declared: BoundaryProvider | Iterable[BoundaryProvider],
 ) -> tuple[BoundaryProvider, ...]:
-    if isinstance(declared, DeclaredProvider | ProviderPlugin):
+    if isinstance(declared, ProviderPlugin):
         return (declared,)
     if isinstance(declared, str | bytes) or not isinstance(declared, Iterable):
-        raise TypeError("declared provider must be DeclaredProvider or ProviderPlugin")
+        raise TypeError("declared provider must be ProviderPlugin")
     items = tuple(declared)
-    if any(not isinstance(item, DeclaredProvider | ProviderPlugin) for item in items):
-        raise TypeError("declared provider must be DeclaredProvider or ProviderPlugin")
+    if any(not isinstance(item, ProviderPlugin) for item in items):
+        raise TypeError("declared provider must be ProviderPlugin")
     return items
 
 
 def _provider_observations(item: BoundaryProvider) -> ProviderKind:
-    if isinstance(item, ProviderPlugin):
-        return item.observations
-    return item.declaration.observations
+    return item.observations
 
 
 def run_manifest_boundary_probes(

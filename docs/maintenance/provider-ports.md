@@ -70,12 +70,11 @@ explicitly approves the completed port.
 ## Keep provider ports out of the shared engine
 
 Provider ports must not modify shared-engine code. Keep `port/<provider>` changes
-inside the provider's own package (`src/rivretrieve/_internal/providers/<provider>/`),
-the standard provider registration and enrollment entries
-(`src/rivretrieve/_internal/provider_manifest.py`,
-`src/rivretrieve/_internal/catalogue_origins.py`,
-`src/rivretrieve/_internal/catalogues/artifact.py`), and the corresponding tests
-and documentation.
+inside the provider's own package (`src/rivretrieve/_internal/providers/<provider>/`,
+including its `plugin.py` and `catalogue_build.py` entry points) and the corresponding
+tests and documentation. Built-in providers are discovered automatically from
+`plugin.py` markers, so adding a provider does not edit central manifest or
+certification lists.
 
 When a provider port requires new shared-engine capability or a shared-contract
 change:
@@ -159,8 +158,8 @@ source interpretations apply to another publication.
 
 ### 1. Source, scope and access
 
-**Build toward:** a provider declaration with the appropriate access kind,
-credentials and publication identity.
+**Build toward:** a provider plugin with the appropriate access kind, countries,
+credentials, and service policies.
 
 Establish who measures and publishes the data, relevant products and geographical
 scope, available routes, access conditions, terms and attribution. Obtain small
@@ -179,7 +178,12 @@ directly before drafting external correspondence; a publisher's own data catalog
 often states a licence, in seconds, where a support request would take much
 longer.
 
-[`ProviderDeclaration`](../../src/rivretrieve/_internal/providers/registration.py)
+[`ProviderPlugin`](../../src/rivretrieve/_internal/providers/plugin.py)
+declares `provider_id`, `countries`, `catalogue`, `observations`,
+`required_credentials`, `optional_credentials`, `credential_headers`
+(`CredentialHeaderBinding`), `credential_exchange` (`CredentialExchangeBinding`),
+and `service_policies`. Its `observations` field (defined in
+[`registration.py`](../../src/rivretrieve/_internal/providers/registration.py))
 selects `LiveStages` for on-demand acquisition, `BulkStore` for explicit download
 and compilation, or `CatalogueOnly` for discovery without observation retrieval.
 “Live” includes historical service requests; it does not mean only current readings.
@@ -198,17 +202,61 @@ Check whether a field describes a station, sensor or series. Do not infer observ
 availability from a station listing or turn unknown coverage into a promise.
 
 Use the [catalogue schemas](../../src/rivretrieve/_internal/catalogues/schemas.py)
-and the shared catalogue publication helpers:
+and the shared catalogue plugin and publication helpers:
 
-- **Publication and verification:** `publish_catalogue_dir` and
-  `build_catalogue_metadata(..., extra_files=...)` in
-  [`publication.py`](../../src/rivretrieve/_internal/catalogues/publication.py) write
-  format version 4 (`format.json` with `provenance_sha256`), columnar discovery and
-  series Parquets (`products.parquet`, `stations.parquet`, `station_products.parquet`,
-  `source_series.parquet`, `physical_facts.parquet`, `series_claims.parquet`,
-  `station_metadata.parquet`), `metadata_fields.json`, `provider.json`,
-  `provenance.json`, the five `provenance_*.parquet` relation tables,
-  and `croissant.json`. Use `load_verified_catalogue_json` in
+- **Offline catalogue build plugin (`catalogue_build.py`):** every provider defines
+  `CATALOGUE_PLUGIN` as a
+  [`CatalogueBuildPlugin`](../../src/rivretrieve/_internal/catalogues/plugin.py)
+  and publishes through `publish_catalogue_plugin` and
+  [`run_catalogue_cli`](../../src/rivretrieve/_internal/catalogues/cli.py).
+  Standard `generate_catalogue.py` CLI entry points delegate directly to
+  `run_catalogue_cli(CATALOGUE_PLUGIN, argv)`. Providers with extra capture or
+  materialization subcommands (for example `de_pegelonline`, `lv_lvgmc`, and
+  `no_nve`) wrap `run_catalogue_cli` with a thin CLI shim; `pl_imgw` invokes
+  `publish_catalogue_plugin` directly from its own CLI entry point.
+  - **Convention defaults:** omit `private_declarations`, `build_code_reference`,
+    `builder_declaration`, `origins_declaration`, and `metadata_fields_declaration`
+    when the provider follows standard paths. The plugin resolves
+    `maintenance/catalogue/<provider>/station_metadata.json` to
+    `declarations/<provider>/station_metadata.json` (when listed in
+    `declaration_locations`), `catalogue_build.py:CATALOGUE_PLUGIN`,
+    `generate_catalogue.py:build_catalogue`,
+    `origins.py:build_acquisition_provenance`, and
+    `origins.py:STATION_METADATA_FIELDS` automatically. Override only the fields
+    that differ.
+  - **Lifecycle split:** keep `native_only` (running before archive adoption from
+    raw captures alone and writing `native.parquet`), `prepare_inputs` (loading
+    verified native and supporting inputs into `PreparedCatalogueInputs`), and
+    `verify_inputs_for_publish` (pre-publication checks run only during
+    publication) separate. The CLI enforces native table SHA-256 and byte-size
+    digests unconditionally whenever `--native` is passed. Use
+    `load_verified_selection_declaration` or
+    `selection_document_supporting_inputs_resolver` for multi-source
+    `supporting_inputs_resolver` hooks instead of duplicating receipt checks.
+  - **Source descriptions:** supply `BuiltCatalogue.source_descriptions` directly
+    when building in memory, or configure `source_config_loader` and
+    `source_mappings_loader` for mapped products. Use `source_describer` only when
+    descriptions must be derived from the assembled `PackagedCatalogArtifact`.
+  - **Opt-in special-case hooks:** set `EvidenceScopes.adapter_scopes` to override
+    the scopes staged when origin-gate adapter tests invoke `prepare_inputs` (for
+    example, `us_usgs` staging only its handoff directory). Set
+    `EvidenceScopes.recording_scopes` on non-`uses_input_receipt` providers whose
+    retained recording directories differ from `certification_scopes` (for example,
+    `br_ana` and `fr_hydroportail`; otherwise `recording_scopes` falls back to
+    `certification_scopes`). Set `verify_build_inputs` for custom
+    `CatalogueBuildInputs` checks before `build`, `governing_support_resolver` for
+    archive governing-support bindings, and `project_native_for_origins` when
+    origin certification evaluates a projected native table (such as filtering
+    fluviometric stations in `br_ana`).
+- **Publication and verification:** `publish_catalogue_plugin` delegates to
+  `publish_catalogue_dir` and `build_catalogue_metadata(..., extra_files=...)` in
+  [`publication.py`](../../src/rivretrieve/_internal/catalogues/publication.py),
+  writing format version 4 (`format.json` with `provenance_sha256`), columnar
+  discovery and series Parquets (`products.parquet`, `stations.parquet`,
+  `station_products.parquet`, `source_series.parquet`, `physical_facts.parquet`,
+  `series_claims.parquet`, `station_metadata.parquet`), `metadata_fields.json`,
+  `provider.json`, `provenance.json`, the five `provenance_*.parquet` relation
+  tables, and `croissant.json`. Use `load_verified_catalogue_json` in
   [`verified_json.py`](../../src/rivretrieve/_internal/catalogues/verified_json.py) to
   read extra packaged JSON files verified against `croissant.json`.
 - **Products and input/output guards:** use `product_row` in
@@ -473,13 +521,18 @@ alongside implementation. Return to research when code would otherwise encode an
 unsupported assumption.
 
 The [plugin example](../../src/rivretrieve/_internal/providers/lt_lhmt/plugin.py)
-and [manifest](../../src/rivretrieve/_internal/provider_manifest.py) show
-registration. Keep `plugin.py` (or legacy `declaration.py`) free of eager `fetch`, `parse`, `bulk`,
-`config`, or `stage` imports by passing lazy callables through
-`LiveStages(stages_loader=...)` or `BulkStore(config_loader=...)` so discovery
-commands load only catalogues and headers. Legacy module-level `fetch(...)` wrappers and
-per-provider `issue_codes.py` modules are retired: planners expose `SourceRequestPlanner`
-directly and emit canonical string issue codes.
+shows `ProviderPlugin` registration (`PLUGIN = ProviderPlugin(...)`). Built-in
+providers are discovered dynamically from `plugin.py` markers via
+[`provider_discovery.py`](../../src/rivretrieve/_internal/provider_discovery.py);
+no central manifest edit is required. Keep `plugin.py` free of eager `fetch`,
+`parse`, `bulk`, `config`, `stage`, or `catalogue_build` imports by passing lazy
+callables through `LiveStages(stages_loader=...)` or
+`BulkStore(config_loader=...)` so discovery commands load only catalogues and
+headers, and keep runtime modules separate from offline maintainer modules
+(`catalogue_build.py`, `generate_catalogue.py`, `origins.py`). Legacy module-level
+`fetch(...)` wrappers and per-provider `issue_codes.py` modules are retired:
+planners expose `SourceRequestPlanner` directly and emit canonical string issue
+codes.
 
 Write live parsers using the columnar Polars pattern:
 
@@ -557,9 +610,13 @@ repository's dynamic per-provider check
 `uv run python docs/scripts/metadata_fields.py --check` in `RivRetrieve` to
 confirm `docs/station-metadata.md` matches the packaged `metadata_fields.json`
 catalogs.
-Verify relevant cache/store behavior, catalogue lineage, lazy declaration imports,
+Verify relevant cache/store behavior, catalogue lineage, lazy plugin imports,
 columnar pushdown contracts in `tests/test_catalogue_lazy_pushdown.py`, and
-distribution contents. When discovery or catalogue layout changes, also check
+distribution contents. For source-independent provider and catalogue-plugin tests,
+reuse the shared builders in `tests/_synthetic/` (including `RetainedArchiveBuilder`
+in [`tests/_synthetic/archive.py`](../../tests/_synthetic/archive.py) for staging
+offline mock archives, receipts, support references, and `--native-only` handoffs).
+When discovery or catalogue layout changes, also check
 cold-process latency and memory in `tests/benchmarks/catalogue_discovery.py`.
 
 For national or federated providers spanning multiple time zones, DST regimes,

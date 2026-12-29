@@ -267,8 +267,8 @@ def write_synthetic_v4_catalogue(
         build=CodeReference(
             repository=repo,
             revision=rev,
-            repository_path=f"src/rivretrieve/_internal/providers/{provider_id}/generate_catalogue.py",
-            symbol="write_catalogue",
+            repository_path=f"src/rivretrieve/_internal/providers/{provider_id}/catalogue_build.py",
+            symbol="CATALOGUE_PLUGIN",
         ),
         declarations=(
             CodeReference(

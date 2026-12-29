@@ -18,7 +18,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     verified_provider_terms,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
@@ -745,47 +744,6 @@ def validate_generated_catalogue(
 ) -> PackagedCatalogArtifact:
     return packaged_catalogue_artifact_from_components(
         provider_info, products, stations, station_products, acquisition_provenance=provenance, on_issue="raise"
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedNoNveCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-) -> None:
-    """Write a catalogue using adopted build inputs and its verified native table."""
-    from functools import partial
-
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .catalogue_series import describe_catalogue
-    from .config import config as source_config
-    from .origins import (
-        STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
-        STATION_METADATA_NOTICE,
-    )
-
-    if build_inputs is None or native_table is None:
-        raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
-
-    artifact = catalogue.public_artifact
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=artifact.provider_info,
-        products=artifact.products,
-        stations=artifact.stations,
-        station_products=artifact.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        source_config=source_config(),
-        source_describer=partial(describe_catalogue, native=catalogue.source_native),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-        station_metadata_notice=STATION_METADATA_NOTICE,
     )
 
 

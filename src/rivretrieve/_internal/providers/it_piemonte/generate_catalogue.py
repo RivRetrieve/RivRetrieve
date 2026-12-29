@@ -17,7 +17,6 @@ import polars as pl
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
-    CatalogueBuildInputs,
     FactBinding,
     NativeTableIdentity,
     RecordingReference,
@@ -36,13 +35,10 @@ from rivretrieve._internal.catalogues.schemas import (
     validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
 from .origins import (
     PROVIDER_NAME,
-    STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_NOTICE,
 )
 from .plugin import PROVIDER_ID
 from .series import (
@@ -1111,45 +1107,6 @@ def serialize_station_codes_json(native_table: NativeTable) -> bytes:
     return (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def write_catalogue(
-    catalogue: GeneratedItPiemonteCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: tuple[StationMetadataField, ...] = (),
-) -> None:
-    """Publish deterministic v4 ARPA Piemonte catalogue tables, metadata, ``station_codes.json``, and descriptor."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .origins import STATION_METADATA_FIELDS
-    from .station_metadata import project_station_metadata
-
-    station_codes_bytes = serialize_station_codes_json(native_table)
-    station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=metadata_fields or STATION_METADATA_FIELDS,
-        station_metadata=station_metadata,
-        metadata_field_catalog=field_catalog,
-        metadata_implementation=(
-            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
-            "project_station_metadata",
-        ),
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
-        extra_files={"station_codes.json": station_codes_bytes},
-    )
-
-
 def main(argv: list[str] | None = None) -> int:
     """Compose a derived native table or full v3 catalogue offline from selected originals."""
     from rivretrieve._internal.catalogues.cli import run_catalogue_cli
@@ -1173,7 +1130,6 @@ __all__ = [
     "read_original",
     "serialize_station_codes_json",
     "station_native_table",
-    "write_catalogue",
 ]
 
 

@@ -1,4 +1,4 @@
-"""public credential boundary : Selection × CredentialSources × ProviderDeclaration → ObservationResult."""
+"""public credential boundary : Selection × CredentialSources × ProviderPlugin → ObservationResult."""
 
 from __future__ import annotations
 
@@ -927,25 +927,35 @@ def test_usgs_optional_key_resolution_and_origin_isolation(
 @pytest.mark.parametrize("credentials", [["TOKEN"], ("",), ("lowercase",), ("TOKEN", "TOKEN"), (1,)])
 def test_malformed_optional_credentials_are_refused(tmp_path, credentials):
     from rivretrieve._internal.issues import FatalContractError
-    from rivretrieve._internal.providers.registration import CatalogueOnly, ProviderDeclaration, load_manifest
+    from rivretrieve._internal.providers.plugin import ProviderPlugin, load_all_provider_plugins
+    from rivretrieve._internal.providers.registration import CatalogueOnly
 
-    declaration = ProviderDeclaration(tmp_path, CatalogueOnly(), optional_credentials=credentials)
+    plugin = ProviderPlugin(
+        provider_id="xx_test",
+        countries=("ZZZ",),
+        catalogue=tmp_path,
+        observations=CatalogueOnly(),
+        optional_credentials=credentials,
+    )
     with pytest.raises(FatalContractError, match="malformed optional credentials"):
-        load_manifest(("xx_test",), declaration_loader=lambda _: declaration)
+        load_all_provider_plugins(("xx_test",), plugin_loader=lambda _: plugin)
 
 
 def test_required_and_optional_credentials_cannot_overlap(tmp_path):
     from rivretrieve._internal.issues import FatalContractError
-    from rivretrieve._internal.providers.registration import CatalogueOnly, ProviderDeclaration, load_manifest
+    from rivretrieve._internal.providers.plugin import ProviderPlugin, load_all_provider_plugins
+    from rivretrieve._internal.providers.registration import CatalogueOnly
 
-    declaration = ProviderDeclaration(
-        tmp_path,
-        CatalogueOnly(),
+    plugin = ProviderPlugin(
+        provider_id="xx_test",
+        countries=("ZZZ",),
+        catalogue=tmp_path,
+        observations=CatalogueOnly(),
         required_credentials=("TOKEN",),
         optional_credentials=("TOKEN",),
     )
     with pytest.raises(FatalContractError, match="required and optional credentials overlap"):
-        load_manifest(("xx_test",), declaration_loader=lambda _: declaration)
+        load_all_provider_plugins(("xx_test",), plugin_loader=lambda _: plugin)
 
 
 def test_optional_key_does_not_satisfy_or_block_required_credentials(

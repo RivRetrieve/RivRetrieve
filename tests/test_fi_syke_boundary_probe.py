@@ -22,7 +22,7 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.fi_syke.config import config
 from rivretrieve._internal.providers.fi_syke.parse import parse
-from rivretrieve._internal.providers.registration import load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.transport import TransportRequest
 from tests._boundary_probes import (
@@ -36,7 +36,7 @@ from tests._boundary_probes import (
 
 _PROVIDER = ProviderId("fi_syke")
 _DATA = Path("tests/test_data")
-_DECLARED = load_manifest((_PROVIDER,))
+_DECLARED = load_all_provider_plugins((_PROVIDER,))
 _ZONE = "unknown"
 
 # station, recording name, window start/end -- one real GET per product.

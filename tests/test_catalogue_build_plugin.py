@@ -552,9 +552,7 @@ def test_catalogue_build_plugin_forwards_verify_metadata_hook(tmp_path: Path) ->
         validate_catalogue_build_plugin(replace(plugin, verify_metadata="not-callable"))  # type: ignore[arg-type]
 
 
-def test_catalogue_build_plugin_forwards_provider_json_bytes(tmp_path: Path) -> None:
-    from dataclasses import replace
-
+def test_catalogue_build_plugin_writes_standard_compact_provider_json(tmp_path: Path) -> None:
     from rivretrieve._internal.catalogues.cli import run_catalogue_cli
     from rivretrieve._internal.catalogues.plugin import select_plugin_build_inputs
 
@@ -585,40 +583,13 @@ def test_catalogue_build_plugin_forwards_provider_json_bytes(tmp_path: Path) -> 
         == 0
     )
     default_bytes = (default_out / "provider.json").read_bytes()
-    assert b": " not in default_bytes
-
-    base_build = plugin.build
-
-    def _build_with_spaced_provider_json(prep, origins):
-        built = base_build(prep, origins)
-        custom_bytes = (json.dumps(built.provider_info, sort_keys=True) + "\n").encode("utf-8")
-        return replace(built, provider_json_bytes=custom_bytes)
-
-    spaced_plugin = replace(plugin, build=_build_with_spaced_provider_json)
-    spaced_out = tmp_path / "spaced_out"
-    assert (
-        run_catalogue_cli(
-            spaced_plugin,
-            [
-                "--evidence-root",
-                str(evidence_root),
-                "--input-receipt",
-                str(receipt_path),
-                "--build-inputs",
-                str(build_inputs_path),
-                "--out",
-                str(spaced_out),
-            ],
-        )
-        == 0
-    )
-    spaced_bytes = (spaced_out / "provider.json").read_bytes()
-    expected_bytes = (json.dumps(json.loads(default_bytes), sort_keys=True) + "\n").encode("utf-8")
-    assert spaced_bytes == expected_bytes
-    assert spaced_bytes != default_bytes
-    descriptor = json.loads((spaced_out / "croissant.json").read_text(encoding="utf-8"))
+    expected_bytes = (
+        json.dumps(json.loads(default_bytes), sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n"
+    ).encode("utf-8")
+    assert default_bytes == expected_bytes
+    descriptor = json.loads((default_out / "croissant.json").read_text(encoding="utf-8"))
     provider_dist = next(item for item in descriptor["distribution"] if item["@id"] == "provider.json")
-    assert provider_dist["sha256"] == hashlib.sha256(spaced_bytes).hexdigest()
+    assert provider_dist["sha256"] == hashlib.sha256(default_bytes).hexdigest()
 
 
 def test_selection_capture_supporting_inputs_resolver_validates_selection_and_maps_receipts(tmp_path: Path) -> None:
@@ -3620,187 +3591,34 @@ def _stage_early_native_mock_archive(
     extra_support_contents: dict[str, bytes] | None = None,
 ) -> tuple[Path, Path, Path, Path]:
     from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+    from tests._synthetic.archive import RetainedArchiveBuilder
 
     evidence_root = tmp_path / f"{provider_id}_evidence"
-    native_rel = origins_module.NATIVE_TABLE_REPOSITORY_PATH
-    native_path = evidence_root / native_rel
-    native_path.parent.mkdir(parents=True, exist_ok=True)
-    native_frame.write_parquet(native_path)
-    native_bytes = native_path.read_bytes()
-    native_sha = hashlib.sha256(native_bytes).hexdigest()
+    builder = RetainedArchiveBuilder(evidence_root, provider_id)
+    native_staged = builder.write_native_table(origins_module.NATIVE_TABLE_REPOSITORY_PATH, native_frame)
+    meta_staged = builder.write_station_metadata_declaration()
 
-    meta_decl_rel = f"maintenance/catalogue/{provider_id}/station_metadata.json"
-    meta_decl_path = evidence_root / meta_decl_rel
-    meta_decl_path.parent.mkdir(parents=True, exist_ok=True)
-    meta_decl_bytes = b'{"reviewed": true}\n'
-    meta_decl_path.write_bytes(meta_decl_bytes)
+    monkeypatch.setattr(origins_module, "NATIVE_TABLE_SHA256", native_staged.sha256)
+    monkeypatch.setattr(origins_module, "NATIVE_TABLE_BYTE_SIZE", native_staged.byte_size)
+    monkeypatch.setattr(cat_build_module, "NATIVE_TABLE_SHA256", native_staged.sha256)
+    monkeypatch.setattr(cat_build_module, "NATIVE_TABLE_BYTE_SIZE", native_staged.byte_size)
 
-    monkeypatch.setattr(origins_module, "NATIVE_TABLE_SHA256", native_sha)
-    monkeypatch.setattr(origins_module, "NATIVE_TABLE_BYTE_SIZE", len(native_bytes))
-    monkeypatch.setattr(cat_build_module, "NATIVE_TABLE_SHA256", native_sha)
-    monkeypatch.setattr(cat_build_module, "NATIVE_TABLE_BYTE_SIZE", len(native_bytes))
-
-    real_prov = origins_module.build_acquisition_provenance()
-    statement_texts_by_rec: dict[str, list[str]] = {}
-    for source in real_prov.source_records:
-        for stmt in source.statements:
-            if stmt.recording_id is not None and stmt.exact_text is not None:
-                statement_texts_by_rec.setdefault(stmt.recording_id, []).append(stmt.exact_text)
-
-    rev = "a" * 40
-    archive_rev = "b" * 40
-    manifest_sha = "c" * 64
-    archive_url = "https://github.com/RivRetrieve/verification-evidence"
-    support_refs: list[RetainedInputReference] = []
-    seen_paths: set[str] = {native_rel}
-    file_shas: dict[str, str] = {}
-    file_sizes: dict[str, int] = {}
-    overrides = extra_support_contents or {}
-
-    for source in real_prov.source_records:
-        for ev in source.evidence:
-            rpath = ev.recording.repository_path
-            target = evidence_root / rpath
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if rpath in overrides:
-                target.write_bytes(overrides[rpath])
-            else:
-                quotes = statement_texts_by_rec.get(ev.recording.recording_id, [])
-                if quotes:
-                    target.write_bytes(("<html><body>" + " ".join(quotes) + "</body></html>").encode("utf-8"))
-                elif not target.exists():
-                    target.write_bytes(b"mock-recording-" + rpath.encode("utf-8"))
-            raw_bytes = target.read_bytes()
-            digest = hashlib.sha256(raw_bytes).hexdigest()
-            file_shas[rpath] = digest
-            file_sizes[rpath] = len(raw_bytes)
-            if rpath not in seen_paths:
-                seen_paths.add(rpath)
-                support_refs.append(
-                    RetainedInputReference(
-                        archive_repository=archive_url,
-                        archive_revision=archive_rev,
-                        collection_id=f"{provider_id}-mock-v1",
-                        manifest_sha256=manifest_sha,
-                        artifact_id=ev.recording.recording_id.replace("/", "-"),
-                        role="response_recording",
-                        consumer_path=rpath,
-                        sha256=digest,
-                        byte_size=len(raw_bytes),
-                    )
-                )
-
-    for paths in origins_module.CATALOGUE_SUPPORTING_INPUTS.values():
-        for rpath in paths:
-            if rpath in seen_paths:
-                continue
-            seen_paths.add(rpath)
-            target = evidence_root / rpath
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if rpath in overrides:
-                target.write_bytes(overrides[rpath])
-            elif not target.exists():
-                target.write_bytes(b"mock-support-" + rpath.encode("utf-8"))
-            raw_bytes = target.read_bytes()
-            digest = hashlib.sha256(raw_bytes).hexdigest()
-            file_shas[rpath] = digest
-            file_sizes[rpath] = len(raw_bytes)
-            support_refs.append(
-                RetainedInputReference(
-                    archive_repository=archive_url,
-                    archive_revision=archive_rev,
-                    collection_id=f"{provider_id}-mock-v1",
-                    manifest_sha256=manifest_sha,
-                    artifact_id=Path(rpath).stem,
-                    role="response_recording",
-                    consumer_path=rpath,
-                    sha256=digest,
-                    byte_size=len(raw_bytes),
-                )
-            )
-
-    file_by_name = {Path(path).name: path for path in file_shas}
-
-    def _patch_acquisition(acq):
-        if acq.material is None:
-            return acq
-        matched = (
-            acq.material.filename if acq.material.filename in file_shas else file_by_name.get(acq.material.filename)
-        )
-        if matched is None:
-            return acq
-        return acq.model_copy(
-            update={
-                "material": acq.material.model_copy(
-                    update={"sha256": file_shas[matched], "byte_count": file_sizes[matched]}
-                )
-            }
-        )
-
-    patched_sources = tuple(
-        source.model_copy(
-            update={
-                "acquisitions": tuple(_patch_acquisition(acq) for acq in source.acquisitions),
-                "evidence": tuple(
-                    ev.model_copy(
-                        update={
-                            "recording": ev.recording.model_copy(
-                                update={"sha256": file_shas[ev.recording.repository_path]}
-                            )
-                        }
-                    )
-                    for ev in source.evidence
-                ),
-            }
-        )
-        for source in real_prov.source_records
+    supporting_paths = [path for paths in origins_module.CATALOGUE_SUPPORTING_INPUTS.values() for path in paths]
+    mock_prov = builder.stage_provenance_recordings(
+        origins_module.build_acquisition_provenance(),
+        supporting_input_paths=supporting_paths,
+        overrides=extra_support_contents,
     )
-    mock_prov = real_prov.model_copy(update={"source_records": patched_sources})
     monkeypatch.setattr(origins_module, "build_acquisition_provenance", lambda *args, **kwargs: mock_prov)
     monkeypatch.setattr(cat_build_module, "build_acquisition_provenance", lambda *args, **kwargs: mock_prov)
 
     plugin = load_catalogue_plugin(provider_id)
     prepared = plugin.prepare_inputs(evidence_root, None, None)
-
-    receipt = RetainedInputReceipt(
-        schema_version=3,
-        code_revision=rev,
-        declaration_revision=rev,
-        archive_code_revision=archive_rev,
-        inputs=(
-            RetainedInputReference(
-                archive_repository=archive_url,
-                archive_revision=archive_rev,
-                collection_id=f"{provider_id}-native-v1",
-                manifest_sha256=manifest_sha,
-                artifact_id="native-parquet",
-                role="derived_input",
-                consumer_path=native_rel,
-                sha256=native_sha,
-                byte_size=len(native_bytes),
-            ),
-            *support_refs,
-        ),
-        declaration_inputs=(
-            AuthoredDeclarationInput(
-                consumer_path=meta_decl_rel,
-                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
-                byte_size=len(meta_decl_bytes),
-                declaration=CodeReference(
-                    repository=archive_url,
-                    revision=archive_rev,
-                    repository_path=f"declarations/{provider_id}/station_metadata.json",
-                    symbol=None,
-                ),
-            ),
-        ),
-        support_inputs=(),
-    )
-
+    receipt = builder.build_receipt()
     adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
     build_inputs_path = tmp_path / f"{provider_id}_build_inputs.json"
     build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
-    return evidence_root, native_path, build_inputs_path, meta_decl_path
+    return evidence_root, native_staged.path, build_inputs_path, meta_staged.path
 
 
 def _assert_published_early_native_catalogue(provider_id: str, out_dir: Path, expected_station_ids: list[str]) -> None:
@@ -4241,7 +4059,7 @@ def test_pl_imgw_mock_archive_cli_roundtrip_and_workbook_enforcement(
         )
 
 
-def test_uk_nrfa_mock_archive_cli_roundtrip_preserves_provider_json_bytes(
+def test_uk_nrfa_mock_archive_cli_roundtrip_writes_standard_provider_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from rivretrieve._internal.catalogues import cli as catalogue_cli
@@ -4307,9 +4125,10 @@ def test_uk_nrfa_mock_archive_cli_roundtrip_preserves_provider_json_bytes(
     )
     _assert_published_early_native_catalogue("uk_nrfa", out_shared, ["39001"])
     provider_json_bytes = (out_shared / "provider.json").read_bytes()
-    expected_bytes = (json.dumps(json.loads(provider_json_bytes), sort_keys=True) + "\n").encode("utf-8")
+    expected_bytes = (
+        json.dumps(json.loads(provider_json_bytes), sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n"
+    ).encode("utf-8")
     assert provider_json_bytes == expected_bytes
-    assert b": " in provider_json_bytes
 
     out_shim = tmp_path / "uk_nrfa_shim"
     assert (
@@ -5542,9 +5361,7 @@ def test_catalogue_build_plugin_wave5_hooks_validation_and_execution(tmp_path: P
 
     def _custom_provider_bytes_build(prepared, declared_origins):
         build_calls.append("build")
-        built = base_build(prepared, declared_origins)
-        compact = (json.dumps(built.provider_info, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-        return replace(built, provider_json_bytes=compact)
+        return base_build(prepared, declared_origins)
 
     verified_inputs: list[int] = []
 
@@ -5727,12 +5544,10 @@ def test_wave5_mock_archive_cli_round_trips_cover_bespoke_and_france_shapes(tmp_
                 plugin.origins["stations"]["station_id"],
                 plugin.station_metadata_fields,
             )
-            raw_json = (json.dumps(built.provider_info, ensure_ascii=False) + "\n").encode("utf-8")
             return replace(
                 built,
                 station_metadata=meta,
                 metadata_field_catalog=field_cat,
-                provider_json_bytes=raw_json,
             )
         return built
 
@@ -5817,7 +5632,7 @@ def test_wave5_mock_archive_cli_round_trips_cover_bespoke_and_france_shapes(tmp_
         assert len(verify_calls) == 1
     elif shape == "fr_hydroportail_provider_bytes":
         assert (out_dir / "provider.json").read_bytes() == (
-            json.dumps(artifact.provider_info, ensure_ascii=False) + "\n"
+            json.dumps(artifact.provider_info, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n"
         ).encode("utf-8")
     elif shape == "th_thaiwater_empty_metadata":
         meta_frame = pl.read_parquet(out_dir / "station_metadata.parquet")
@@ -5903,3 +5718,217 @@ def test_wave5_real_plugin_governing_support_and_describer_hooks(tmp_path: Path)
     assert th_spec.family == "th_thaiwater"
     assert th_spec.verifier_location == ("verification/th_thaiwater/verify_governing_evidence.py", "main")
     assert dict(th_spec.locations) == {"req-1": ("bodies/1.body", "receipts/1.json")}
+
+
+def test_catalogue_build_plugin_convention_defaults_and_overrides(tmp_path: Path) -> None:
+    from dataclasses import replace
+    from types import MappingProxyType
+
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, validate_catalogue_build_plugin
+    from rivretrieve._internal.provider_discovery import discover_provider_ids
+
+    plugin, _, _, _ = _build_mock_archive_plugin_fixture(tmp_path, extra_packaged_files=())
+    defaulted = replace(
+        plugin,
+        private_declarations=MappingProxyType({}),
+        build_code_reference=None,
+        builder_declaration=None,
+        origins_declaration=None,
+        metadata_fields_declaration=None,
+        declaration_locations=(
+            (f"maintenance/catalogue/{plugin.provider_id}/station_metadata.json", None),
+            *plugin.declaration_locations,
+        ),
+    )
+    pid = defaulted.provider_id
+    assert defaulted.resolved_private_declarations == {
+        f"maintenance/catalogue/{pid}/station_metadata.json": f"declarations/{pid}/station_metadata.json"
+    }
+    assert defaulted.resolved_build_code_reference == (
+        f"src/rivretrieve/_internal/providers/{pid}/catalogue_build.py",
+        "CATALOGUE_PLUGIN",
+    )
+    assert defaulted.resolved_builder_declaration == (
+        f"src/rivretrieve/_internal/providers/{pid}/generate_catalogue.py",
+        "build_catalogue",
+    )
+    assert defaulted.resolved_origins_declaration == (
+        f"src/rivretrieve/_internal/providers/{pid}/origins.py",
+        "build_acquisition_provenance",
+    )
+    assert defaulted.resolved_metadata_fields_declaration == (
+        f"src/rivretrieve/_internal/providers/{pid}/origins.py",
+        "STATION_METADATA_FIELDS",
+    )
+
+    without_private = replace(defaulted, declaration_locations=())
+    assert without_private.resolved_private_declarations == {}
+
+    overridden = replace(
+        defaulted,
+        private_declarations={"custom/in.json": "declarations/custom/out.json"},
+        build_code_reference=("src/custom/build.py", "CUSTOM_PLUGIN"),
+        builder_declaration=("src/custom/gen.py", "custom_build"),
+        origins_declaration=("src/custom/origins.py", "custom_origins"),
+        metadata_fields_declaration=("src/custom/meta.py", "CUSTOM_FIELDS"),
+    )
+    assert overridden.resolved_private_declarations == {
+        f"maintenance/catalogue/{pid}/station_metadata.json": f"declarations/{pid}/station_metadata.json",
+        "custom/in.json": "declarations/custom/out.json",
+    }
+    assert overridden.resolved_build_code_reference == ("src/custom/build.py", "CUSTOM_PLUGIN")
+    assert overridden.resolved_builder_declaration == ("src/custom/gen.py", "custom_build")
+    assert overridden.resolved_origins_declaration == ("src/custom/origins.py", "custom_origins")
+    assert overridden.resolved_metadata_fields_declaration == ("src/custom/meta.py", "CUSTOM_FIELDS")
+
+    with pytest.raises(FatalContractError, match="project_native_for_origins"):
+        validate_catalogue_build_plugin(replace(plugin, project_native_for_origins="not-callable"))  # type: ignore[arg-type]
+
+    for builtin_id in discover_provider_ids():
+        loaded = load_catalogue_plugin(builtin_id)
+        assert loaded.resolved_build_code_reference == (
+            f"src/rivretrieve/_internal/providers/{builtin_id}/catalogue_build.py",
+            "CATALOGUE_PLUGIN",
+        )
+        assert (
+            loaded.resolved_private_declarations[f"maintenance/catalogue/{builtin_id}/station_metadata.json"]
+            == f"declarations/{builtin_id}/station_metadata.json"
+        )
+
+    br_plugin = load_catalogue_plugin("br_ana")
+    assert br_plugin.project_native_for_origins is not None
+
+
+def test_cli_unconditionally_verifies_native_digest_even_for_same_path(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
+    from rivretrieve._internal.catalogues.plugin import select_plugin_build_inputs
+
+    plugin, evidence_root, receipt, _ = _build_mock_archive_plugin_fixture(tmp_path, extra_packaged_files=())
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    assert prepared.native_path is not None
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+
+    receipt_path = tmp_path / "receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "build-inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    tampered = prepared.native_path.read_bytes()
+    tampered_bytes = bytearray(tampered)
+    tampered_bytes[-1] ^= 0xFF
+    prepared.native_path.write_bytes(bytes(tampered_bytes))
+
+    same_path_plugin = replace(
+        plugin,
+        prepare_inputs=lambda root, rec, sel, *, native_path=None: prepared,
+    )
+    with pytest.raises(FatalContractError, match="digest mismatch"):
+        run_catalogue_cli(
+            same_path_plugin,
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native",
+                str(prepared.native_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(tmp_path / "out_tampered"),
+            ],
+        )
+
+
+def test_selection_document_supporting_inputs_resolver_validates_and_delegates(tmp_path: Path) -> None:
+    from rivretrieve._internal.catalogues.plugin import (
+        load_verified_selection_declaration,
+        selection_document_supporting_inputs_resolver,
+    )
+    from tests._synthetic.archive import RetainedArchiveBuilder
+
+    plugin, evidence_root, base_receipt, _ = _build_mock_archive_plugin_fixture(tmp_path, extra_packaged_files=())
+    selection_rel = "maintenance/catalogue/zz_sel/official/selection.json"
+    builder = RetainedArchiveBuilder(evidence_root, "zz_sel")
+    builder.write_declaration(
+        selection_rel,
+        json.dumps({"capture_root": "captures/v1", "items": ["a", "b"]}).encode("utf-8"),
+        archive_repository_path="declarations/zz_sel/selection.json",
+    )
+    receipt = builder.build_receipt()
+    prepared = plugin.prepare_inputs(evidence_root, base_receipt, None)
+
+    parsed = load_verified_selection_declaration(
+        prepared.provenance,
+        evidence_root,
+        receipt,
+        selection_rel,
+        required_fields={"capture_root": str, "items": list},
+    )
+    assert parsed == {"capture_root": "captures/v1", "items": ["a", "b"]}
+
+    resolver = selection_document_supporting_inputs_resolver(
+        selection_rel,
+        lambda prov, doc: {f"{doc['capture_root']}/extra.json": ["source.extra"]},
+        required_fields={"capture_root": str},
+    )
+    assert resolver(prepared.provenance, evidence_root, receipt) == {
+        "captures/v1/extra.json": ["source.extra"],
+    }
+
+    with pytest.raises(FatalContractError, match="absent_field"):
+        load_verified_selection_declaration(
+            prepared.provenance,
+            evidence_root,
+            receipt,
+            selection_rel,
+            required_fields={"absent_field": str},
+        )
+
+    with pytest.raises(FatalContractError, match="requires selected declaration"):
+        load_verified_selection_declaration(
+            prepared.provenance,
+            evidence_root,
+            receipt,
+            "maintenance/catalogue/zz_sel/missing.json",
+        )
+
+    (evidence_root / selection_rel).write_text('{"capture_root": "tampered"}\n', encoding="utf-8")
+    with pytest.raises(FatalContractError):
+        load_verified_selection_declaration(prepared.provenance, evidence_root, receipt, selection_rel)
+
+
+def test_retained_archive_builder_handles_slashed_ids_support_and_native_only(tmp_path: Path) -> None:
+    from tests._synthetic.archive import RetainedArchiveBuilder, sanitize_artifact_id
+
+    assert sanitize_artifact_id("dir/sub/recording_01") == "dir-sub-recording_01"
+    assert sanitize_artifact_id("///") == "artifact"
+
+    base_dir = tmp_path / "base"
+    base_dir.mkdir()
+    plugin, base_root, base_receipt, _ = _build_mock_archive_plugin_fixture(base_dir, extra_packaged_files=())
+    prepared = plugin.prepare_inputs(base_root, base_receipt, None)
+
+    staged_root = tmp_path / "staged"
+    builder = RetainedArchiveBuilder(staged_root, plugin.provider_id)
+    builder.write_native_table("maintenance/catalogue/zz_synth/native.parquet", prepared.native_table)
+    builder.write_input("captures/a/b.json", b'{"ok":true}\n', artifact_id="a/b/rec")
+    builder.write_station_metadata_declaration()
+    support_ref = builder.add_support_reference(verifier_path="verification/zz_synth/body.bin")
+    receipt = builder.build_receipt()
+
+    assert any(item.artifact_id == "a-b-rec" for item in receipt.inputs)
+    assert receipt.support_inputs == (support_ref,)
+    assert len(receipt.declaration_inputs) == 1
+
+    from dataclasses import replace
+
+    native_out = builder.stage_native_only_handoff(
+        replace(plugin, native_only=lambda root, rec, sel: prepared.native_table),
+        tmp_path / "native_only_out",
+        receipt_path=tmp_path / "handoff_receipt.json",
+    )
+    assert native_out.is_file()
+    assert pl.read_parquet(native_out).height == prepared.native_table.data.height

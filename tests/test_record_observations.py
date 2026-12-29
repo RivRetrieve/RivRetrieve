@@ -12,12 +12,11 @@ import pytest
 from rivretrieve._internal import record_observations as recorder
 from rivretrieve._internal.authentication import ExchangeSpec
 from rivretrieve._internal.issues import FatalContractError, IssuePolicyError
+from rivretrieve._internal.providers.plugin import ProviderPlugin
 from rivretrieve._internal.providers.registration import (
     CredentialExchangeBinding,
     CredentialHeaderBinding,
-    DeclaredProvider,
     LiveStages,
-    ProviderDeclaration,
 )
 from rivretrieve._internal.record_observations import credential_value, record_observations
 from rivretrieve._internal.recordings import RecordingTransport, read_recording
@@ -185,12 +184,14 @@ def _install_declared_provider(
     credential_headers: tuple[CredentialHeaderBinding, ...] = (),
     credential_exchange: CredentialExchangeBinding | None = None,
     service_policies: tuple[PublisherServicePolicy, ...] | None = None,
-) -> ProviderDeclaration:
+) -> ProviderPlugin:
     spec = _recorder_spec()
     cat_dir = synthetic_provider.catalogue_dir(spec)
     base_stages = build_live_stages(spec, base_url=f"{_ORIGIN}/api/v1/Observations")
     stages = replace(base_stages, request_planner=_LookupAndVersionPlanner(spec))
-    declared = ProviderDeclaration(
+    plugin = ProviderPlugin(
+        provider_id=_PROVIDER_ID,
+        countries=("ZZZ",),
         catalogue=cat_dir,
         observations=LiveStages(stages_loader=lambda: stages),
         required_credentials=required_credentials,
@@ -203,8 +204,8 @@ def _install_declared_provider(
             else service_policies
         ),
     )
-    monkeypatch.setattr(recorder, "load_manifest", lambda _: (DeclaredProvider(_PROVIDER_ID, declared),))
-    return declared
+    monkeypatch.setattr(recorder, "load_provider_plugin", lambda _pid, **_kw: plugin)
+    return plugin
 
 
 def _source_response(request: TransportRequest, observation_body: bytes = _EMPTY_SERIES):

@@ -12,7 +12,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     verified_provider_terms,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
@@ -210,43 +209,6 @@ def build_catalogue(
         origins,
         native_table.data.height,
         native_table.data.height - projected.data.height,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedBrAnaCatalogue,
-    out_dir: Path,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-) -> None:
-    """Write a catalogue using adopted build inputs and its verified native table."""
-    from functools import partial
-
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .catalogue_series import describe_catalogue
-    from .config import config as source_config
-    from .origins import STATION_METADATA_FIELDS, STATION_METADATA_NOTICE
-
-    if build_inputs is None or native_table is None:
-        raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
-
-    artifact = catalogue.public_artifact
-    publish_catalogue_dir(
-        out_dir,
-        provider_info=artifact.provider_info,
-        products=artifact.products,
-        stations=artifact.stations,
-        station_products=artifact.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(catalogue.origins,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_config=source_config(),
-        source_describer=partial(describe_catalogue, config=source_config()),
     )
 
 

@@ -16,6 +16,7 @@ from rivretrieve._internal.catalogues.artifact import (
     load_packaged_catalogue_artifact,
 )
 from rivretrieve._internal.catalogues.evidence import EVIDENCE_SCHEMAS
+from rivretrieve._internal.providers import plugin as plugin_module
 from rivretrieve._internal.providers import registration
 from rivretrieve._internal.providers.ba_fhmzbih import plugin as ba_plugin
 from rivretrieve._internal.registry import ProviderRegistry, _registry
@@ -178,11 +179,11 @@ def test_explicit_artifact_loader_is_not_replaced(stub_packaged_catalogue_artifa
     artifact = stub_packaged_catalogue_artifact("xx_test")
     path = Path("explicit-unread-path")
     registry = ProviderRegistry()
-    declaration = registration.ProviderDeclaration(path, registration.CatalogueOnly())
-    registration.register_manifest(
+    plugin = plugin_module.ProviderPlugin("xx_test", ("NOR",), path, registration.CatalogueOnly())
+    plugin_module.register_plugins(
         registry,
         ("xx_test",),
-        declaration_loader=lambda _: declaration,
+        plugin_loader=lambda _: plugin,
         artifact_loader=lambda path: calls.append(path) or artifact,
     )
     assert calls == [path]
@@ -253,7 +254,7 @@ def test_descriptor_inputs_do_not_reuse_changed_support_files(
     )
     stub_plugin = SimpleNamespace(origins={"stations": {}}, extra_packaged_files=("extra_support.json",))
     monkeypatch.setattr(descriptor, "_path", lambda _: path)
-    monkeypatch.setattr(descriptor, "try_load_catalogue_plugin", lambda _: stub_plugin)
+    monkeypatch.setattr(descriptor, "load_catalogue_plugin", lambda _: stub_plugin)
     monkeypatch.setattr(descriptor, "_INPUTS_CACHE", {})
     original = descriptor._inputs("zz_desc_iso")[2][filename]
     file = path / filename

@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
@@ -1092,38 +1091,6 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
             )
         )
     return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
-
-
-def write_catalogue(
-    catalogue: GeneratedNlRwsCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-) -> None:
-    """Publish candidate runtime tables through the shared evidence-aware publication path."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .origins import (
-        STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
-        STATION_METADATA_NOTICE,
-    )
-
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_describer=describe_catalogue,
-    )
 
 
 @dataclass(frozen=True)

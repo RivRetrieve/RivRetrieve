@@ -14,7 +14,6 @@ import polars as pl
 import pytest
 
 from rivretrieve._internal.catalogue_origins import (
-    ORIGIN_GATE_ENROLLED_PROVIDERS,
     Authored,
     AuthoredValue,
     ConversionName,
@@ -79,7 +78,9 @@ def _encoded(document: object) -> bytes:
 
 
 def test_no_nve_is_enrolled_and_cli_has_no_value_bearing_key_argument(capsys: pytest.CaptureFixture[str]) -> None:
-    assert ProviderId("no_nve") in ORIGIN_GATE_ENROLLED_PROVIDERS
+    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+
+    assert "no_nve" in BUILTIN_PROVIDER_IDS
     with pytest.raises(SystemExit) as caught:
         generate_catalogue.main(["--help"])
     assert caught.value.code == 0

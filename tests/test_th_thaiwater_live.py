@@ -8,7 +8,8 @@ import pytest
 
 from rivretrieve._internal.engine import FetchWindow, WindowEndpoint, _make_fetch_window
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.registration import LiveStages, load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.th_thaiwater.plugin import PLUGIN
 from rivretrieve._internal.recordings import RecordingEnvelope, ReplayTransport, read_recording
 from rivretrieve._internal.transport import TransportRequest, TransportResponse
@@ -24,7 +25,7 @@ from tests._boundary_probes import (
 
 _PROVIDER = ProviderId("th_thaiwater")
 _PRODUCTS = (ProductId("discharge_reported"), ProductId("stage_reported"))
-_DECLARED = load_manifest((_PROVIDER,))
+_DECLARED = load_all_provider_plugins((_PROVIDER,))
 
 
 @pytest.fixture

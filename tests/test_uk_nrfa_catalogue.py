@@ -270,8 +270,10 @@ def test_publication_encodes_catalogue_only_descriptions_and_crs_support(tmp_pat
         RetainedInputUse,
     )
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
     from rivretrieve._internal.providers.uk_nrfa import origins
-    from rivretrieve._internal.providers.uk_nrfa.generate_catalogue import build_catalogue, write_catalogue
+    from rivretrieve._internal.providers.uk_nrfa.catalogue_build import CATALOGUE_PLUGIN
+    from rivretrieve._internal.providers.uk_nrfa.generate_catalogue import build_catalogue
 
     native = stamp_native_table(
         pl.DataFrame(
@@ -335,7 +337,19 @@ def test_publication_encodes_catalogue_only_descriptions_and_crs_support(tmp_pat
         declarations=tuple(code(path, symbol) for path, symbol in origins.CATALOGUE_BUILD_DECLARATIONS),
         inputs=uses,
     )
-    write_catalogue(generated, tmp_path, build_inputs=build, native_table=native)
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=generated.provider_info,
+            products=generated.products,
+            stations=generated.stations,
+            station_products=generated.station_products,
+            acquisition_provenance=generated.acquisition_provenance,
+        ),
+        tmp_path,
+        build_inputs=build,
+        native_table=native,
+    )
     loaded = load_packaged_catalogue_artifact(tmp_path, on_issue="raise")
     assert loaded.products.height == 10
     assert loaded.station_products.height == 1

@@ -8,10 +8,7 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal import discovery, export_bundle
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.store import ObservationStoreRefusedError, StoreRoot, validation
-from rivretrieve._internal.store.accumulation import StoreUpdate, accumulate
-from tests.store.test_integrity import _resign
+from rivretrieve._internal.store import ObservationStoreRefusedError, validation
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
@@ -125,14 +122,14 @@ def test_service_specific_daily_store_and_bundles_round_trip(retained_evidence_r
     assert result.data.height > 0
     manifest = json.loads((tmp_path / "fr_hubeau/store/manifest.json").read_text())
     assert manifest["format_version"] == 11
-    assert manifest["publication_service"] == "hubeau"
+    assert "publication_service" not in manifest
     assert rr.cache_status("fr_hubeau").exists
     for value in (selection, result):
         content = rr.to_bundle(value)
         with ZipFile(BytesIO(content)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-        assert manifest["version"] == 5
-        assert manifest["publication_service"] == "hubeau"
+        assert manifest["version"] == 6
+        assert "publication_service" not in manifest
         restored = rr.from_bundle(content)
         assert_frame_equal(rr.series(restored), rr.series(value))
     assert_frame_equal(rr.from_bundle(rr.to_bundle(result)).data, result.data)
@@ -161,91 +158,6 @@ def test_context_only_empty_bundle_has_no_direct_french_identity(artifacts):
     assert any(item["header"]["provider_id"] == "fr_hubeau" for item in manifest["catalogue_evidence"])
 
 
-@pytest.fixture(scope="module")
-def _current_carrier_bundle_cache():
-    cache: dict[str, tuple[object, bytes, object]] = {}
-
-    def get_carrier(carrier: str):
-        cached = cache.get(carrier)
-        if cached is not None:
-            return cached
-        from dataclasses import replace
-
-        import polars as pl
-
-        from rivretrieve._internal.observations import (
-            ObservationDataSchema,
-            ObservationProvenance,
-            ObservationResult,
-            Receipts,
-        )
-
-        # Author valid current carriers, not rewritten historical exports.
-        selection = rr.find(
-            provider="fr_hubeau", station="1011000101", quantity="discharge", frequency="P1D", statistic="mean"
-        )
-        if carrier == "context-only-selection":
-            value = rr.find(provider="fr_hubeau", station="1011000101", quantity="temperature", statistic="max")
-            assert value.scope.provider_ids == ("fr_hubeau",)
-            assert not value.series
-            assert not value.known_series
-            assert "fr_hubeau" in value.catalogue_provenance_sha256
-        elif carrier == "empty-selection":
-            value = replace(selection, known_series=(), inventories=(), locations=())
-        elif carrier == "result":
-            value = ObservationResult(
-                data=pl.DataFrame(schema=ObservationDataSchema.polars_schema),
-                provenance=ObservationProvenance(source="synthetic", provider_id=ProviderId("fr_hubeau")),
-                receipts=Receipts(provider_id=ProviderId("fr_hubeau"), entries=()),
-                scope=selection.scope,
-            )
-        else:
-            value = selection
-        content = rr.to_bundle(value, include_provenance=(carrier == "context-only-selection"))
-        restored = rr.from_bundle(content)
-        entry = (value, content, restored)
-        cache[carrier] = entry
-        return entry
-
-    return get_carrier
-
-
-@pytest.mark.usefixtures("reuse_packaged_catalogues")
-@pytest.mark.parametrize("carrier", ("selection", "empty-selection", "context-only-selection", "result"))
-@pytest.mark.parametrize("service", (None, "retired-combined-service"))
-def test_current_bundle_refuses_retired_publication_service_before_values(
-    carrier, service, monkeypatch, _current_carrier_bundle_cache
-):
-    from io import BytesIO
-    from zipfile import ZipFile
-
-    from polars.testing import assert_frame_equal
-
-    value, content, restored = _current_carrier_bundle_cache(carrier)
-    assert restored.scope == value.scope
-    assert_frame_equal(rr.series(restored), rr.series(value))
-    if carrier == "result":
-        assert_frame_equal(restored.data, value.data)
-
-    with ZipFile(BytesIO(content)) as archive:
-        members = {name: archive.read(name) for name in archive.namelist()}
-    manifest = json.loads(members["manifest.json"])
-    assert manifest["version"] == 6
-    assert manifest["publication_service"] == "hubeau"
-    if service is None:
-        del manifest["publication_service"]
-    else:
-        manifest["publication_service"] = service
-    members["manifest.json"] = json.dumps(manifest).encode()
-    destination = BytesIO()
-    with ZipFile(destination, "w") as archive:
-        for name, member in members.items():
-            archive.writestr(name, member)
-    monkeypatch.setattr(export_bundle.pl, "read_parquet", _no_values)
-    with pytest.raises(ValueError, match="Unsupported publication_service identity"):
-        rr.from_bundle(destination.getvalue())
-
-
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_current_context_only_empty_bundle_round_trip():
     selection = rr.find(provider="fr_hubeau", station="1011000101", quantity="temperature", statistic="max")
@@ -259,38 +171,3 @@ def test_current_context_only_empty_bundle_round_trip():
     assert restored.known_series == selection.known_series
     assert restored.catalogue_provenance_sha256 == selection.catalogue_provenance_sha256
     assert rr.bundle_provenance(archival)["fr_hubeau"].header == rr.provenance("fr_hubeau").header
-
-
-@pytest.mark.usefixtures("reuse_packaged_catalogues")
-@pytest.mark.parametrize("operation", ("status", "reuse", "refresh"))
-def test_current_store_revision_still_refuses_retired_publication_service(operation, tmp_path, monkeypatch):
-    # Author a current generation, then change only its publication identity.
-    # Re-sign this synthetic carrier so the semantic gate, not byte integrity, refuses.
-    cache = tmp_path / "cache"
-    target = cache / "fr_hubeau/store"
-    accumulate(StoreRoot(target), ProviderId("fr_hubeau"), StoreUpdate((), (), (), ()))
-    path = target / "manifest.json"
-    manifest = json.loads(path.read_text())
-    del manifest["publication_service"]
-    path.write_text(json.dumps(manifest))
-    _resign(target)
-    before = _files(cache)
-    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(cache))
-    monkeypatch.setattr(validation, "_open_parquet", _no_values)
-
-    class NoNetwork:
-        def send(self, request):
-            pytest.fail("retired publication identity reached source transport")
-
-    monkeypatch.setattr(discovery, "HttpClient", NoNetwork)
-    with pytest.raises(ObservationStoreRefusedError, match="publication.service") as caught:
-        if operation == "status":
-            rr.cache_status("fr_hubeau")
-        else:
-            selection = rr.find(
-                provider="fr_hubeau", station="1011000101", quantity="discharge", frequency="P1D", statistic="mean"
-            )
-            rr.fetch(selection, start="2025-01-03", end="2025-01-03", cache=operation, on_issue="ignore")
-    assert caught.value.refusal.kind is validation.StoreRefusalKind.INCOMPATIBLE
-    assert caught.value.refusal.defect == "publication_service:expected hubeau"
-    assert _files(cache) == before

@@ -8,7 +8,8 @@ import pytest
 
 from rivretrieve._internal.catalogues.artifact import CorruptCatalogArtifactError, load_packaged_catalogue_artifact
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.registration import CatalogueOnly, ProviderDeclaration, register_manifest
+from rivretrieve._internal.providers.plugin import ProviderPlugin, register_plugins
+from rivretrieve._internal.providers.registration import CatalogueOnly
 from rivretrieve._internal.registry import ProviderRegistry
 from tests._synthetic import SyntheticProviderFixture, catalogue_only_spec
 
@@ -34,12 +35,12 @@ def test_corrupt_unrelated_evidence_refuses_complete_manifest_with_context(
     healthy_path = synthetic_provider.catalogue_dir(catalogue_only_spec("zz_healthy"))
     corrupt_path = _corrupt_catalogue(synthetic_provider, "zz_corrupt")
     registry = ProviderRegistry()
-    declarations = {
-        "zz_healthy": ProviderDeclaration(catalogue=healthy_path, observations=CatalogueOnly()),
-        "zz_corrupt": ProviderDeclaration(catalogue=corrupt_path, observations=CatalogueOnly()),
+    plugins = {
+        "zz_healthy": ProviderPlugin("zz_healthy", ("NOR",), healthy_path, CatalogueOnly()),
+        "zz_corrupt": ProviderPlugin("zz_corrupt", ("NOR",), corrupt_path, CatalogueOnly()),
     }
     with pytest.raises(FatalContractError, match="Provider zz_corrupt catalogue") as error:
-        register_manifest(registry, ("zz_healthy", "zz_corrupt"), declaration_loader=declarations.__getitem__)
+        register_plugins(registry, ("zz_healthy", "zz_corrupt"), plugin_loader=plugins.__getitem__)
     assert str(corrupt_path) in str(error.value)
     assert "provenance_facts.parquet" in str(error.value)
     assert isinstance(error.value.__cause__, CorruptCatalogArtifactError)

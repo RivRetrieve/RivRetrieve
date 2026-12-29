@@ -401,17 +401,16 @@ def test_record_observations_threads_max_quota_wait_cli_and_api(
     class _FakeStage:
         pass
 
-    from rivretrieve._internal.providers.registration import DeclaredProvider, ProviderDeclaration
+    from rivretrieve._internal.providers.plugin import ProviderPlugin
 
-    manifested = DeclaredProvider(
+    plugin = ProviderPlugin(
         provider_id=ProviderId("xx_cli"),
-        declaration=ProviderDeclaration(
-            catalogue=Path(tmp_path / "cat"),
-            observations=LiveStages(stages=_FakeStage),  # type: ignore[arg-type]
-            service_policies=(),
-        ),
+        countries=("ZZZ",),
+        catalogue=Path(tmp_path / "cat"),
+        observations=LiveStages(stages=_FakeStage),  # type: ignore[arg-type]
+        service_policies=(),
     )
-    monkeypatch.setattr(record_observations, "load_manifest", lambda ids: (manifested,))
+    monkeypatch.setattr(record_observations, "load_provider_plugin", lambda _pid, **_kw: plugin)
     rc = record_observations.main(
         [
             "--provider",

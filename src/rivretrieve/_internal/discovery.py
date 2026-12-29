@@ -1,4 +1,4 @@
-"""public retrieval : Selection × WindowInputs × CacheMode × CredentialSources → ObservationResult(s); provider discovery : ProviderDeclarations × CredentialSources → ProviderAccessFrame; station metadata : Selection → StationMetadataFrame."""
+"""public retrieval : Selection × WindowInputs × CacheMode × CredentialSources → ObservationResult(s); provider discovery : ProviderPlugins × CredentialSources → ProviderAccessFrame; station metadata : Selection → StationMetadataFrame."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import os
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, date, datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -56,7 +56,6 @@ from rivretrieve._internal.station_map import StationMap
 from rivretrieve._internal.store import StoreRoot
 from rivretrieve._internal.transport import (
     AuthenticatedTransport,
-    AuthenticationCapability,
     CredentialHeader,
     HttpClient,
     Transport,
@@ -69,9 +68,7 @@ from rivretrieve._internal.transport import (
 
 if TYPE_CHECKING:
     from rivretrieve._internal.catalogues.artifact import CatalogueEvidence
-    from rivretrieve._internal.engine import FetchWindow
     from rivretrieve._internal.primitives import OnIssue
-    from rivretrieve._internal.providers.registration import PublicArchiveAccess
 
 _DEFAULT_PROVIDER_REGISTRATION_ENABLED = True
 
@@ -1993,7 +1990,7 @@ def _resolve_credentials(
     *,
     require_all: bool,
 ) -> dict[str, dict[str, str]]:
-    """credential resolution : ProviderDeclarations × Environment × WorkingDotenv → ProviderCredentialValues."""
+    """credential resolution : ProviderPlugins × Environment × WorkingDotenv → ProviderCredentialValues."""
     dotenv = dotenv_values(Path.cwd() / ".env")
     resolved: dict[str, dict[str, str]] = {}
     missing: dict[str, tuple[str, ...]] = {}
@@ -2117,18 +2114,6 @@ def _credentialed_transport(
     )
 
 
-def _public_archive_transport(
-    base: Transport, access: PublicArchiveAccess, fetch_window: FetchWindow, now: datetime
-) -> Transport:
-    """Resolve declared public archive access using engine-padded UTC source bounds."""
-    if isinstance(base, AuthenticationCapability) and base.can_authenticate(access.endpoint):
-        return base
-    start = datetime.fromisoformat(fetch_window.start.isoformat()).replace(tzinfo=UTC)
-    if start >= now - access.recent_horizon:
-        return base
-    return AuthenticatedTransport(base, (access.credential,))
-
-
 def _partition_by_provider(series: tuple[SourceSeries, ...]) -> dict[str, tuple[SourceSeries, ...]]:
     partitions: dict[str, list[SourceSeries]] = {}
     for selected_series in series:
@@ -2169,28 +2154,6 @@ def _fetch_provider_series(
     for selected_series in series:
         pairs_by_station[selected_series.station_id].append((selected_series.station_id, selected_series.product_id))
     station_products = tuple(dict.fromkeys(pair for station in stations for pair in pairs_by_station[station]))
-    if handle.public_archive_access is not None:
-        from rivretrieve._internal.coverage import RequestedInterval
-        from rivretrieve._internal.driver.windows import _padded_interval
-
-        archive_window = _padded_interval(RequestedInterval(start, end))
-        archive_now = _SystemClock().utcnow()
-        transport = _public_archive_transport(
-            transport,
-            handle.public_archive_access,
-            archive_window,
-            archive_now,
-        )
-        if service_transports is not None:
-            service_transports = {
-                sid: _public_archive_transport(
-                    tr,
-                    handle.public_archive_access,
-                    archive_window,
-                    archive_now,
-                )
-                for sid, tr in service_transports.items()
-            }
     from rivretrieve._internal.selection import _is_lazy_field
 
     frames = selection._frames
@@ -2460,10 +2423,9 @@ def _ensure_default_providers_registered() -> None:
         if _registry.clear_generation == _DEFAULT_REGISTRATION_GENERATION:
             return
 
-        from rivretrieve._internal.provider_discovery import discover_provider_ids
-        from rivretrieve._internal.providers.registration import register_lazy_manifest
+        from rivretrieve._internal.providers.plugin import register_lazy_plugins
 
-        register_lazy_manifest(_registry, discover_provider_ids())
+        register_lazy_plugins(_registry)
         _DEFAULT_REGISTRATION_GENERATION = _registry.clear_generation
 
 

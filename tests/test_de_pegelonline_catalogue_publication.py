@@ -1,4 +1,4 @@
-"""End-to-end `write_catalogue()` mechanics for `de_pegelonline` on synthetic inputs."""
+"""End-to-end catalogue publication mechanics for `de_pegelonline` on synthetic inputs."""
 
 from __future__ import annotations
 
@@ -145,9 +145,7 @@ def _published(tmp_path_factory: pytest.TempPathFactory):
         "manifest_sha256": "f" * 64,
     }
     build_inputs = CatalogueBuildInputs(
-        build=CodeReference(
-            **code_identity, repository_path=prefix + "generate_catalogue.py", symbol="write_catalogue"
-        ),
+        build=CodeReference(**code_identity, repository_path=prefix + "catalogue_build.py", symbol="CATALOGUE_PLUGIN"),
         declarations=tuple(
             CodeReference(
                 repository="https://github.com/RivRetrieve/verification-evidence",
@@ -194,8 +192,26 @@ def _published(tmp_path_factory: pytest.TempPathFactory):
             ),
         ),
     )
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
+    from rivretrieve._internal.providers.de_pegelonline.catalogue_build import CATALOGUE_PLUGIN
+
     output = tmp_path / "catalogue"
-    generate_catalogue.write_catalogue(catalogue, output, build_inputs=build_inputs, native_table=native)
+    assert catalogue.acquisition_provenance is not None
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=catalogue.provider_info,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=catalogue.acquisition_provenance,
+            source_descriptions=catalogue.source_descriptions,
+            station_metadata=catalogue.station_metadata,
+        ),
+        output,
+        build_inputs=build_inputs,
+        native_table=native,
+    )
     return output
 
 

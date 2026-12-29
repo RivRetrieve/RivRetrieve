@@ -129,10 +129,7 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     station_metadata_fields=STATION_METADATA_FIELDS,
     station_metadata_notice=STATION_METADATA_NOTICE,
     declaration_locations=CATALOGUE_BUILD_DECLARATIONS,
-    private_declarations={
-        f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json": f"declarations/{PROVIDER_ID}/station_metadata.json",
-        WORKBOOK_ACCESS_LEDGER_PATH: "declarations/ba_fhmzbih/baseline_workbook_access.json",
-    },
+    private_declarations={WORKBOOK_ACCESS_LEDGER_PATH: "declarations/ba_fhmzbih/baseline_workbook_access.json"},
     native_acquisition_ids=NATIVE_TABLE_ACQUISITION_IDS,
     supporting_inputs=CATALOGUE_SUPPORTING_INPUTS,
     source_config_loader=source_config,
@@ -159,17 +156,4 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     build=_build,
     verify_inputs_for_publish=_verify_inputs_for_publish,
     governing_support_resolver=_governing_support,
-    build_code_reference=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py",
-        "write_catalogue",
-    ),
-    builder_declaration=(f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
-    origins_declaration=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py",
-        "build_acquisition_provenance",
-    ),
-    metadata_fields_declaration=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py",
-        "STATION_METADATA_FIELDS",
-    ),
 )

@@ -15,7 +15,7 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.be_wal.annotations import BE_WAL_QUALITY_SCHEMA
 from rivretrieve._internal.providers.be_wal.series import PRODUCT_SPECS
-from rivretrieve._internal.providers.registration import load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
 from rivretrieve._internal.recordings import ReplayTransport
 from rivretrieve._internal.selection import _Selection
 from rivretrieve._internal.source_series import OutcomeStatus
@@ -32,7 +32,7 @@ from tests.test_be_wal_retrieval_recorded import _RECORDING_SLUGS, _envelope_fro
 
 _SCOPE = "maintenance/observations/be_wal/retrieval"
 _PROVIDER = ProviderId("be_wal")
-_DECLARED = load_manifest((_PROVIDER,))
+_DECLARED = load_all_provider_plugins((_PROVIDER,))
 
 _PROBE_EXPECTATIONS: tuple[tuple[str, str, str, str, int, str, str], ...] = (
     (

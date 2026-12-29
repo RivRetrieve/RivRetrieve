@@ -76,7 +76,6 @@ _XDIST_HEAVY_NODE_COSTS: tuple[tuple[str, int], ...] = (
     ("tests/test_documentation.py::test_camels_example_selects_documented_gauges_without_network", 36),
     ("tests/test_catalogue_evidence_memory.py::test_national_normalization_releases_row_buffers_before_closure", 36),
     ("tests/test_provider_architecture_contracts.py::test_registry_matches_declared_provider_kinds", 36),
-    ("tests/test_discovery.py::test_south_african_station_discovery_is_not_offered", 36),
 )
 
 

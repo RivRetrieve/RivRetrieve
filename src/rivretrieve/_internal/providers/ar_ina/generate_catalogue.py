@@ -14,7 +14,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verify_provenance_statement_recordings,
@@ -22,7 +21,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
 from .plugin import PROVIDER_ID
@@ -62,7 +60,6 @@ __all__ = [
     "read_original",
     "selected_supporting_inputs",
     "station_native_table_and_associations",
-    "write_catalogue",
 ]
 
 EXCLUDED_MAREOGRAPHIC_TABLES: frozenset[str] = frozenset({"estaciones_shn", "estaciones_pvnymm"})
@@ -500,52 +497,6 @@ def build_catalogue(
         station_products=pairs,
         acquisition_provenance=provenance,
         source_descriptions=describe_associations(associations),
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedArInaCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: tuple[StationMetadataField, ...] | None = None,
-) -> None:
-    """Publish candidate runtime tables through the shared evidence-aware publication path."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.catalogues.source_series import decode_source_descriptions_parquet
-
-    from .origins import (
-        STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
-        STATION_METADATA_NOTICE,
-    )
-
-    def _verify_source_descriptions(metadata: Mapping[str, bytes]) -> None:
-        if (
-            decode_source_descriptions_parquet(
-                metadata["physical_facts.parquet"],
-                metadata["source_series.parquet"],
-                provider_id=catalogue.source_descriptions.provider_id,
-            )
-            != catalogue.source_descriptions
-        ):
-            raise FatalContractError("INA source-description encoding changed source definitions")
-
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS if metadata_fields is None else metadata_fields,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
-        verify_metadata=_verify_source_descriptions,
     )
 
 

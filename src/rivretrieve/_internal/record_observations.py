@@ -1,4 +1,4 @@
-"""record_observations : ProviderDeclaration × stations × products × RequestedWindow × CredentialSources × HttpClient → RecordingEnvelope files   (composition root).
+"""record_observations : ProviderPlugin × stations × products × RequestedWindow × CredentialSources × HttpClient → RecordingEnvelope files   (composition root).
 
 Maintainer entry point that drives one live provider exactly as a public fetch would, with the
 engine's own padding, window planning and stop convention, and writes every source exchange the
@@ -50,7 +50,8 @@ from rivretrieve._internal.issues import FatalContractError, IssuePolicyError, a
 from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.observations import ObservationRequest as PublicObservationRequest
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration, load_manifest
+from rivretrieve._internal.providers.plugin import ProviderPlugin, load_provider_plugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.quota import CumulativeWaitBudget, opaque_account_slot, process_quota_coordinator
 from rivretrieve._internal.recordings import RecordingEnvelope, RecordingTransport, write_recording
 from rivretrieve._internal.request_policy import (
@@ -78,24 +79,24 @@ from rivretrieve._internal.transport import (
 )
 
 
-def _resolve_auth_tier(declaration: ProviderDeclaration, *, has_credentials: bool) -> AuthTier:
-    if has_credentials or declaration.required_credentials or declaration.credential_exchange is not None:
+def _resolve_auth_tier(plugin: ProviderPlugin, *, has_credentials: bool) -> AuthTier:
+    if has_credentials or plugin.required_credentials or plugin.credential_exchange is not None:
         return AuthTier.KEYED
-    if declaration.optional_credentials:
+    if plugin.optional_credentials:
         return AuthTier.ANONYMOUS
     return AuthTier.PUBLIC
 
 
 def _derive_credential_names(
-    declaration: ProviderDeclaration,
+    plugin: ProviderPlugin,
     credentials: tuple[CredentialHeader, ...],
 ) -> tuple[str, ...]:
-    names: list[str] = list(declaration.required_credentials)
-    if declaration.credential_exchange is not None:
-        for binding in declaration.credential_exchange.credential_headers:
+    names: list[str] = list(plugin.required_credentials)
+    if plugin.credential_exchange is not None:
+        for binding in plugin.credential_exchange.credential_headers:
             if binding.variable not in names:
                 names.append(binding.variable)
-    for binding in declaration.credential_headers:
+    for binding in plugin.credential_headers:
         binding_origins = {_credential_origin(origin) for origin in binding.origins}
         matched = any(
             cred.name.casefold() == binding.header.casefold() and bool(set(cred.origins) & binding_origins)
@@ -129,19 +130,17 @@ def record_observations(
     policy-bound engine transport. Source selectors come from the declared catalogue or
     explicit ``variants``; an absent inventory does not authorize an upstream default version.
     """
-    (declared,) = load_manifest((provider_id,))
-    observations = declared.declaration.observations
+    plugin = load_provider_plugin(provider_id, eager_stages=True)
+    observations = plugin.observations
     if not isinstance(observations, LiveStages):
         raise FatalContractError(f"Provider {provider_id} is not a LiveStages provider; nothing to record")
     dotenv = resolve_dotenv()
     policy_env = resolve_policy_env(os.environ)
-    auth_tier = _resolve_auth_tier(declared.declaration, has_credentials=bool(credentials))
+    auth_tier = _resolve_auth_tier(plugin, has_credentials=bool(credentials))
     active_credential_names = (
-        tuple(credential_names)
-        if credential_names is not None
-        else _derive_credential_names(declared.declaration, credentials)
+        tuple(credential_names) if credential_names is not None else _derive_credential_names(plugin, credentials)
     )
-    decls = declared.declaration.service_policies or (default_service_policy_for_provider(provider_id),)
+    decls = plugin.service_policies or (default_service_policy_for_provider(provider_id),)
     service_policies = {
         decl.service_id: resolve_service_policy(
             decl,
@@ -175,7 +174,7 @@ def record_observations(
         restriction=RestrictionKind.EXPLICIT if variants else RestrictionKind.ALL,
         variants=tuple(variants),
     )
-    artifact = load_packaged_catalogue_artifact(declared.declaration.catalogue, on_issue="raise")
+    artifact = load_packaged_catalogue_artifact(plugin.catalogue, on_issue="raise")
     known_series, inventories = catalogue_series(artifact, scope=scope)
     request = EngineObservationRequest(
         provider_id=public_request.provider_id,
@@ -338,11 +337,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     credential_options = (arguments.credential_header, arguments.credential_env, arguments.credential_origin)
     if any(option is not None for option in credential_options) and not all(credential_options):
         parser.error("--credential-header, --credential-env and --credential-origin must be given together")
-    (declared,) = load_manifest((arguments.provider,))
-    declaration = declared.declaration
-    if not isinstance(declaration.observations, LiveStages):
+    plugin = load_provider_plugin(arguments.provider, eager_stages=True)
+    if not isinstance(plugin.observations, LiveStages):
         raise FatalContractError(f"Provider {arguments.provider} is not a LiveStages provider; nothing to record")
-    exchange = declaration.credential_exchange
+    exchange = plugin.credential_exchange
     if exchange is not None and any(credential_options):
         parser.error("declared credential exchange cannot be overridden by direct credential options")
     credentials: tuple[CredentialHeader, ...] = ()
@@ -357,23 +355,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             binding.variable: credential_value(binding.variable, os.environ, arguments.env_file)
             for binding in exchange.credential_headers
         }
-        active_credential_names = tuple(dict.fromkeys((*declaration.required_credentials, *exchange_values)))
+        active_credential_names = tuple(dict.fromkeys((*plugin.required_credentials, *exchange_values)))
     else:
         credential_values: dict[str, str] = {}
-        optional_set = set(declaration.optional_credentials)
-        for variable in declaration.required_credentials:
+        optional_set = set(plugin.optional_credentials)
+        for variable in plugin.required_credentials:
             credential_values[variable] = credential_value(variable, os.environ, arguments.env_file)
-        for variable in declaration.optional_credentials:
+        for variable in plugin.optional_credentials:
             optional_val = _optional_credential_value(variable, os.environ, arguments.env_file)
             if optional_val is not None:
                 credential_values[variable] = optional_val
-        for binding in declaration.credential_headers:
+        for binding in plugin.credential_headers:
             if binding.variable in credential_values or binding.variable in optional_set:
                 continue
             credential_values[binding.variable] = credential_value(binding.variable, os.environ, arguments.env_file)
         credentials = tuple(
             CredentialHeader(binding.header, credential_values[binding.variable], binding.origins)
-            for binding in declaration.credential_headers
+            for binding in plugin.credential_headers
             if binding.variable in credential_values
         )
         active_credential_names = tuple(credential_values)
@@ -381,10 +379,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     dotenv = resolve_dotenv(env_file=arguments.env_file)
     policy_env = resolve_policy_env(os.environ)
     auth_tier = _resolve_auth_tier(
-        declaration,
+        plugin,
         has_credentials=bool(credentials) or exchange is not None or any(credential_options),
     )
-    decls = declaration.service_policies or (default_service_policy_for_provider(arguments.provider),)
+    decls = plugin.service_policies or (default_service_policy_for_provider(arguments.provider),)
     resolved_policies = {
         decl.service_id: resolve_service_policy(
             decl,

@@ -10,7 +10,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verify_provenance_statement_recordings,
@@ -18,7 +17,6 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
 from .plugin import PROVIDER_ID
@@ -399,51 +397,6 @@ def build_catalogue(
         describe_associations(associations),
         metadata,
         field_catalog,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedSenamhiCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: tuple[StationMetadataField, ...] = (),
-) -> None:
-    """Publish candidate tables through the shared evidence-aware publication path.
-
-    Inputs must already be explicitly selected and verified. This writes public
-    candidate products, never source bodies or restricted acquisition receipts.
-    It does not authorize disclosure or replace genuine-input verification.
-    """
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .origins import (
-        STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_NOTICE,
-    )
-
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=metadata_fields,
-        station_metadata=catalogue.station_metadata,
-        metadata_field_catalog=catalogue.metadata_field_catalog,
-        metadata_implementation=(
-            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
-            "project_station_metadata",
-        )
-        if catalogue.station_metadata is not None
-        else None,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
     )
 
 

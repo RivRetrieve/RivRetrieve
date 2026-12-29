@@ -79,14 +79,26 @@ _USGS_PRE_ADOPTION_METADATA_FIELDS = (
 )
 
 _USGS_PRE_ADOPTION_PLUGIN_STUB = SimpleNamespace(
-    private_declarations={},
+    resolved_private_declarations={},
     declaration_locations=_USGS_PRE_ADOPTION_BUILD_DECLARATIONS,
-    build_code_reference=None,
-    builder_declaration=None,
-    origins_declaration=None,
+    resolved_build_code_reference=(
+        "src/rivretrieve/_internal/providers/usgs_nwis/generate_catalogue.py",
+        "write_catalogue",
+    ),
+    resolved_builder_declaration=(
+        "src/rivretrieve/_internal/providers/usgs_nwis/generate_catalogue.py",
+        "build_modern_catalogue",
+    ),
+    resolved_origins_declaration=(
+        "src/rivretrieve/_internal/providers/usgs_nwis/origins.py",
+        "build_modern_acquisition_provenance",
+    ),
     resolve_station_metadata_fields=lambda _provenance: _USGS_PRE_ADOPTION_METADATA_FIELDS,
     transformation_implementations={},
-    metadata_fields_declaration=("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "STATION_METADATA_FIELDS"),
+    resolved_metadata_fields_declaration=(
+        "src/rivretrieve/_internal/providers/usgs_nwis/origins.py",
+        "STATION_METADATA_FIELDS",
+    ),
     metadata_implementation=(
         "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
         "project_station_metadata",

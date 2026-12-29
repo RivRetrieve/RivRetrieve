@@ -72,7 +72,7 @@ def _copy_catalogue_with_provider_id(source: Path, destination: Path, provider_i
     historical_native = evidence.header.native_table
     assert historical_native is not None and historical_native.byte_size is not None
     build_inputs = CatalogueBuildInputs(
-        build=code(f"{module}/generate_catalogue.py", "write_catalogue"),
+        build=code(f"{module}/catalogue_build.py", "CATALOGUE_PLUGIN"),
         declarations=(
             code(f"{module}/generate_catalogue.py", "build_catalogue"),
             code(f"{module}/origins.py", "build_acquisition_provenance"),

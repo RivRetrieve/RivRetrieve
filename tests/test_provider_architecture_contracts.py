@@ -10,7 +10,8 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, LiveStages, load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, LiveStages
 from rivretrieve._internal.registry import _registry
 
 ROOT = Path(__file__).parents[1]
@@ -118,8 +119,7 @@ def _check_runtime_import_wall(providers_root: Path, provider: str, entry_module
 def test_runtime_declarations_transitively_do_not_import_maintainer_roles() -> None:
     all_violations: list[str] = []
     for provider in BUILTIN_PROVIDER_IDS:
-        entry = "plugin" if (PROVIDERS_ROOT / provider / "plugin.py").is_file() else "declaration"
-        all_violations.extend(_check_runtime_import_wall(PROVIDERS_ROOT, provider, entry))
+        all_violations.extend(_check_runtime_import_wall(PROVIDERS_ROOT, provider, "plugin"))
     assert all_violations == []
 
 
@@ -187,19 +187,19 @@ def test_runtime_direct_http_imports_are_only_declared_cache_carve_outs() -> Non
 def test_registry_matches_declared_provider_kinds() -> None:
     from rivretrieve._internal.request_planning import SourceRequestPlanner
 
-    declared = load_manifest(BUILTIN_PROVIDER_IDS)
+    plugins = load_all_provider_plugins(BUILTIN_PROVIDER_IDS, eager_stages=True)
     assert set(rr.providers().get_column("provider_id").to_list()) == set(BUILTIN_PROVIDER_IDS)
     records = {str(record.provider_id): record.handle for record in _registry.iter_records()}
     registered_policy_providers = {pid for svc in rr.policy().services for pid in svc.provider_ids}
 
-    for item in declared:
+    for item in plugins:
         handle = records[item.provider_id]
-        kind = item.declaration.observations
-        assert handle.required_credentials == item.declaration.required_credentials
-        assert handle.credential_headers == item.declaration.credential_headers
+        kind = item.observations
+        assert handle.required_credentials == item.required_credentials
+        assert handle.credential_headers == item.credential_headers
         if not isinstance(kind, CatalogueOnly):
-            assert item.declaration.service_policies
-            assert handle.service_policies == item.declaration.service_policies
+            assert item.service_policies
+            assert handle.service_policies == item.service_policies
             assert item.provider_id in registered_policy_providers
         if isinstance(kind, LiveStages):
             assert handle._module is None

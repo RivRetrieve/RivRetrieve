@@ -519,9 +519,6 @@ class Documented:
 type CatalogueOrigin = Field | Authored | NotPublished | Documented | Withheld
 type OriginDeclarations = Mapping[str, object]
 
-ORIGIN_GATE_ENROLLED_PROVIDERS = frozenset(ProviderId(provider_id) for provider_id in discover_provider_ids())
-"""Providers with explicit catalogue origin declarations."""
-
 
 def validate_catalogue_origins(
     provider_id: ProviderId,
@@ -832,7 +829,7 @@ def enforce_catalogue_origins(
     native_table: NativeTable,
     stations: StationCatalog,
 ) -> None:
-    if provider_id not in ORIGIN_GATE_ENROLLED_PROVIDERS:
+    if str(provider_id) not in discover_provider_ids():
         raise FatalContractError(f"{provider_id}: provider is not enrolled in catalogue origin gate")
     issues = validate_catalogue_origins(provider_id, declarations, native_table, stations)
     if issues:

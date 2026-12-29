@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import json
 import socket
 from hashlib import sha256
@@ -25,7 +24,7 @@ from rivretrieve._internal.catalogues.evidence import (
 )
 from rivretrieve._internal.catalogues.evidence_encoding import encode_catalogue_evidence, parse_catalogue_evidence
 from rivretrieve._internal.catalogues.evidence_graph import FactSelection, resolve_evidence
-from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
+from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from tests._catalogue_inputs import Fingerprint, _detach_evidence, _fingerprint
@@ -46,10 +45,7 @@ def _descriptor(provider: str) -> dict:
 
 
 def _extra_packaged_files(provider: str) -> tuple[str, ...]:
-    plugin = try_load_catalogue_plugin(provider)
-    if plugin is not None:
-        return plugin.extra_packaged_files
-    return ()
+    return load_catalogue_plugin(provider).extra_packaged_files
 
 
 def _inputs(provider: str):
@@ -79,12 +75,8 @@ def _inputs(provider: str):
             EvidenceHeader.model_validate_json(payload),
             {name: evidence_files[name] for name in EVIDENCE_FILENAMES.values()},
         )
-    plugin = try_load_catalogue_plugin(provider)
-    if plugin is not None:
-        origins = tuple(plugin.origins.values())
-    else:
-        module = importlib.import_module(f"rivretrieve._internal.providers.{provider}.origins")
-        origins = (module.STATION_CATALOGUE_ORIGINS,)
+    plugin = load_catalogue_plugin(provider)
+    origins = tuple(plugin.origins.values())
     files = {
         **canonical,
         **evidence_files,
@@ -105,11 +97,7 @@ def _inputs(provider: str):
 
 
 def _station_metadata_notice(provider: str) -> str | None:
-    plugin = try_load_catalogue_plugin(provider)
-    if plugin is not None:
-        return plugin.station_metadata_notice
-    module = importlib.import_module(f"rivretrieve._internal.providers.{provider}.origins")
-    return getattr(module, "STATION_METADATA_NOTICE", None)
+    return load_catalogue_plugin(provider).station_metadata_notice
 
 
 def _record_sets(value: object) -> list[dict]:
@@ -262,8 +250,10 @@ def test_reference_loader_reads_empty_tables_and_null_fields(
     # Inventory-only projection remains a valid empty-table fixture, even though
     # the shipped Brazil catalogue now includes evidenced adopted telemetry.
     from rivretrieve._internal.catalogues.native import read_native_table
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
     from rivretrieve._internal.providers.br_ana.capture import read_capture_record
-    from rivretrieve._internal.providers.br_ana.generate_catalogue import build_catalogue, write_catalogue
+    from rivretrieve._internal.providers.br_ana.catalogue_build import CATALOGUE_PLUGIN as BR_ANA_PLUGIN
+    from rivretrieve._internal.providers.br_ana.generate_catalogue import build_catalogue
     from rivretrieve._internal.providers.br_ana.origins import STATION_CATALOGUE_ORIGINS, build_acquisition_provenance
 
     monkeypatch.setattr(socket.socket, "connect", _deny_network)
@@ -275,8 +265,19 @@ def test_reference_loader_reads_empty_tables_and_null_fields(
         STATION_CATALOGUE_ORIGINS,
         build_acquisition_provenance(capture),
     )
-    write_catalogue(
-        inventory, tmp_path, build_inputs=catalogue_build_inputs(inventory.acquisition_provenance), native_table=native
+    built = BuiltCatalogue(
+        provider_info=inventory.provider_info,
+        products=inventory.products,
+        stations=inventory.stations,
+        station_products=inventory.station_products,
+        acquisition_provenance=inventory.acquisition_provenance,
+    )
+    publish_catalogue_plugin(
+        BR_ANA_PLUGIN,
+        built,
+        tmp_path,
+        build_inputs=catalogue_build_inputs(inventory.acquisition_provenance),
+        native_table=native,
     )
     brazil = mlc.Dataset(tmp_path / "croissant.json")
     for record in ("products", "station_products"):
@@ -445,10 +446,7 @@ def test_verbatim_source_terms_remain_separate_and_uninterpreted():
 
 
 def _native_descriptor_scope(provider: str) -> str:
-    plugin = try_load_catalogue_plugin(provider)
-    if plugin is not None:
-        return plugin.evidence_scopes.native_descriptor_scope
-    return f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
+    return load_catalogue_plugin(provider).evidence_scopes.native_descriptor_scope
 
 
 @pytest.mark.parametrize(

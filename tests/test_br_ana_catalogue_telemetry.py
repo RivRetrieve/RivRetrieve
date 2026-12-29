@@ -8,8 +8,10 @@ from pydantic import ValidationError
 from rivretrieve._internal.acquisition_provenance import AbsenceMarkerValue, AcquisitionProvenance
 from rivretrieve._internal.catalogues.evidence import normalize_provenance, validate_catalogue_locators
 from rivretrieve._internal.catalogues.native import read_native_table
+from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
 from rivretrieve._internal.providers.br_ana.capture import parse_adopted_telemetry_evidence, read_capture_record
-from rivretrieve._internal.providers.br_ana.generate_catalogue import build_catalogue, project_stations, write_catalogue
+from rivretrieve._internal.providers.br_ana.catalogue_build import CATALOGUE_PLUGIN
+from rivretrieve._internal.providers.br_ana.generate_catalogue import build_catalogue, project_stations
 from rivretrieve._internal.providers.br_ana.origins import (
     STATION_CATALOGUE_ORIGINS,
     build_acquisition_provenance,
@@ -71,8 +73,18 @@ def test_real_unacquired_availability_survives_provenance_normalization_and_arti
         located.select("station_id", "product_id").sort("station_id", "product_id"),
         catalogue.station_products.select("station_id", "product_id"),
     )
-    write_catalogue(
-        catalogue, tmp_path, build_inputs=catalogue_build_inputs(catalogue.acquisition_provenance), native_table=native
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=catalogue.provider_info,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=catalogue.acquisition_provenance,
+        ),
+        tmp_path,
+        build_inputs=catalogue_build_inputs(catalogue.acquisition_provenance),
+        native_table=native,
     )
     assert_frame_equal(pl.read_parquet(tmp_path / "station_products.parquet"), catalogue.station_products)
 

@@ -444,7 +444,7 @@ def test_write_and_load_packaged_catalogue_round_trip(tmp_path: Path) -> None:
         "manifest_sha256": "e" * 64,
     }
     build_inputs = CatalogueBuildInputs(
-        build=CodeReference(**code_id, repository_path=prefix + "generate_catalogue.py", symbol="write_catalogue"),
+        build=CodeReference(**code_id, repository_path=prefix + "catalogue_build.py", symbol="CATALOGUE_PLUGIN"),
         declarations=(
             CodeReference(**code_id, repository_path=prefix + "generate_catalogue.py", symbol="build_catalogue"),
             CodeReference(**code_id, repository_path=prefix + "origins.py", symbol="build_acquisition_provenance"),
@@ -498,8 +498,23 @@ def test_write_and_load_packaged_catalogue_round_trip(tmp_path: Path) -> None:
         ),
     )
 
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
+    from rivretrieve._internal.providers.nl_rws.catalogue_build import CATALOGUE_PLUGIN
+
     out_dir = tmp_path / "catalogue"
-    generate_catalogue.write_catalogue(catalogue, out_dir, build_inputs=build_inputs, native_table=native)
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=catalogue.provider_info,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=catalogue.acquisition_provenance,
+        ),
+        out_dir,
+        build_inputs=build_inputs,
+        native_table=native,
+    )
 
     artifact = load_packaged_catalogue_artifact(out_dir, on_issue="raise")
     assert artifact.provider_info["provider_id"] == "nl_rws"

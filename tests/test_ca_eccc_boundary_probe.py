@@ -16,7 +16,6 @@ import pytest
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.ca_eccc.bulk import HydatCompileRequest, compile_hydat
 from rivretrieve._internal.providers.ca_eccc.plugin import PLUGIN
-from rivretrieve._internal.providers.registration import DeclaredProvider
 from rivretrieve._internal.recordings import ReplayTransport, UnmatchedRequestError, read_recording
 from rivretrieve._internal.store import StoreQuery, StoreRoot, read_store
 from rivretrieve._internal.store.validation import StoreManifest
@@ -103,7 +102,7 @@ def test_derived_compiler_preserves_attested_native_cells_for_both_products(
         )
         for product in _PRODUCTS
     )
-    assert len(run_manifest_boundary_probes((DeclaredProvider("ca_eccc", PLUGIN),), probes)) == 2
+    assert len(run_manifest_boundary_probes((PLUGIN,), probes)) == 2
     flow_partition = pl.read_parquet(Path(current_store) / "product=discharge_daily_mean/year=2020/part-0.parquet")
     level_partition = pl.read_parquet(Path(current_store) / "product=stage_daily_mean/year=2020/part-0.parquet")
     assert flow_partition["DLY_FLOWS.NO_DAYS"].unique().to_list() == [31]

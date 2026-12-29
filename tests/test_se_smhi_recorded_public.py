@@ -14,7 +14,8 @@ import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.registration import LiveStages, load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.providers.se_smhi.annotations import SE_SMHI_QUALITY_SCHEMA
 from rivretrieve._internal.providers.se_smhi.plugin import PLUGIN
 from rivretrieve._internal.providers.se_smhi.series import source_series
@@ -35,7 +36,7 @@ from tests.test_se_smhi_retrieval_recorded import _envelope_from_capture
 
 _SCOPE = "maintenance/observations/se_smhi/retrieval"
 _PROVIDER = ProviderId("se_smhi")
-_DECLARED = load_manifest((_PROVIDER,))
+_DECLARED = load_all_provider_plugins((_PROVIDER,))
 _PINNED_NOW = datetime(2026, 12, 21, 21, 0, tzinfo=UTC)
 
 assert isinstance(PLUGIN.observations, LiveStages)

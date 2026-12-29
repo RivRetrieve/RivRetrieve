@@ -12,13 +12,13 @@ import polars as pl
 import pytest
 
 from rivretrieve._internal.catalogues.artifact import (
-    ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS,
     PackagedCatalogArtifact,
     load_packaged_catalogue_artifact,
     packaged_catalogue_artifact_from_components,
 )
 from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
 from rivretrieve._internal.catalogues.schemas import AvailabilityDtype
+from rivretrieve._internal.provider_discovery import discover_provider_ids
 from rivretrieve._internal.registry import ProviderRegistry, _ProviderHandle, _registry
 from tests._synthetic.fixtures import (
     scripted_transport as scripted_transport,
@@ -49,7 +49,7 @@ def _discovered_credential_env_vars() -> tuple[str, ...]:
 def isolated_runtime_inputs(monkeypatch, tmp_path):
     """Keep ambient configuration out without replacing test-selected stores or dotenv."""
     from rivretrieve._internal import discovery
-    from rivretrieve._internal.providers import registration
+    from rivretrieve._internal.providers import plugin as plugin_module
     from rivretrieve._internal.store.remote import S3_ENV_VARIABLE_NAMES
 
     for name in (
@@ -64,7 +64,7 @@ def isolated_runtime_inputs(monkeypatch, tmp_path):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost,::1")
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost,::1")
     monkeypatch.setattr(discovery, "user_cache_dir", lambda *args, **kwargs: str(tmp_path / "cache"))
-    monkeypatch.setattr(registration, "user_cache_dir", lambda *args, **kwargs: str(tmp_path / "cache"))
+    monkeypatch.setattr(plugin_module, "user_cache_dir", lambda *args, **kwargs: str(tmp_path / "cache"))
     original_dotenv = discovery.dotenv_values
     ambient_dotenv = Path.cwd() / ".env"
 
@@ -139,7 +139,7 @@ def thaiwater_review_evidence_root() -> Path:
 
 
 def _packaged_provenance(provider_id: str) -> CatalogueEvidence | None:
-    if provider_id not in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS:
+    if provider_id not in discover_provider_ids():
         return None
     path = (
         Path(__file__).parents[1]
@@ -359,7 +359,7 @@ _ORIGINAL_PACKAGED_PROVENANCE = _packaged_provenance
 def _resolve_stub_provenance(provider_id: str, packaged_catalogue_inputs) -> CatalogueEvidence | None:
     if _packaged_provenance is not _ORIGINAL_PACKAGED_PROVENANCE:
         return _packaged_provenance(provider_id)
-    if provider_id not in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS:
+    if provider_id not in discover_provider_ids():
         return None
     from tests._catalogue import catalogue_path
 
@@ -453,30 +453,26 @@ def packaged_catalogue_inputs():
     from tests._catalogue_inputs import PackagedCatalogueInputs
 
     providers = Path(artifact_module.__file__).parents[1] / "providers"
-    provider_ids = (
-        *BUILTIN_PROVIDER_IDS,
-        *sorted(ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS - set(BUILTIN_PROVIDER_IDS)),
-    )
     return PackagedCatalogueInputs(
-        (providers / provider / "catalogue" for provider in provider_ids),
+        (providers / provider / "catalogue" for provider in BUILTIN_PROVIDER_IDS),
         lambda path: artifact_module.load_packaged_catalogue_artifact(path, on_issue="raise"),
     )
 
 
 @pytest.fixture
 def reuse_packaged_catalogues(monkeypatch, packaged_catalogue_inputs) -> None:
-    """Reuse detached package inputs, while registering a fresh real manifest.
+    """Reuse detached package inputs, while registering a fresh real plugin batch.
 
     Opt in with ``pytest.mark.usefixtures("reuse_packaged_catalogues")`` only for
     behavior tests whose subject is not artifact loading or registration. Changed
     and unlisted paths still reach the real loader. Registry isolation, dynamic
-    declarations, credentials and cache-root composition remain unchanged.
+    plugins, credentials and cache-root composition remain unchanged.
     """
     from functools import wraps
 
-    from rivretrieve._internal.providers import registration
+    from rivretrieve._internal.providers import plugin as plugin_module
 
-    register = registration.register_manifest
+    register = plugin_module.register_plugins
 
     @wraps(register)
     def register_with_inputs(*args, **kwargs):
@@ -484,13 +480,13 @@ def reuse_packaged_catalogues(monkeypatch, packaged_catalogue_inputs) -> None:
         return register(*args, **kwargs)
 
     def provenance(provider_id: str) -> CatalogueEvidence | None:
-        if provider_id not in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS:
+        if provider_id not in discover_provider_ids():
             return None
         from tests._catalogue import catalogue_path
 
         return packaged_catalogue_inputs.load(catalogue_path(provider_id)).acquisition_provenance
 
-    monkeypatch.setattr(registration, "register_manifest", register_with_inputs)
+    monkeypatch.setattr(plugin_module, "register_plugins", register_with_inputs)
     monkeypatch.setattr(sys.modules[__name__], "_packaged_provenance", provenance)
 
 
@@ -566,45 +562,13 @@ def catalogue_input_receipt(retained_evidence_root: Path):
 @pytest.fixture(scope="session")
 def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt):
     """Adopt only explicit catalogue support from the restricted coordinator handoff."""
-    import importlib
-
-    from rivretrieve._internal.catalogues.inputs import (
-        select_catalogue_build_inputs,
-        verify_recording_envelopes,
-        verify_retained_input_files,
-    )
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
 
     receipt = catalogue_input_receipt
 
     def select(provenance):
-        from rivretrieve._internal.catalogues.plugin import select_plugin_build_inputs, try_load_catalogue_plugin
-
-        plugin = try_load_catalogue_plugin(provenance.provider_id)
-        if plugin is not None:
-            return select_plugin_build_inputs(plugin, provenance, receipt, retained_evidence_root)
-        origins = importlib.import_module(f"rivretrieve._internal.providers.{provenance.provider_id}.origins")
-        supporting_inputs = {}
-        for fact, paths in origins.CATALOGUE_SUPPORTING_INPUTS.items():
-            if fact in provenance.fact_universe:
-                for path in paths:
-                    supporting_inputs.setdefault(path, []).append(fact)
-        result = select_catalogue_build_inputs(
-            provenance,
-            receipt,
-            origins.NATIVE_TABLE_ACQUISITION_IDS,
-            origins.CATALOGUE_BUILD_DECLARATIONS,
-            recording_artifact_sha256=verify_recording_envelopes(provenance, receipt, retained_evidence_root),
-            supporting_inputs=supporting_inputs,
-        )
-        consumed_paths = {provenance.native_table.repository_path, *supporting_inputs}
-        consumed_paths.update(
-            item.recording.repository_path for source in provenance.source_records for item in source.evidence
-        )
-        adopted = receipt.model_copy(
-            update={"inputs": tuple(item for item in receipt.inputs if item.consumer_path in consumed_paths)}
-        )
-        verify_retained_input_files(adopted, retained_evidence_root)
-        return result
+        plugin = load_catalogue_plugin(provenance.provider_id)
+        return select_plugin_build_inputs(plugin, provenance, receipt, retained_evidence_root)
 
     return select
 

@@ -210,7 +210,6 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     station_metadata_notice=STATION_METADATA_NOTICE,
     declaration_locations=CATALOGUE_BUILD_DECLARATIONS,
     private_declarations={
-        f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json": f"declarations/{PROVIDER_ID}/station_metadata.json",
         GOVERNING_EVIDENCE_PATH: "declarations/fr_hubeau/governing_evidence.json.xz",
         NATIVE_CAPTURE_PATH: "declarations/fr_hubeau/native_capture.json",
     },
@@ -245,17 +244,4 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     verify_inputs_for_publish=_verify_inputs_for_publish,
     verify_build_inputs=_verify_build_inputs,
     governing_support_resolver=_governing_support,
-    build_code_reference=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py",
-        "write_catalogue",
-    ),
-    builder_declaration=(f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
-    origins_declaration=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py",
-        "build_acquisition_provenance",
-    ),
-    metadata_fields_declaration=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py",
-        "STATION_METADATA_FIELDS",
-    ),
 )

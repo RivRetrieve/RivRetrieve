@@ -37,7 +37,7 @@ def _policy(service_id: str = "xx_test.api", origin: str = "https://example.test
     )
 
 
-def test_marker_gated_discovery_finds_plugins_and_legacy_and_ignores_stale_directories(tmp_path: Path) -> None:
+def test_marker_gated_discovery_finds_plugins_and_ignores_stale_directories(tmp_path: Path) -> None:
     from rivretrieve._internal.providers.plugin import (
         DiscoveredProvider,
         discover_provider_ids,
@@ -47,8 +47,8 @@ def test_marker_gated_discovery_finds_plugins_and_legacy_and_ignores_stale_direc
     (tmp_path / "aa_native").mkdir()
     (tmp_path / "aa_native" / "plugin.py").write_text("PLUGIN = None\n", encoding="utf-8")
 
-    (tmp_path / "bb_legacy").mkdir()
-    (tmp_path / "bb_legacy" / "declaration.py").write_text("declaration = None\n", encoding="utf-8")
+    (tmp_path / "bb_legacy_only").mkdir()
+    (tmp_path / "bb_legacy_only" / "declaration.py").write_text("declaration = None\n", encoding="utf-8")
 
     (tmp_path / "jp_mlit" / "__pycache__").mkdir(parents=True)
     (tmp_path / "jp_mlit" / "__pycache__" / "declaration.cpython-313.pyc").write_bytes(b"stale")
@@ -60,23 +60,8 @@ def test_marker_gated_discovery_finds_plugins_and_legacy_and_ignores_stale_direc
     (tmp_path / "not_a_dir.py").write_text("x = 1\n", encoding="utf-8")
 
     discovered = discover_providers(tmp_path)
-    assert discovered == (
-        DiscoveredProvider("aa_native", "plugin"),
-        DiscoveredProvider("bb_legacy", "legacy"),
-    )
-    assert discover_provider_ids(tmp_path) == ("aa_native", "bb_legacy")
-
-
-def test_marker_gated_discovery_rejects_dual_plugin_and_legacy_markers(tmp_path: Path) -> None:
-    from rivretrieve._internal.providers.plugin import discover_providers
-
-    pkg = tmp_path / "xx_ambiguous"
-    pkg.mkdir()
-    (pkg / "plugin.py").write_text("PLUGIN = None\n", encoding="utf-8")
-    (pkg / "declaration.py").write_text("declaration = None\n", encoding="utf-8")
-
-    with pytest.raises(FatalContractError, match="xx_ambiguous.*both plugin.py and.*declaration.py"):
-        discover_providers(tmp_path)
+    assert discovered == (DiscoveredProvider("aa_native", "plugin"),)
+    assert discover_provider_ids(tmp_path) == ("aa_native",)
 
 
 def test_provider_plugin_validation_supports_catalogue_only_credentials_and_countries(tmp_path: Path) -> None:
@@ -231,21 +216,16 @@ def test_lazy_bulk_store_contract_is_validated_on_first_resolution(tmp_path: Pat
             _ = handle._store_config
 
 
-def test_single_auto_discovered_roster_drives_all_internal_provider_sets() -> None:
-    from rivretrieve._internal.catalogue_origins import ORIGIN_GATE_ENROLLED_PROVIDERS
-    from rivretrieve._internal.catalogues.artifact import ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
-    from rivretrieve._internal.primitives import ProviderId
+def test_single_auto_discovered_roster_drives_builtin_providers() -> None:
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
     from rivretrieve._internal.providers.plugin import discover_provider_ids
 
     discovered = discover_provider_ids()
     assert discovered == BUILTIN_PROVIDER_IDS
-    assert frozenset(ProviderId(pid) for pid in discovered) == ORIGIN_GATE_ENROLLED_PROVIDERS
-    assert frozenset(discovered) == ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
-    assert "dk_vanda" in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
-    assert "pe_senamhi" in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
-    assert "fi_syke" in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
-    assert "si_arso" in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
+    assert "dk_vanda" in discovered
+    assert "pe_senamhi" in discovered
+    assert "fi_syke" in discovered
+    assert "si_arso" in discovered
 
 
 def test_synthetic_plugin_routes_every_public_verb_through_registry(

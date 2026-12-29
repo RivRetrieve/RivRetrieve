@@ -24,9 +24,11 @@ Catalogue evidence and its interpretation have complementary homes:
 
 The pure construction is in
 [`catalogues/descriptor.py`](../src/rivretrieve/_internal/catalogues/descriptor.py).
-Each provider's existing writer emits schema-v3 evidence and `croissant.json` from the exact packaged file bytes
-and the verified build provenance. Extraction points to packaged columns, while standard
-provenance relationships retain acquisition inputs and separate corroborating evidence.
+Each provider's `CatalogueBuildPlugin` (`catalogue_build.py`) publishes through
+`publish_catalogue_plugin`, emitting schema-v3 evidence and `croissant.json` from
+the exact packaged file bytes and the verified build provenance. Extraction points
+to packaged columns, while standard provenance relationships retain acquisition
+inputs and separate corroborating evidence.
 
 A native-table acquisition record must identify every exact non-secret request, its UTC retrieval
 instant, accepted row and station counts, deterministic canonicalization and ordering, SHA-256
@@ -70,10 +72,12 @@ pinned by `tests/test_provider_row_withholding.py`.
 
 ## Current certification boundary
 
-`ORIGIN_GATE_ENROLLED_PROVIDERS` in `catalogue_origins.py` is the executable certification boundary.
-Every provider in `ORIGIN_GATE_ENROLLED_PROVIDERS` has complete audited catalogue origin declarations.
-All 43 providers across 33 countries are enrolled: 39 live providers and Canada, Chile, Poland, and Spain with bulk
-stores. Certification concerns catalogue
+Built-in providers discovered from `plugin.py` markers via
+`discover_provider_ids()` in `provider_discovery.py` form the executable
+certification boundary. Every discovered built-in provider has complete audited
+catalogue origin declarations and a `CatalogueBuildPlugin` in `catalogue_build.py`.
+All 43 providers across 33 countries are enrolled: 39 live providers and Canada,
+Chile, Poland, and Spain with bulk stores. Certification concerns catalogue
 origins; it does not activate observation retrieval.
 
 Brazil retains all acquired source rows in its native table. Its six internal access routes describe two telemetry quantities and two daily-mean

@@ -17,7 +17,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verify_provenance_statement_recordings,
@@ -31,7 +30,6 @@ from rivretrieve._internal.catalogues.schemas import (
     validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
 from .plugin import PROVIDER_ID
@@ -586,35 +584,6 @@ def build_catalogue(
         provenance,
         describe_associations(),
         station_metadata,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedIeOpwCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: tuple[StationMetadataField, ...] = (),
-) -> None:
-    """Publish deterministic candidate tables through shared publication metadata builder."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_NOTICE
-
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=metadata_fields,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
     )
 
 

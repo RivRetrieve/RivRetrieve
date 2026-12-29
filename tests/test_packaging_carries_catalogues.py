@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
+from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from tests._distribution import InstalledDistribution
 from tests._provenance import (
@@ -17,7 +17,6 @@ from tests._provenance import (
     historical_recording_locations,
     historical_source_provenance,
 )
-from tests.test_discovery import EXPECTED_PRODUCTS_BY_PROVIDER
 
 _CANONICAL_CATALOGUE_FILES = {
     "format.json",
@@ -41,10 +40,7 @@ _CANONICAL_CATALOGUE_FILES = {
 
 
 def _expected_extra_packaged_files(provider_id: str) -> tuple[str, ...]:
-    plugin = try_load_catalogue_plugin(provider_id)
-    if plugin is not None:
-        return plugin.extra_packaged_files
-    return ()
+    return load_catalogue_plugin(provider_id).extra_packaged_files
 
 
 def test_wheel_carries_every_manifest_catalogue(direct_distribution: InstalledDistribution) -> None:
@@ -88,20 +84,7 @@ assert "mlcroissant" not in sys.modules
 provider_frame = rivretrieve.providers()
 assert provider_frame.columns == ["provider_id", "required_credentials", "optional_credentials", "access"]
 provider_ids = tuple(provider_frame["provider_id"])
-assert provider_ids == BUILTIN_PROVIDER_IDS == {tuple(EXPECTED_PRODUCTS_BY_PROVIDER)!r}
-from rivretrieve._internal.registry import UnknownProviderError
-try:
-    rivretrieve.find(provider="za_dws", station="X3H001")
-except UnknownProviderError:
-    pass
-else:
-    raise AssertionError("South African stations must not be offered")
-try:
-    rivretrieve.find(provider="jp_mlit", station="305071285512040")
-except UnknownProviderError:
-    pass
-else:
-    raise AssertionError("Temporarily disabled jp_mlit stations must not be offered")
+assert provider_ids == BUILTIN_PROVIDER_IDS
 stations = rivretrieve.as_frame(rivretrieve.find())
 assert set(stations["provider_id"]) == set(provider_ids)
 provider_root = files("rivretrieve._internal.providers")

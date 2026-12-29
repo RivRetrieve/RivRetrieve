@@ -1,7 +1,6 @@
 """Official Swiss catalogue origins and explicitly selected acquisition evidence."""
 
 from datetime import datetime
-from pathlib import PurePosixPath
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
@@ -390,21 +389,6 @@ def with_station_metadata_sources(
             "fact_universe": (*provenance.fact_universe, *(fact for binding in bindings for fact in binding.facts)),
         }
     )
-
-
-def station_metadata_supporting_inputs(provenance: AcquisitionProvenance) -> dict[str, tuple[str, ...]]:
-    """Include unchanged per-page receipts beside their selected original bodies."""
-    paths: dict[str, tuple[str, ...]] = dict(CATALOGUE_SUPPORTING_INPUTS)
-    receipts = tuple(
-        str(PurePosixPath(item.recording.repository_path).with_name("receipt.json"))
-        for source in provenance.source_records
-        if source.source_id == f"{PROVIDER_ID}.foen_station_reference"
-        for item in source.evidence
-        if item.recording.repository_path.startswith(STATION_PAGE_ROOT + "/")
-    )
-    fact = "source.station.foen_reference_altitude_and_catchment"
-    paths[fact] = (*paths[fact], *receipts)
-    return paths
 
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {

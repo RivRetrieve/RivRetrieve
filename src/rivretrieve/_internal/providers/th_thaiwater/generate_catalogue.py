@@ -23,7 +23,6 @@ import polars as pl
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
-    CatalogueBuildInputs,
     MaterialIdentity,
 )
 from rivretrieve._internal.acquisition_provenance import (
@@ -556,38 +555,6 @@ def validate_generated_catalogue(
         acquisition_provenance=acquisition_provenance,
         on_issue="raise",
         withheld_rows_already_applied=True,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedThThaiWaterCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-) -> None:
-    """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
-
-    if build_inputs is None or native_table is None:
-        raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
-
-    artifact = catalogue.public_artifact
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=artifact.provider_info,
-        products=artifact.products,
-        stations=artifact.stations,
-        station_products=artifact.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        source_config=source_config(),
-        source_mappings=SERIES_MAPPINGS,
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
     )
 
 

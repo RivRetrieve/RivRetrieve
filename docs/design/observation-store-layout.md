@@ -319,18 +319,9 @@ accumulated store.
 The accumulated manifest requires `format_version`, `provider_id`, `built_at`,
 `coverage`, `partition_row_counts`, `series`, `inventories`, `outcomes`, `issues`, and
 `source_calls`, and MAY include `annotation_schemas`, `annotation_partition_row_counts`,
-and `series_annotations`. Publication-service fields identify Hub’Eau and modern USGS stores
-where applicable. `built_at` is the UTC write instant with six fractional digits and `Z`.
+and `series_annotations`. `built_at` is the UTC write instant with six fractional digits and `Z`.
 Coverage and partition counts MAY be empty: inventory and unsuccessful outcomes can be
 stored even when no successful interval or observation row exists.
-
-MLIT accumulated stores MUST include `prerequisite_acquisition_ids` on every
-ordinary acquisition call, including an empty tuple on an HTML request with no
-prerequisite. Stores missing this declaration are incompatible. Both reuse and
-refresh MUST refuse them before transport or mutation. Run `clear_cache("jp_mlit")`
-and retrieve the required series again. This creates new acquisition history;
-it does not reconstruct an original HTML request that an older cache discarded.
-Other providers’ revision-11 stores remain readable without this field.
 
 Each coverage record contains exactly `series_id`, `start`, `end`, `retrieved_at`,
 `outcome_id`, `facts_ids`, and `axis`. Endpoints are closed, timezone-naive timestamps
