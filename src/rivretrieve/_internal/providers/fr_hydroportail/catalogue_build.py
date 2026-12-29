@@ -179,7 +179,6 @@ def _build(
         source_descriptions=source_descriptions,
         station_metadata=station_metadata,
         metadata_field_catalog=field_catalog,
-        provider_json_bytes=(json.dumps(generated.provider_info, ensure_ascii=False) + "\n").encode("utf-8"),
     )
 
 
@@ -206,10 +205,7 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     station_metadata_fields=STATION_METADATA_FIELDS,
     station_metadata_notice=STATION_METADATA_NOTICE,
     declaration_locations=CATALOGUE_BUILD_DECLARATIONS,
-    private_declarations={
-        f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json": f"declarations/{PROVIDER_ID}/station_metadata.json",
-        GOVERNING_EVIDENCE_PATH: "declarations/fr_hubeau/governing_evidence.json.xz",
-    },
+    private_declarations={GOVERNING_EVIDENCE_PATH: "declarations/fr_hubeau/governing_evidence.json.xz"},
     native_acquisition_ids=NATIVE_TABLE_ACQUISITION_IDS,
     supporting_inputs=CATALOGUE_SUPPORTING_INPUTS,
     metadata_implementation=(
@@ -238,17 +234,4 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     build=_build,
     verify_inputs_for_publish=_verify_inputs_for_publish,
     governing_support_resolver=_governing_support,
-    build_code_reference=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py",
-        "write_catalogue",
-    ),
-    builder_declaration=(f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
-    origins_declaration=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py",
-        "build_acquisition_provenance",
-    ),
-    metadata_fields_declaration=(
-        f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py",
-        "STATION_METADATA_FIELDS",
-    ),
 )

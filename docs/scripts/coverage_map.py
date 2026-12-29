@@ -35,9 +35,6 @@ def provider_countries() -> dict[str, tuple[str, ...]]:
 
 
 PROVIDER_COUNTRIES: dict[str, tuple[str, ...]] = provider_countries()
-PROVIDER_COUNTRY: dict[str, str] = {
-    provider_id: codes[0] for provider_id, codes in PROVIDER_COUNTRIES.items() if len(codes) == 1
-}
 PLANNED_COUNTRY = {
     "GRC": "Greece",
     "KOR": "South Korea",

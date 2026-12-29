@@ -40,7 +40,6 @@ from rivretrieve._internal.catalogues.station_metadata import (
 )
 from rivretrieve._internal.catalogues.terms import verified_catalogue_terms
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.station_metadata import (
     METADATA_FIELD_CATALOG_FILENAME,
     SOURCE_SCOPES_COLUMN,
@@ -207,7 +206,6 @@ def build_catalogue_metadata(
         "catalogue_format_version": format_version,
         "provenance_sha256": sha256(metadata["provenance.json"]).hexdigest(),
     }
-    format_identity.update(publication_identity_fields((evidence.header.provider_id,)))
     metadata["format.json"] = (json.dumps(format_identity, separators=(",", ":")) + "\n").encode()
     claims = (
         catalogue_claims
@@ -267,23 +265,17 @@ def publish_catalogue_dir(
     builder_declaration: tuple[str, str] | None = None,
     origins_declaration: tuple[str, str] | None = None,
     metadata_fields_declaration: tuple[str, str] | None = None,
-    provider_json_bytes: bytes | None = None,
-    products_parquet_statistics: bool = True,
     verify_metadata: Callable[[Mapping[str, bytes]], None] | None = None,
 ) -> dict[str, bytes]:
     """Serialize core catalogue tables, build metadata, and write all files to ``out_dir``."""
     products_buf = BytesIO()
-    products.write_parquet(products_buf, statistics=products_parquet_statistics)
+    products.write_parquet(products_buf, statistics=True)
     stations_buf = BytesIO()
     stations.write_parquet(stations_buf)
     pairs_buf = BytesIO()
     station_products.write_parquet(pairs_buf)
     files: dict[str, bytes] = {
-        "provider.json": (
-            provider_json_bytes
-            if provider_json_bytes is not None
-            else (json.dumps(provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-        ),
+        "provider.json": (json.dumps(provider_info, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8"),
         "products.parquet": products_buf.getvalue(),
         "stations.parquet": stations_buf.getvalue(),
         "station_products.parquet": pairs_buf.getvalue(),

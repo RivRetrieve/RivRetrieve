@@ -44,7 +44,6 @@ from rivretrieve._internal.frequency import Frequency
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import OnIssue
 from rivretrieve._internal.provider_discovery import discover_provider_ids
-from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.source_series import PhysicalFacts
 
 CATALOGUE_FORMAT_VERSION = 4
@@ -56,8 +55,6 @@ REQUIRED_ARTIFACT_FILES = (
     "stations.parquet",
     "station_products.parquet",
 )
-
-ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS = frozenset(discover_provider_ids())
 
 _CATALOGUE_FACT_SCHEMAS: tuple[tuple[str, CatalogueSchema], ...] = (
     ("provider", PROVIDER_INFO_CATALOG_SCHEMA),
@@ -194,7 +191,7 @@ def packaged_catalogue_artifact_from_components(
         if provider_info_df.height != 1:
             raise FatalContractError("Provider info must contain exactly one row")
         provider_id = provider_info_df["provider_id"].item()
-        if provider_id in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS and acquisition_provenance is None:
+        if provider_id in discover_provider_ids() and acquisition_provenance is None:
             raise FatalContractError(f"{provider_id} acquisition provenance is required")
         if acquisition_provenance is not None:
             if _provenance_header(acquisition_provenance).provider_id != provider_id:
@@ -281,12 +278,7 @@ def _validate_format(path: Path, provider_id: object) -> dict[str, object]:
         raise CorruptCatalogArtifactError("Unsupported catalogue format; rebuild with current generator") from exc
     if not isinstance(document, dict):
         raise CorruptCatalogArtifactError("Unsupported catalogue format; rebuild with current generator")
-    identity = publication_identity_fields((str(provider_id),))
-    if identity and any(document.get(field) != value for field, value in identity.items()):
-        raise CorruptCatalogArtifactError(
-            f"Unsupported {provider_id} publication service identity; rebuild explicitly without reinterpreting source identities"
-        )
-    allowed_keys = {"catalogue_format_version", "provenance_sha256", *identity}
+    allowed_keys = {"catalogue_format_version", "provenance_sha256"}
     if (
         type(document.get("catalogue_format_version")) is not int
         or document.get("catalogue_format_version") != CATALOGUE_FORMAT_VERSION

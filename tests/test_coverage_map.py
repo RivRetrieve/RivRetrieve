@@ -379,24 +379,25 @@ def test_draw_needs_only_station_identity_not_unestablished_coordinates(tmp_path
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_catalogue_counts_match_readme_and_observation_capabilities():
     import rivretrieve as rr
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-    from rivretrieve._internal.providers.registration import CatalogueOnly, load_manifest
+    from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+    from rivretrieve._internal.providers.registration import CatalogueOnly
 
     module = runpy.run_path(str(ROOT / "docs/scripts/coverage_map.py"))
     supported = {
-        item.provider_id
-        for item in load_manifest(BUILTIN_PROVIDER_IDS)
-        if not isinstance(item.declaration.observations, CatalogueOnly)
+        plugin.provider_id
+        for plugin in load_all_provider_plugins()
+        if not isinstance(plugin.observations, CatalogueOnly)
     }
     frame = rr.as_frame(rr.find()).filter(pl.col("provider_id").is_in(supported))
     stations = frame.select("provider_id", "station_id").unique()
     actual = dict(stations.group_by("provider_id").len().iter_rows())
-    assert supported == set(module["PROVIDER_COUNTRY"])
-    assert "za_dws" not in supported
-    assert "jp_mlit" not in supported
+    provider_countries = module["PROVIDER_COUNTRIES"]
+    assert supported == set(provider_countries)
+    single_country = {pid: codes[0] for pid, codes in provider_countries.items() if len(codes) == 1}
+    assert set(single_country) == set(provider_countries)
     table = _assert_readme_coverage_claims(
         (ROOT / "README.md").read_text(),
-        module["PROVIDER_COUNTRY"],
+        single_country,
         module["PLANNED_COUNTRY"],
     )
     assert actual == table
@@ -406,7 +407,8 @@ def test_catalogue_counts_match_readme_and_observation_capabilities():
 def test_coverage_map_country_codes_exist_in_natural_earth_admin0():
     module = runpy.run_path(str(ROOT / "docs/scripts/coverage_map.py"))
     valid_codes = _NATURAL_EARTH_50M_ADM0_A3 - {"ATA"}
-    assert set(module["PROVIDER_COUNTRY"].values()) <= valid_codes
+    all_codes = {code for codes in module["PROVIDER_COUNTRIES"].values() for code in codes}
+    assert all_codes <= valid_codes
     assert set(module["PLANNED_COUNTRY"]) <= valid_codes
 
 

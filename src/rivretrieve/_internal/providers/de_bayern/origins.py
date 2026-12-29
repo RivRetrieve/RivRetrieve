@@ -319,6 +319,5 @@ CATALOGUE_BUILD_DECLARATIONS = (
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "describe_station_products"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_station_codes"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
-    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "write_catalogue"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

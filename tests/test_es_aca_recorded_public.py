@@ -14,7 +14,7 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.es_aca.series import PRODUCT_SPECS, physical_facts, response_series
-from rivretrieve._internal.providers.registration import load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
 from rivretrieve._internal.transport import TRANSPORT_POLICY, HttpMethod
@@ -30,7 +30,7 @@ from tests._boundary_probes import (
 _SCOPE = "maintenance/observations/es_aca/retrieval"
 _RETRIEVAL_WEB = Path(_SCOPE) / "web"
 _PROVIDER = ProviderId("es_aca")
-_DECLARED = load_manifest((_PROVIDER,))
+_DECLARED = load_all_provider_plugins((_PROVIDER,))
 
 _SLUGS: tuple[str, ...] = (
     "es-aca-hprm-EA089-qh-20180515-20180520",

@@ -260,7 +260,6 @@ def test_fetch_dispatches_single_whole_provider_call_with_sparse_pairs(monkeypat
     @dataclass(frozen=True)
     class _FakeHandle:
         provider_id: ProviderId = ProviderId("test_sparse")
-        public_archive_access: object | None = None
         _reader: object | None = None
 
         def observations(self, **kwargs):
@@ -1077,7 +1076,8 @@ def test_batch_pagination_out_of_order_complete_empty_and_late_page_failure() ->
 
 def test_live_stages_allows_request_planner_without_fetch(tmp_path: Path) -> None:
     from rivretrieve._internal.issues import FatalContractError
-    from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration, load_manifest
+    from rivretrieve._internal.providers.plugin import ProviderPlugin, load_all_provider_plugins
+    from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.request_planning import ConsumerNeed, ObservationPlan, PlannedLookup
     from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
@@ -1102,11 +1102,13 @@ def test_live_stages_allows_request_planner_without_fetch(tmp_path: Path) -> Non
         def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
             raise NotImplementedError
 
-    loaded = load_manifest(
+    loaded = load_all_provider_plugins(
         ("xx_planner",),
-        declaration_loader=lambda _pid: ProviderDeclaration(
-            tmp_path / "catalogue",
-            LiveStages(stages=_PlannerOnlyStages),
+        plugin_loader=lambda _pid: ProviderPlugin(
+            provider_id="xx_planner",
+            countries=("ZZZ",),
+            catalogue=tmp_path / "catalogue",
+            observations=LiveStages(stages=_PlannerOnlyStages),
             service_policies=(
                 PublisherServicePolicy(
                     "xx_planner.api",
@@ -1130,11 +1132,13 @@ def test_live_stages_allows_request_planner_without_fetch(tmp_path: Path) -> Non
             raise NotImplementedError
 
     with pytest.raises(FatalContractError, match="Provider xx_bad.*malformed LiveStages"):
-        load_manifest(
+        load_all_provider_plugins(
             ("xx_bad",),
-            declaration_loader=lambda _pid: ProviderDeclaration(
-                tmp_path / "catalogue",
-                LiveStages(stages=_InvalidPlannerStages),  # ty: ignore[invalid-argument-type]
+            plugin_loader=lambda _pid: ProviderPlugin(
+                provider_id="xx_bad",
+                countries=("ZZZ",),
+                catalogue=tmp_path / "catalogue",
+                observations=LiveStages(stages=_InvalidPlannerStages),  # ty: ignore[invalid-argument-type]
             ),
         )
 

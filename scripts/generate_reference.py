@@ -9,8 +9,8 @@ from pathlib import Path
 import polars as pl
 
 from rivretrieve._internal.observations import ObservationDataSchema
-from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, LiveStages, load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, LiveStages
 from rivretrieve._internal.request_policy import (
     AuthTier,
     ConstraintBasis,
@@ -103,9 +103,8 @@ def render_tables() -> str:
         )
     )
     products: list[str] = []
-    for declared in load_manifest(BUILTIN_PROVIDER_IDS):
-        declaration = declared.declaration
-        kind = declaration.observations
+    for plugin in load_all_provider_plugins():
+        kind = plugin.observations
         if isinstance(kind, LiveStages):
             label = "live"
         elif isinstance(kind, BulkStore):
@@ -115,23 +114,23 @@ def render_tables() -> str:
         else:
             raise TypeError(f"Unrecognized provider kind: {type(kind)}")
         credential_items = [
-            *(f"`{name}`" for name in declaration.required_credentials),
-            *(f"`{name}` (optional)" for name in declaration.optional_credentials),
+            *(f"`{name}`" for name in plugin.required_credentials),
+            *(f"`{name}` (optional)" for name in plugin.optional_credentials),
         ]
         credentials = ", ".join(credential_items) or "none"
-        stations = pl.read_parquet(declaration.catalogue / "stations.parquet").height
-        pairs = pl.read_parquet(declaration.catalogue / "station_products.parquet")
+        stations = pl.read_parquet(plugin.catalogue / "stations.parquet").height
+        pairs = pl.read_parquet(plugin.catalogue / "station_products.parquet")
         counts = [
             pairs.filter(pl.col("availability") == state).height for state in ("available", "unknown", "unavailable")
         ]
         parts.append(
-            f"| `{declared.provider_id}` | {label} | {credentials} | {stations} | "
+            f"| `{plugin.provider_id}` | {label} | {credentials} | {stations} | "
             + " | ".join(str(count) for count in counts)
             + " |"
         )
-        table = pl.read_parquet(declaration.catalogue / "products.parquet").sort("product_id")
+        table = pl.read_parquet(plugin.catalogue / "products.parquet").sort("product_id")
         for row in table.iter_rows(named=True):
-            products.append(f"| `{declared.provider_id}` | `{row['product_id']}` | `{row['unit']}` |")
+            products.append(f"| `{plugin.provider_id}` | `{row['product_id']}` | `{row['unit']}` |")
     parts.extend(
         (
             "\n### Packaged access coordinates\n",
@@ -247,12 +246,12 @@ def render_service_policies_table() -> str:
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     resolved_services: list[EffectiveServicePolicy] = []
-    for declared in load_manifest(BUILTIN_PROVIDER_IDS):
-        provider_id = declared.provider_id
-        for service in declared.declaration.service_policies:
-            if declared.declaration.required_credentials:
+    for plugin in load_all_provider_plugins():
+        provider_id = plugin.provider_id
+        for service in plugin.service_policies:
+            if plugin.required_credentials:
                 tiers: tuple[AuthTier, ...] = (AuthTier.KEYED,)
-            elif declared.declaration.optional_credentials or service.anonymous_recommendations is not None:
+            elif plugin.optional_credentials or service.anonymous_recommendations is not None:
                 tiers = (AuthTier.ANONYMOUS, AuthTier.KEYED)
             else:
                 tiers = (AuthTier.PUBLIC,)

@@ -217,22 +217,18 @@ def test_service_policies_generator_handles_optional_credentials_without_anonymo
     synthetic = (
         SimpleNamespace(
             provider_id="zz_opt",
-            declaration=SimpleNamespace(
-                required_credentials=(),
-                optional_credentials=("ZZ_OPT_KEY",),
-                service_policies=(opt_only_service,),
-            ),
+            required_credentials=(),
+            optional_credentials=("ZZ_OPT_KEY",),
+            service_policies=(opt_only_service,),
         ),
         SimpleNamespace(
             provider_id="zz_mixed",
-            declaration=SimpleNamespace(
-                required_credentials=("ZZ_REQ_KEY",),
-                optional_credentials=("ZZ_OPT_KEY",),
-                service_policies=(mixed_service,),
-            ),
+            required_credentials=("ZZ_REQ_KEY",),
+            optional_credentials=("ZZ_OPT_KEY",),
+            service_policies=(mixed_service,),
         ),
     )
-    monkeypatch.setattr(mod, "load_manifest", lambda _: synthetic)
+    monkeypatch.setattr(mod, "load_all_provider_plugins", lambda: synthetic)
     table = mod.render_service_policies_table()
     rows = [line for line in table.splitlines() if line.startswith("| [`")]
     tiers_by_service = {}
@@ -266,7 +262,7 @@ def test_generated_service_policies_table_is_current():
 
 def test_service_policies_generator_surfaces_all_services_bounds_and_drift(tmp_path):
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-    from rivretrieve._internal.providers.registration import load_manifest
+    from rivretrieve._internal.providers.plugin import load_all_provider_plugins
     from rivretrieve._internal.request_policy import AuthTier, RequestPolicy, resolve_service_policy
 
     namespace = runpy.run_path(str(ROOT / "scripts/generate_reference.py"))
@@ -326,11 +322,11 @@ def test_service_policies_generator_surfaces_all_services_bounds_and_drift(tmp_p
     with pytest.raises(SystemExit):
         namespace["sync_reference_files"](ref_copy, pol_copy, check=True)
 
-    first_declared = load_manifest(BUILTIN_PROVIDER_IDS)[0]
-    first_policy = first_declared.declaration.service_policies[0]
+    first_plugin = load_all_provider_plugins()[0]
+    first_policy = first_plugin.service_policies[0]
     divergent = resolve_service_policy(
         first_policy,
-        provider_ids=(first_declared.provider_id,),
+        provider_ids=(first_plugin.provider_id,),
         auth_tier=AuthTier.PUBLIC,
         caller_policy=RequestPolicy(timeout_seconds=15.0),
         env={},

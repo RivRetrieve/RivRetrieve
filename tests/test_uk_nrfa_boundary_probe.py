@@ -15,7 +15,6 @@ from rivretrieve._internal import driver as driver_module
 from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
 from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.registration import DeclaredProvider
 from rivretrieve._internal.providers.uk_nrfa.config import (
     config,
     window_declarations,
@@ -241,5 +240,5 @@ def test_uk_nrfa_boundary_probes_cover_all_ten_products(retained_evidence_root: 
         ),
     )
 
-    frames = run_manifest_boundary_probes((DeclaredProvider("uk_nrfa", PLUGIN),), probes)
+    frames = run_manifest_boundary_probes((PLUGIN,), probes)
     assert len(frames) == 10

@@ -29,7 +29,6 @@ from pyproj import Transformer
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
@@ -49,14 +48,8 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
-from .origins import (
-    STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_FIELDS,
-    STATION_METADATA_NOTICE,
-)
 from .plugin import PROVIDER_ID
 from .series import (
     IN_SCOPE_SENSOR_CODES,
@@ -533,42 +526,6 @@ def build_catalogue(
         acquisition_provenance=provenance,
         source_descriptions=source_descriptions,
         station_metadata=station_metadata,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedItBolzanoCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
-) -> None:
-    """Write all approved packaged catalogue artifacts for South Tyrol."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .station_metadata import project_station_metadata
-
-    station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=metadata_fields,
-        station_metadata=station_metadata,
-        metadata_field_catalog=field_catalog,
-        metadata_implementation=(
-            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
-            "project_station_metadata",
-        ),
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
     )
 
 

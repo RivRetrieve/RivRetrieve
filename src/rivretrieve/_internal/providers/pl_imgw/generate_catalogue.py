@@ -64,7 +64,6 @@ from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError
 
 from .plugin import PROVIDER_ID
-from .station_metadata import GaugeZeroElevation
 
 PROVIDER_NAME = "Poland Institute of Meteorology and Water Management (IMGW)"
 
@@ -466,47 +465,6 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
     )
 
 
-def write_catalogue(
-    catalogue: GeneratedPlImgwCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-    elevations: tuple[GaugeZeroElevation, ...] | None = None,
-) -> None:
-    """Write a catalogue using the verified native table and workbook elevations."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .config import config as source_config
-    from .origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
-
-    if build_inputs is None or native_table is None or elevations is None:
-        raise FatalContractError("Polish publication requires build_inputs, native_table and workbook elevations")
-    from .station_metadata import build_station_metadata
-
-    station_metadata, metadata_field_catalog = build_station_metadata(native_table, catalogue.stations, elevations)
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        source_config=source_config,
-        source_describer=describe_catalogue,
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-        station_metadata=station_metadata,
-        metadata_field_catalog=metadata_field_catalog,
-        metadata_implementation=(
-            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
-            "build_station_metadata",
-        ),
-    )
-
-
 def _meta_json(value: Mapping[str, object]) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
@@ -692,10 +650,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if args.grdc_workbook is None:
         parser.error("canonical generation requires --grdc-workbook")
-    from .station_metadata import read_workbook_elevations
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
+
+    from .catalogue_build import CATALOGUE_PLUGIN
+    from .station_metadata import build_station_metadata, read_workbook_elevations
 
     elevations = read_workbook_elevations(args.grdc_workbook)
-    write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=native_table, elevations=elevations)
+    station_metadata, metadata_field_catalog = build_station_metadata(
+        native_table,
+        catalogue.stations,
+        elevations=elevations,
+    )
+    built = BuiltCatalogue(
+        provider_info=catalogue.provider_info,
+        products=catalogue.products,
+        stations=catalogue.stations,
+        station_products=catalogue.station_products,
+        acquisition_provenance=catalogue.acquisition_provenance,
+        station_metadata=station_metadata,
+        metadata_field_catalog=metadata_field_catalog,
+    )
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        built,
+        args.out,
+        build_inputs=build_inputs,
+        native_table=native_table,
+    )
     print(
         f"pl_imgw catalogue written to {args.out}: "
         f"{catalogue.stations.height} stations, "

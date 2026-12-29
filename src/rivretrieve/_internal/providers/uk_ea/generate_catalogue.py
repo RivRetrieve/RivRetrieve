@@ -35,7 +35,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
@@ -55,7 +54,6 @@ from rivretrieve._internal.catalogues.native import (
     stamp_native_table,
 )
 from rivretrieve._internal.catalogues.products import product_row
-from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
@@ -66,15 +64,9 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.source_series import SourceIdentity
 
-from .origins import (
-    STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_FIELDS,
-    STATION_METADATA_NOTICE,
-)
 from .plugin import PROVIDER_ID
 from .series import physical_facts
 
@@ -91,7 +83,6 @@ __all__ = [
     "read_native_sources",
     "selected_supporting_inputs",
     "station_native_table",
-    "write_catalogue",
 ]
 
 PROVIDER_NAME = "Environment Agency (England), Hydrology API"
@@ -542,31 +533,6 @@ def build_catalogue(
         station_products=station_products,
         acquisition_provenance=provenance,
         source_descriptions=source_descriptions,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedUkEaCatalogue,
-    destination: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: Sequence[StationMetadataField] = STATION_METADATA_FIELDS,
-) -> None:
-    """Publish verified ``uk_ea`` catalogue artifacts to ``destination``."""
-    publish_catalogue_dir(
-        Path(destination),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=tuple(metadata_fields),
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
     )
 
 

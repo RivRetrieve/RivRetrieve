@@ -16,17 +16,14 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
-    verified_provider_terms,
 )
-from rivretrieve._internal.catalogue_origins import Field, OriginDeclarations, enforce_catalogue_origins
+from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
     packaged_catalogue_artifact_from_components,
     validate_catalogue,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt
 from rivretrieve._internal.catalogues.products import product_row
-from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     PROVIDER_INFO_CATALOG_SCHEMA,
@@ -36,20 +33,15 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_series import SourceDescriptions, decode_source_descriptions_parquet
+from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
 
 from .catalogue_series import modern_product, modern_source_descriptions, retain_source_descriptions
 from .origins import (
-    SELECTED_SOURCE_ROLES,
     STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_NOTICE,
     default_provider_terms,
-    selected_role_inputs,
-    selected_station_metadata_fields,
 )
 from .plugin import PROVIDER_ID
-from .station_metadata import project_modern_station_metadata
 
 PROVIDER_NAME = "U.S. Geological Survey Water Data for the Nation (USGS WDFN)"
 
@@ -721,91 +713,6 @@ def build_modern_catalogue(
         source_native=native.data,
         retained_series_ids=retained_series_ids,
         source_descriptions=descriptions,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedUsUsgsCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-    acquisition_provenance: AcquisitionProvenance | None = None,
-) -> None:
-    """Write a pure-WDFN USGS catalogue from explicit adopted inputs, native table and provenance."""
-    if catalogue.source_descriptions is None:
-        raise FatalContractError("Modern USGS publication requires complete modern metadata")
-    if build_inputs is None or native_table is None:
-        raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
-    if acquisition_provenance is None:
-        raise FatalContractError("Catalogue publication requires explicit acquisition_provenance")
-    if catalogue.retained_series_ids:
-        selected_role_inputs(acquisition_provenance, "retained_historical_metadata")
-
-    prov_terms = verified_provider_terms(
-        acquisition_provenance.source_records,
-        acquisition_provenance.fact_bindings,
-        acquisition_provenance.withheld_facts,
-    )
-    provider_info_doc = {
-        **catalogue.provider_info,
-        "license": prov_terms.get("license"),
-        "citation": prov_terms.get("citation"),
-    }
-    locations = dict(catalogue.source_native.select("station_id", "monitoring_location_id").iter_rows())
-    descriptions = catalogue.source_descriptions
-    provenance = acquisition_provenance
-
-    station_origin = STATION_CATALOGUE_ORIGINS["station_id"]
-    if not isinstance(station_origin, Field):
-        raise FatalContractError("USGS metadata requires a native station identity field")
-    metadata_fields = selected_station_metadata_fields(provenance)
-    station_metadata, metadata_field_catalog = project_modern_station_metadata(
-        native_table, catalogue.stations, metadata_fields
-    )
-
-    def _verify_source_descriptions(metadata: Mapping[str, bytes]) -> None:
-        if (
-            decode_source_descriptions_parquet(
-                metadata["physical_facts.parquet"],
-                metadata["source_series.parquet"],
-                provider_id=descriptions.provider_id,
-            )
-            != descriptions
-        ):
-            raise FatalContractError("Source-description encoding changed source definitions")
-
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=provider_info_doc,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        source_descriptions=descriptions,
-        catalogue_claims=None,
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=metadata_fields,
-        station_metadata=station_metadata,
-        metadata_field_catalog=metadata_field_catalog,
-        metadata_implementation=(
-            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
-            "project_modern_station_metadata",
-        ),
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        transformation_implementations={
-            f"selected_{role}": (
-                f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py",
-                "build_modern_acquisition_provenance",
-            )
-            for role in SELECTED_SOURCE_ROLES
-        },
-        extra_files={
-            "monitoring_locations.json": (json.dumps(locations, sort_keys=True, separators=(",", ":")) + "\n").encode()
-        },
-        verify_metadata=_verify_source_descriptions,
     )
 
 

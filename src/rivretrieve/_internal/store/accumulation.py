@@ -13,7 +13,6 @@ from rivretrieve._internal.coverage import CoverageInterval, remainder
 from rivretrieve._internal.engine import RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     AnnotationSchema,
@@ -334,7 +333,6 @@ def _publish_accumulated_stage(
         "issues": [item.model_dump(mode="json") for item in evidence.issues],
         "source_calls": [encode_source_call(item) for item in evidence.source_calls],
     }
-    manifest.update(publication_identity_fields((provider_id,)))
     (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     if isinstance(store, RemoteStoreRoot):
         certified = seal_remote_stage(stage, store, provider_id, previous=sealed, reused_identities=remote_reused)  # ty: ignore[invalid-argument-type]
@@ -1062,7 +1060,6 @@ def accumulate(store: StoreRoot, provider_id: ProviderId, update: StoreUpdate) -
             "issues": [item.model_dump(mode="json") for item in evidence.issues],
             "source_calls": [encode_source_call(item) for item in evidence.source_calls],
         }
-        manifest.update(publication_identity_fields((provider_id,)))
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         if isinstance(store, RemoteStoreRoot):
             certified = seal_remote_stage(stage, store, provider_id, previous=sealed, reused_identities=remote_reused)

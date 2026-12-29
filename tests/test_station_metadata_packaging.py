@@ -57,7 +57,7 @@ socket.getaddrinfo = forbid_network
 import polars as pl
 from polars.testing import assert_frame_equal
 import rivretrieve as rr
-from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
+from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
 
 assert Path(rr.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), rr.__file__
 assert "site-packages" in Path(rr.__file__).parts
@@ -80,15 +80,7 @@ for provider_id in provider_ids:
     selection = rr.find(provider=provider_id, station=station_id)
     selections.append(rr.from_bundle(rr.to_bundle(selection)))
     frames.append(rr.metadata(selections[-1]))
-    plugin = try_load_catalogue_plugin(provider_id)
-    if plugin is not None:
-        expected_notice = plugin.station_metadata_notice
-    else:
-        expected_notice = getattr(
-            import_module(f"rivretrieve._internal.providers.{provider_id}.origins"),
-            "STATION_METADATA_NOTICE",
-            None,
-        )
+    expected_notice = load_catalogue_plugin(provider_id).station_metadata_notice
     descriptor = rr.describe(provider_id)
     metadata_record = next(record for record in descriptor["recordSet"] if record["@id"] == "station_metadata")
     if expected_notice is not None:

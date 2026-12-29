@@ -12,7 +12,7 @@ from polars.testing import assert_frame_equal
 
 import rivretrieve as rr
 from rivretrieve._internal import discovery
-from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
+from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -156,10 +156,7 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
 
 
 def _native_area_scope(provider: str) -> str:
-    plugin = try_load_catalogue_plugin(provider)
-    if plugin is not None:
-        return plugin.evidence_scopes.native_descriptor_scope
-    return f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
+    return load_catalogue_plugin(provider).evidence_scopes.native_descriptor_scope
 
 
 def _native_table_path(catalogue: Path, retained_evidence_root: Path) -> Path:

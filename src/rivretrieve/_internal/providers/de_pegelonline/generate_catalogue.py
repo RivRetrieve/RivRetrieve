@@ -13,8 +13,7 @@ Stations whose `timeseries` contain none of the five hydrological products
 (`W`, `Q`, `WT`, `TRM`, `TRM_WT`) are excluded when deriving `native.parquet`,
 leaving 764 hydrological stations from the 787 raw API entries.
 
-`de_pegelonline` is a built-in provider enrolled in
-`ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS`; `build_catalogue()` and `main --out`
+`de_pegelonline` is a built-in provider; `build_catalogue()` and `main --out`
 both require explicit retained-input provenance and verification against the
 private archive receipt.
 """
@@ -33,7 +32,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     NativeTableIdentity,
     RecordingReference,
     RetainedInputReceipt,
@@ -482,43 +480,6 @@ def _read_live_json(url: str) -> list[object]:
             expected_type=list,
             label="PEGELONLINE",
         ),
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedDePegelonlineCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-) -> None:
-    """Write the packaged v3 catalogue tables, provenance, and Croissant descriptor."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .origins import (
-        STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
-        STATION_METADATA_NOTICE,
-    )
-
-    if build_inputs is None or native_table is None:
-        raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
-    if catalogue.acquisition_provenance is None:
-        raise FatalContractError("Catalogue publication requires explicit acquisition provenance")
-
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
     )
 
 

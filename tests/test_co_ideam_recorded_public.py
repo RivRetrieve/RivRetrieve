@@ -19,7 +19,8 @@ from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.co_ideam.fetch import s3_observation_csv_url
 from rivretrieve._internal.providers.co_ideam.plugin import PLUGIN
 from rivretrieve._internal.providers.co_ideam.series import SERIES_SPECS
-from rivretrieve._internal.providers.registration import LiveStages, load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.selection import UnknownStationError
 from rivretrieve._internal.source_series import OutcomeStatus
@@ -42,7 +43,7 @@ from tests._boundary_probes import (
 
 _SCOPE = "maintenance/observations/co_ideam/retrieval"
 _PROVIDER = ProviderId("co_ideam")
-_DECLARED = load_manifest((_PROVIDER,))
+_DECLARED = load_all_provider_plugins((_PROVIDER,))
 
 assert isinstance(PLUGIN.observations, LiveStages)
 _STAGES = PLUGIN.observations.stages

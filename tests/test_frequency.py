@@ -565,13 +565,13 @@ def test_packaged_artifact_and_reader_frequency_validation() -> None:
 def test_part1_ar_ina_and_cz_chmi_end_to_end_discovery_and_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     import rivretrieve as rr
     import rivretrieve._internal.discovery as discovery
-    from rivretrieve._internal.providers.registration import register_manifest
+    from rivretrieve._internal.providers.plugin import register_plugins
     from rivretrieve._internal.registry import _registry
 
     monkeypatch.setattr(
         discovery,
         "_ensure_default_providers_registered",
-        lambda: register_manifest(_registry, ("ar_ina", "cz_chmi")) if not _registry.list_provider_ids() else None,
+        lambda: register_plugins(_registry, ("ar_ina", "cz_chmi")) if not _registry.list_provider_ids() else None,
     )
 
     hm4h_sel = rr.find(provider="ar_ina", quantity="stage", frequency="PT4H")

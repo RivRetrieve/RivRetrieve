@@ -11,25 +11,10 @@ from rivretrieve._internal import export_bundle
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.us_usgs.plugin import _load_monitoring_locations
-from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.selection import _Selection
 from rivretrieve._internal.source_series import SeriesScope
 from rivretrieve._internal.store.accumulation import StoreUpdate, accumulate
 from rivretrieve._internal.store.validation import StoreRoot, validate_store
-
-
-@pytest.mark.parametrize(
-    "providers,expected",
-    [
-        ((), {}),
-        (("no_nve", "fr_hydroportail"), {}),
-        (("us_usgs",), {}),
-        (("fr_hubeau",), {"publication_service": "hubeau"}),
-        (("us_usgs", "fr_hubeau", "us_usgs"), {"publication_service": "hubeau"}),
-    ],
-)
-def test_independent_identity_fields(providers, expected):
-    assert publication_identity_fields(iter(providers)) == expected
 
 
 @pytest.mark.parametrize("providers", [("us_usgs",), ("fr_hubeau",), ("us_usgs", "fr_hubeau")])
@@ -38,19 +23,18 @@ def test_empty_selection_bundle_round_trip(providers):
     content = export_bundle.encode_bundle(selection)
     with ZipFile(BytesIO(content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
-    for field, value in publication_identity_fields(providers).items():
-        assert manifest[field] == value
+    assert "publication_service" not in manifest
     assert "usgs_publication_service" not in manifest
     assert export_bundle.decode_bundle(content) == selection
 
 
 @pytest.mark.parametrize("provider", ["us_usgs", "fr_hubeau", "no_nve"])
-def test_new_empty_store_declares_only_its_service(provider, tmp_path):
+def test_new_empty_store_declares_no_publication_service_fields(provider, tmp_path):
     store = StoreRoot(tmp_path / "store")
     accumulate(store, ProviderId(provider), StoreUpdate((), (), (), ()))
     raw = json.loads((store / "manifest.json").read_text())
     fields = {k: v for k, v in raw.items() if k.endswith("publication_service")}
-    assert fields == publication_identity_fields((provider,))
+    assert fields == {}
     assert validate_store(store, ProviderId(provider)).manifest.provider_id == provider
 
 

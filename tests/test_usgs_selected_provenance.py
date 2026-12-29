@@ -208,7 +208,7 @@ def test_two_event_graph_publishes_and_loads_pure_wdfn_catalogue(tmp_path, monke
         role="derived_input",
     )
     build = CatalogueBuildInputs(
-        build=code(prefix + "generate_catalogue.py", "write_catalogue"),
+        build=code(prefix + "catalogue_build.py", "CATALOGUE_PLUGIN"),
         declarations=declarations,
         inputs=(RetainedInputUse(reference=reference, usage="native_table", facts=direct),),
     )
@@ -246,8 +246,45 @@ def test_two_event_graph_publishes_and_loads_pure_wdfn_catalogue(tmp_path, monke
             {"001": "USGS-001"},
         ),
     )
-    generator.write_catalogue(
-        catalogue, tmp_path, build_inputs=build, native_table=modern, acquisition_provenance=graph
+    import json
+
+    from rivretrieve._internal.acquisition_provenance import verified_provider_terms
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
+    from rivretrieve._internal.providers.us_usgs.catalogue_build import CATALOGUE_PLUGIN
+    from rivretrieve._internal.providers.us_usgs.origins import selected_station_metadata_fields
+    from rivretrieve._internal.providers.us_usgs.station_metadata import project_modern_station_metadata
+
+    prov_terms = verified_provider_terms(graph.source_records, graph.fact_bindings, graph.withheld_facts)
+    provider_info_doc = {
+        **catalogue.provider_info,
+        "license": prov_terms.get("license"),
+        "citation": prov_terms.get("citation"),
+    }
+    station_metadata, metadata_field_catalog = project_modern_station_metadata(
+        modern, catalogue.stations, selected_station_metadata_fields(graph)
+    )
+    location_map = dict(catalogue.source_native.select("station_id", "monitoring_location_id").iter_rows())
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=provider_info_doc,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=graph,
+            source_descriptions=catalogue.source_descriptions,
+            station_metadata=station_metadata,
+            metadata_field_catalog=metadata_field_catalog,
+            catalogue_claims=None,
+            extra_files={
+                "monitoring_locations.json": (
+                    json.dumps(location_map, sort_keys=True, separators=(",", ":")) + "\n"
+                ).encode()
+            },
+        ),
+        tmp_path,
+        build_inputs=build,
+        native_table=modern,
     )
     loaded = load_packaged_catalogue_artifact(tmp_path)
     claims = pl.read_parquet(tmp_path / "series_claims.parquet")

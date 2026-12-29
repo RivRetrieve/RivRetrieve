@@ -24,7 +24,6 @@ import requests
 
 from rivretrieve._internal import discovery, transport
 from rivretrieve._internal.catalogue_origins import (
-    ORIGIN_GATE_ENROLLED_PROVIDERS,
     Authored,
     AuthoredValue,
     CatalogueOrigin,
@@ -52,7 +51,7 @@ from rivretrieve._internal.catalogues.native import (
     RetrievedAt,
     read_native_table,
 )
-from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
+from rivretrieve._internal.catalogues.plugin import CatalogueBuildPlugin, load_catalogue_plugin
 from rivretrieve._internal.catalogues.schemas import STATION_CATALOG_SCHEMA, StationCatalog
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
@@ -76,6 +75,7 @@ class DeclarationCase:
 @dataclass(frozen=True, slots=True)
 class ProviderAdapter:
     provider_id: ProviderId
+    plugin: CatalogueBuildPlugin
     native_path: Path
     generator: ModuleType
     main: Callable[[list[str] | None], int]
@@ -100,31 +100,21 @@ def _module(provider: str, leaf: str) -> ModuleType:
 def _adapter(
     retained_evidence_root: Path, provider: str, cases: tuple[DeclarationCase, ...], *, input_receipt=None
 ) -> ProviderAdapter:
-    plugin = try_load_catalogue_plugin(provider)
-    if plugin is not None:
-        prepared = plugin.prepare_inputs(retained_evidence_root, input_receipt, None)
-        nested_origins = len(plugin.origins) > 1 or "stations" not in plugin.origins
+    plugin = load_catalogue_plugin(provider)
+    prepared = plugin.prepare_inputs(retained_evidence_root, input_receipt, None)
+    nested_origins = len(plugin.origins) > 1 or "stations" not in plugin.origins
 
-        def plugin_build(native: NativeTable, origins: Mapping[str, object]) -> object:
-            origin_maps = origins if nested_origins else {next(iter(plugin.origins)): origins}
-            return plugin.build(replace(prepared, native_table=native), origin_maps)
+    def plugin_build(native: NativeTable, origins: Mapping[str, object]) -> object:
+        origin_maps = origins if nested_origins else {next(iter(plugin.origins)): origins}
+        return plugin.build(replace(prepared, native_table=native), origin_maps)
 
-        return ProviderAdapter(
-            provider_id=ProviderId(provider),
-            native_path=prepared.native_path,
-            generator=_module(provider, "generate_catalogue"),
-            main=partial(run_catalogue_cli, plugin),
-            build=plugin_build,
-            cases=cases,
-        )
-    generator = _module(provider, "generate_catalogue")
-    native_path = retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"
     return ProviderAdapter(
         provider_id=ProviderId(provider),
-        native_path=native_path,
-        generator=generator,
-        main=generator.main,
-        build=generator.build_catalogue,
+        plugin=plugin,
+        native_path=prepared.native_path,
+        generator=_module(provider, "generate_catalogue"),
+        main=partial(run_catalogue_cli, plugin),
+        build=plugin_build,
         cases=cases,
     )
 
@@ -296,9 +286,7 @@ def test_usgs_adapter_builds_modern_sources_with_explicit_origins(monkeypatch, t
 def _build_declarations() -> dict[ProviderId, tuple[DeclarationCase, ...]]:
     declarations: dict[ProviderId, tuple[DeclarationCase, ...]] = {}
     for provider in BUILTIN_PROVIDER_IDS:
-        plugin = try_load_catalogue_plugin(provider)
-        if plugin is None:
-            continue
+        plugin = load_catalogue_plugin(provider)
         multi = len(plugin.origins) > 1
         declarations[ProviderId(provider)] = tuple(
             DeclarationCase(key, origin_map, key if multi else None) for key, origin_map in plugin.origins.items()
@@ -332,25 +320,21 @@ def test_pyproj_coordinate_provider_scope_matches_build_catalogue_conversions() 
 
 
 def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDecorator:
-    plugin = try_load_catalogue_plugin(provider)
-    if plugin is not None:
-        scopes = (
-            plugin.evidence_scopes.adapter_scopes
-            if plugin.evidence_scopes.adapter_scopes
-            else plugin.evidence_scopes.certification_scopes
-            if plugin.evidence_scopes.uses_input_receipt and plugin.evidence_scopes.certification_scopes
-            else (plugin.evidence_scopes.native_descriptor_scope,)
-        )
-        return pytest.mark.derived(*scopes, *additional_paths)
-    paths = [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
-    return pytest.mark.derived(*paths, *additional_paths)
+    plugin = load_catalogue_plugin(provider)
+    scopes = (
+        plugin.evidence_scopes.adapter_scopes
+        if plugin.evidence_scopes.adapter_scopes
+        else plugin.evidence_scopes.certification_scopes
+        if plugin.evidence_scopes.uses_input_receipt and plugin.evidence_scopes.certification_scopes
+        else (plugin.evidence_scopes.native_descriptor_scope,)
+    )
+    return pytest.mark.derived(*scopes, *additional_paths)
 
 
 @pytest.fixture(scope="module")
 def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> ProviderAdapter:
-    plugin = try_load_catalogue_plugin(request.param)
-    uses_receipt = plugin.evidence_scopes.uses_input_receipt if plugin is not None else False
-    receipt = request.getfixturevalue("catalogue_input_receipt") if uses_receipt else None
+    plugin = load_catalogue_plugin(request.param)
+    receipt = request.getfixturevalue("catalogue_input_receipt") if plugin.evidence_scopes.uses_input_receipt else None
     return _adapter(retained_evidence_root, request.param, DECLARATIONS[request.param], input_receipt=receipt)
 
 
@@ -363,8 +347,8 @@ def _case_frames(
     adapter: ProviderAdapter, case: DeclarationCase, native: NativeTable, stations: StationCatalog
 ) -> tuple[NativeTable, StationCatalog]:
     case_native = native
-    if adapter.provider_id == ProviderId("br_ana"):
-        case_native = adapter.generator.project_stations(native)
+    if adapter.plugin.project_native_for_origins is not None:
+        case_native = adapter.plugin.project_native_for_origins(native)
     if case.native_partition is not None:
         case_native = NativeTable(native.data.filter(pl.col("source_endpoint") == case.native_partition))
     station_origin = case.declarations["station_id"]
@@ -834,8 +818,9 @@ def test_provider_declarations_preserve_reviewed_identity_and_coordinate_fields(
     discovery._ensure_default_providers_registered()
     registered = frozenset(ProviderId(value) for value in discovery._registry.list_provider_ids())
 
-    assert frozenset(DECLARATIONS) == ORIGIN_GATE_ENROLLED_PROVIDERS
-    assert registered == ORIGIN_GATE_ENROLLED_PROVIDERS
+    expected = frozenset(ProviderId(provider) for provider in BUILTIN_PROVIDER_IDS)
+    assert frozenset(DECLARATIONS) == expected
+    assert registered == expected
     assert {(provider, case.identity): case.declarations for provider, case in CASES} == _expected_declarations()
     assert all(tuple(case.declarations) == SCHEMA_COLUMNS for _, case in CASES)
 
@@ -1260,7 +1245,7 @@ def _catalogue_recording_paths(provider: str, *, scopes: tuple[str, ...] = ()) -
     header = json.loads(
         (ROOT / "src/rivretrieve/_internal/providers" / provider / "catalogue/provenance.json").read_text()
     )
-    origins = _module(provider, "origins") if provider in ORIGIN_GATE_ENROLLED_PROVIDERS else None
+    origins = _module(provider, "origins") if provider in BUILTIN_PROVIDER_IDS else None
     declared_support = (
         {path for paths in origins.CATALOGUE_SUPPORTING_INPUTS.values() for path in paths}
         if origins is not None
@@ -1314,9 +1299,7 @@ def test_recording_requirement_scopes_preserve_uncovered_paths(tmp_path, monkeyp
 def _plugin_rebuild_params() -> list[object]:
     params: list[object] = []
     for provider in BUILTIN_PROVIDER_IDS:
-        plugin = try_load_catalogue_plugin(provider)
-        if plugin is None:
-            continue
+        plugin = load_catalogue_plugin(provider)
         scopes = list(plugin.evidence_scopes.certification_scopes)
         if not plugin.evidence_scopes.uses_input_receipt:
             scopes = list(
@@ -1389,21 +1372,16 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     if product_root.is_relative_to(ROOT.resolve()) or product_root.is_relative_to(retained_evidence_root.resolve()):
         pytest.fail("Catalogue products must stay outside the checkout and retained inputs.", pytrace=False)
     output = product_root / str(adapter.provider_id)
-    plugin = try_load_catalogue_plugin(str(adapter.provider_id))
-    if plugin is not None:
-        if not plugin.evidence_scopes.uses_input_receipt:
-            output.mkdir(mode=0o700)
-        generated = _build(adapter)
-        provenance = generated.acquisition_provenance
-        if plugin.evidence_scopes.uses_input_receipt:
-            source_inputs_before = {
-                retained_evidence_root / item.consumer_path: (retained_evidence_root / item.consumer_path).read_bytes()
-                for item in catalogue_input_receipt.inputs
-            }
-    else:
+    plugin = adapter.plugin
+    if not plugin.evidence_scopes.uses_input_receipt:
         output.mkdir(mode=0o700)
-        generated = _build(adapter)
-        provenance = generated.acquisition_provenance
+    generated = _build(adapter)
+    provenance = generated.acquisition_provenance
+    if plugin.evidence_scopes.uses_input_receipt:
+        source_inputs_before = {
+            retained_evidence_root / item.consumer_path: (retained_evidence_root / item.consumer_path).read_bytes()
+            for item in catalogue_input_receipt.inputs
+        }
     native = read_native_table(adapter.native_path)
     for case in adapter.cases:
         case_native, stations = _case_frames(adapter, case, native, generated.stations)
@@ -1413,19 +1391,22 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     input_selection = product_root / f"{adapter.provider_id}.build-inputs.json"
     with input_selection.open("x", encoding="utf-8") as stream:
         stream.write(adopted.model_dump_json())
-    arguments = ["--out", str(output), "--build-inputs", str(input_selection)]
-    if plugin is not None:
-        arguments.extend(("--evidence-root", str(retained_evidence_root)))
-        if plugin.evidence_scopes.uses_input_receipt:
-            selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
-            selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
-            arguments.extend(("--input-receipt", str(selected_receipt)))
-        else:
-            arguments.extend(("--native", str(adapter.native_path)))
-        if plugin.selection_path is not None:
-            arguments.extend(("--selection", plugin.selection_path))
+    arguments = [
+        "--out",
+        str(output),
+        "--build-inputs",
+        str(input_selection),
+        "--evidence-root",
+        str(retained_evidence_root),
+    ]
+    if plugin.evidence_scopes.uses_input_receipt:
+        selected_receipt = product_root / f"{adapter.provider_id}.input-receipt.json"
+        selected_receipt.write_text(catalogue_input_receipt.model_dump_json())
+        arguments.extend(("--input-receipt", str(selected_receipt)))
     else:
         arguments.extend(("--native", str(adapter.native_path)))
+    if plugin.selection_path is not None:
+        arguments.extend(("--selection", plugin.selection_path))
     assert adapter.main(arguments) == 0
     assert calls == []
     assert adapter.native_path.read_bytes() == native_before
@@ -1449,11 +1430,10 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
         "source_series.parquet",
         "series_claims.parquet",
         "croissant.json",
+        *plugin.extra_packaged_files,
+        "station_metadata.parquet",
+        "metadata_fields.json",
     }
-    if plugin is not None:
-        expected_names.update(plugin.extra_packaged_files)
-    expected_names.add("station_metadata.parquet")
-    expected_names.add("metadata_fields.json")
     assert rebuilt_names == expected_names
     from rivretrieve._internal.acquisition_provenance import verify_provenance_statement_recordings
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact

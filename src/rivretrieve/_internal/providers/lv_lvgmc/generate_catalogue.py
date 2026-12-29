@@ -23,7 +23,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     NativeTableIdentity,
     RecordingReference,
     RetainedInputReceipt,
@@ -405,38 +404,6 @@ def build_catalogue(
         source_descriptions=source_descriptions,
         acquisition_provenance=acquisition_provenance,
         station_metadata=station_metadata,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedLvLvgmcCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-) -> None:
-    """Write the packaged v4 catalogue tables, metadata, provenance, and Croissant descriptor."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .origins import (
-        STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
-        STATION_METADATA_NOTICE,
-    )
-
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
     )
 
 

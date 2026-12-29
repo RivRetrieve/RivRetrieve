@@ -93,7 +93,6 @@ class BuiltCatalogue:
     metadata_field_catalog: Sequence[Mapping[str, Any]] | None = None
     catalogue_claims: pl.DataFrame | None = None
     extra_files: Mapping[str, bytes] = field(default_factory=dict)
-    provider_json_bytes: bytes | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,10 +157,45 @@ class CatalogueBuildPlugin:
     verify_build_inputs: Callable[[PreparedCatalogueInputs, CatalogueBuildInputs], None] | None = None
     governing_support_resolver: Callable[[AcquisitionProvenance, Path], GoverningSupportSpec | None] | None = None
     verify_metadata: Callable[[BuiltCatalogue, Mapping[str, bytes]], None] | None = None
+    project_native_for_origins: Callable[[NativeTable], NativeTable] | None = None
 
     @property
     def resolved_archive_slug(self) -> str:
         return self.archive_slug if self.archive_slug is not None else self.provider_id
+
+    @property
+    def resolved_private_declarations(self) -> dict[str, str]:
+        default_key = f"maintenance/catalogue/{self.provider_id}/station_metadata.json"
+        declared_paths = {path for path, _ in self.declaration_locations}
+        merged: dict[str, str] = {}
+        if default_key in declared_paths:
+            merged[default_key] = f"declarations/{self.provider_id}/station_metadata.json"
+        merged.update(self.private_declarations)
+        return merged
+
+    @property
+    def resolved_build_code_reference(self) -> tuple[str, str]:
+        if self.build_code_reference is not None:
+            return self.build_code_reference
+        return (f"src/rivretrieve/_internal/providers/{self.provider_id}/catalogue_build.py", "CATALOGUE_PLUGIN")
+
+    @property
+    def resolved_builder_declaration(self) -> tuple[str, str]:
+        if self.builder_declaration is not None:
+            return self.builder_declaration
+        return (f"src/rivretrieve/_internal/providers/{self.provider_id}/generate_catalogue.py", "build_catalogue")
+
+    @property
+    def resolved_origins_declaration(self) -> tuple[str, str]:
+        if self.origins_declaration is not None:
+            return self.origins_declaration
+        return (f"src/rivretrieve/_internal/providers/{self.provider_id}/origins.py", "build_acquisition_provenance")
+
+    @property
+    def resolved_metadata_fields_declaration(self) -> tuple[str, str]:
+        if self.metadata_fields_declaration is not None:
+            return self.metadata_fields_declaration
+        return (f"src/rivretrieve/_internal/providers/{self.provider_id}/origins.py", "STATION_METADATA_FIELDS")
 
     def resolve_station_metadata_fields(self, provenance: AcquisitionProvenance) -> tuple[StationMetadataField, ...]:
         if self.station_metadata_fields_resolver is not None:
@@ -238,6 +272,8 @@ def validate_catalogue_build_plugin(
         raise FatalContractError(f"Provider {value.provider_id} verify_build_inputs hook must be callable")
     if value.verify_metadata is not None and not callable(value.verify_metadata):
         raise FatalContractError(f"Provider {value.provider_id} verify_metadata hook must be callable")
+    if value.project_native_for_origins is not None and not callable(value.project_native_for_origins):
+        raise FatalContractError(f"Provider {value.provider_id} project_native_for_origins hook must be callable")
     return value
 
 
@@ -258,11 +294,64 @@ def load_catalogue_plugin(provider_id: str) -> CatalogueBuildPlugin:
     return validate_catalogue_build_plugin(raw_value, expected_provider_id=provider_id)
 
 
-def try_load_catalogue_plugin(provider_id: str) -> CatalogueBuildPlugin | None:
-    """Return a provider's validated CATALOGUE_PLUGIN if migrated, else None."""
-    if not has_catalogue_plugin(provider_id):
-        return None
-    return load_catalogue_plugin(provider_id)
+def load_verified_selection_declaration(
+    provenance: AcquisitionProvenance,
+    evidence_root: Path,
+    receipt: RetainedInputReceipt,
+    selection_path: str,
+    *,
+    required_fields: Mapping[str, type] | None = None,
+) -> dict[str, Any]:
+    """Verify and parse one selected JSON declaration from a retained-input receipt."""
+    from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
+
+    declaration = next(
+        (item for item in receipt.declaration_inputs if item.consumer_path == selection_path),
+        None,
+    )
+    if declaration is None:
+        raise FatalContractError(
+            f"{provenance.provider_id} build support requires selected declaration {selection_path!r}"
+        )
+    verify_retained_input_files(
+        receipt.model_copy(update={"inputs": (), "declaration_inputs": (declaration,), "support_inputs": ()}),
+        evidence_root,
+    )
+    selection = json.loads((evidence_root / selection_path).read_bytes())
+    expected_fields = {"captures": list} if required_fields is None else required_fields
+    if not isinstance(selection, dict) or any(
+        not isinstance(selection.get(field_name), field_type) for field_name, field_type in expected_fields.items()
+    ):
+        fields_desc = ", ".join(expected_fields)
+        raise FatalContractError(
+            f"{provenance.provider_id} selection declaration must be a JSON object with valid fields: {fields_desc}"
+        )
+    return selection
+
+
+def selection_document_supporting_inputs_resolver(
+    selection_path: str,
+    resolver: Callable[[AcquisitionProvenance, dict[str, Any]], Mapping[str, Sequence[str]]],
+    *,
+    required_fields: Mapping[str, type] | None = None,
+) -> Callable[[AcquisitionProvenance, Path, RetainedInputReceipt], Mapping[str, Sequence[str]]]:
+    """Build a supporting_inputs_resolver that verifies and loads a selection declaration before delegating."""
+
+    def _resolve(
+        provenance: AcquisitionProvenance,
+        evidence_root: Path,
+        receipt: RetainedInputReceipt,
+    ) -> Mapping[str, Sequence[str]]:
+        selection = load_verified_selection_declaration(
+            provenance,
+            evidence_root,
+            receipt,
+            selection_path,
+            required_fields=required_fields,
+        )
+        return resolver(provenance, selection)
+
+    return _resolve
 
 
 def selection_capture_supporting_inputs_resolver(
@@ -272,40 +361,16 @@ def selection_capture_supporting_inputs_resolver(
 ) -> Callable[[AcquisitionProvenance, Path, RetainedInputReceipt], Mapping[str, Sequence[str]]]:
     """Build a supporting_inputs_resolver backed by capture receipts in a selected declaration."""
 
-    def _resolve(
-        provenance: AcquisitionProvenance,
-        evidence_root: Path,
-        receipt: RetainedInputReceipt,
-    ) -> Mapping[str, Sequence[str]]:
-        from rivretrieve._internal.catalogues.inputs import (
-            selected_supporting_inputs_from_captures,
-            verify_retained_input_files,
-        )
+    def _resolve(provenance: AcquisitionProvenance, selection: Mapping[str, Any]) -> Mapping[str, Sequence[str]]:
+        from rivretrieve._internal.catalogues.inputs import selected_supporting_inputs_from_captures
 
-        declaration = next(
-            (item for item in receipt.declaration_inputs if item.consumer_path == selection_path),
-            None,
-        )
-        if declaration is None:
-            raise FatalContractError(
-                f"{provenance.provider_id} build support requires selected declaration {selection_path!r}"
-            )
-        verify_retained_input_files(
-            receipt.model_copy(update={"inputs": (), "declaration_inputs": (declaration,), "support_inputs": ()}),
-            evidence_root,
-        )
-        selection = json.loads((evidence_root / selection_path).read_bytes())
-        if not isinstance(selection, dict) or not isinstance(selection.get("captures"), list):
-            raise FatalContractError(
-                f"{provenance.provider_id} selection declaration must be a JSON object with a captures list"
-            )
         return selected_supporting_inputs_from_captures(
             provenance,
             selection["captures"],
             require_receipt=require_receipt,
         )
 
-    return _resolve
+    return selection_document_supporting_inputs_resolver(selection_path, _resolve)
 
 
 def select_plugin_build_inputs(
@@ -340,7 +405,7 @@ def select_plugin_build_inputs(
         validated.declaration_locations,
         recording_artifact_sha256=verify_recording_envelopes(provenance, receipt, evidence_root),
         supporting_inputs=supporting_inputs,
-        build_code_reference=validated.build_code_reference,
+        build_code_reference=validated.resolved_build_code_reference,
     )
     consumed_paths = set(supporting_inputs)
     if provenance.native_table is not None:
@@ -411,9 +476,8 @@ def publish_catalogue_plugin(
         catalogue_claims=built.catalogue_claims,
         extra_files=built.extra_files or None,
         extra_file_names=validated.extra_packaged_files,
-        builder_declaration=validated.builder_declaration,
-        origins_declaration=validated.origins_declaration,
-        metadata_fields_declaration=validated.metadata_fields_declaration,
-        provider_json_bytes=built.provider_json_bytes,
+        builder_declaration=validated.resolved_builder_declaration,
+        origins_declaration=validated.resolved_origins_declaration,
+        metadata_fields_declaration=validated.resolved_metadata_fields_declaration,
         verify_metadata=verify_metadata,
     )

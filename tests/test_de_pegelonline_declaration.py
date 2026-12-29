@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.de_pegelonline.plugin import PLUGIN
-from rivretrieve._internal.providers.plugin import validate_provider_plugin
-from rivretrieve._internal.providers.registration import LiveStages, load_manifest
+from rivretrieve._internal.providers.plugin import load_provider_plugin, validate_provider_plugin
+from rivretrieve._internal.providers.registration import LiveStages
 
 
 def test_declaration_is_a_live_stages_provider_with_no_required_credentials():
@@ -17,7 +17,7 @@ def test_declaration_is_a_live_stages_provider_with_no_required_credentials():
 
 def test_declaration_passes_shared_manifest_validation():
     validated = validate_provider_plugin(PLUGIN, expected_provider_id="de_pegelonline")
-    (declared,) = load_manifest(("de_pegelonline",))
+    declared = load_provider_plugin("de_pegelonline")
 
     assert validated.provider_id == "de_pegelonline"
     assert declared.provider_id == "de_pegelonline"

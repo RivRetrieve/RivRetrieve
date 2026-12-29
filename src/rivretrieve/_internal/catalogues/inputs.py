@@ -190,7 +190,7 @@ def select_catalogue_build_inputs(
     build_path, build_symbol = (
         build_code_reference
         if build_code_reference is not None
-        else (provider_path + "/generate_catalogue.py", "write_catalogue")
+        else (provider_path + "/catalogue_build.py", "CATALOGUE_PLUGIN")
     )
     return CatalogueBuildInputs(
         build=code(build_path, build_symbol, receipt.code_revision),

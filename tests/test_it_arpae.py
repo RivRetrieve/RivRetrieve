@@ -1411,8 +1411,8 @@ def test_generate_catalogue_relative_cutoff_deterministic_ties_and_offline_cli(t
         build=CodeReference(
             repository="https://github.com/RivRetrieve/RivRetrieve",
             revision="c" * 40,
-            repository_path="src/rivretrieve/_internal/providers/it_arpae/generate_catalogue.py",
-            symbol="write_catalogue",
+            repository_path="src/rivretrieve/_internal/providers/it_arpae/catalogue_build.py",
+            symbol="CATALOGUE_PLUGIN",
         ),
         declarations=tuple(
             CodeReference(

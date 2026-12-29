@@ -429,14 +429,14 @@ def test_provenance_requires_direct_sources_and_retains_derived_native_identity(
         CodeReference,
         RetainedInputUse,
     )
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
+    from rivretrieve._internal.providers.pe_senamhi.catalogue_build import CATALOGUE_PLUGIN
     from rivretrieve._internal.providers.pe_senamhi.generate_catalogue import (
         ASSOCIATION_SCHEMA,
         build_catalogue,
-        write_catalogue,
     )
     from rivretrieve._internal.providers.pe_senamhi.origins import STATION_CATALOGUE_ORIGINS
     from rivretrieve._internal.providers.pe_senamhi.station_metadata import (
-        STATION_METADATA_FIELDS,
         enrich_station_metadata,
         project_station_metadata,
     )
@@ -512,12 +512,21 @@ def test_provenance_requires_direct_sources_and_retains_derived_native_identity(
         ),
         inputs=(RetainedInputUse(reference=member, usage="native_table", facts=facts),),
     )
-    write_catalogue(
-        catalogue,
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=catalogue.provider_info,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=catalogue.acquisition_provenance,
+            source_descriptions=catalogue.source_descriptions,
+            station_metadata=catalogue.station_metadata,
+            metadata_field_catalog=catalogue.metadata_field_catalog,
+        ),
         tmp_path / "catalogue",
         build_inputs=build_inputs,
         native_table=rows,
-        metadata_fields=STATION_METADATA_FIELDS,
     )
     assert pl.read_parquet(tmp_path / "catalogue" / "stations.parquet")["station_id"].to_list() == ["A"]
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact

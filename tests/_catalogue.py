@@ -1,4 +1,4 @@
-"""test catalogue access : ProviderDeclaration → CatalogueReader."""
+"""test catalogue access : ProviderPlugin → CatalogueReader."""
 
 import hashlib
 import json

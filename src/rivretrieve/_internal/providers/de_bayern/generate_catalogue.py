@@ -16,7 +16,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
@@ -30,7 +29,6 @@ from rivretrieve._internal.catalogues.inputs import (
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
-from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     PROVIDER_INFO_CATALOG_SCHEMA,
@@ -43,15 +41,9 @@ from rivretrieve._internal.catalogues.schemas import (
     validate_catalogue,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity
 
-from .origins import (
-    STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_FIELDS,
-    STATION_METADATA_NOTICE,
-)
 from .plugin import PROVIDER_ID
 from .series import (
     PRODUCT_SPECS,
@@ -671,45 +663,6 @@ def serialize_station_codes_json(native_table: NativeTable) -> bytes:
     """Serialize ``de_bayern`` ``station_codes.json`` deterministically as UTF-8 bytes."""
     station_codes = build_station_codes(native_table)
     return (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-
-
-def write_catalogue(
-    catalogue: GeneratedDeBayernCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: tuple[StationMetadataField, ...] = STATION_METADATA_FIELDS,
-) -> None:
-    """Write all approved packaged format-v4 catalogue artifacts and ``station_codes.json`` for ``de_bayern``."""
-    from .station_metadata import project_station_metadata
-
-    station_codes_bytes = serialize_station_codes_json(native_table)
-    if catalogue.station_metadata is None or catalogue.metadata_field_catalog is None:
-        station_metadata, field_catalog = project_station_metadata(native_table, catalogue.stations)
-    else:
-        station_metadata, field_catalog = catalogue.station_metadata, catalogue.metadata_field_catalog
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=metadata_fields,
-        station_metadata=station_metadata,
-        metadata_field_catalog=field_catalog,
-        metadata_implementation=(
-            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
-            "project_station_metadata",
-        ),
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
-        extra_files={"station_codes.json": station_codes_bytes},
-    )
 
 
 def read_original(evidence_root: Path, reference: RecordingReference, *, input_receipt: RetainedInputReceipt) -> bytes:

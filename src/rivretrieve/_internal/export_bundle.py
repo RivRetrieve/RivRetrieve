@@ -36,7 +36,6 @@ from rivretrieve._internal.observations import (
     StoreExcerptReceipt,
 )
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.selection import (
     _LAZY,
     _SELECTION_INVENTORY_SCHEMA,
@@ -248,33 +247,6 @@ def _read_parquet_entry(archive: ZipFile, name: str, expected_schema: pl.Schema)
     if frame.schema != expected_schema:
         raise ValueError(f"Bundle parquet {name!r} does not match expected schema")
     return frame
-
-
-def _publication_identity(manifest: dict, extra_providers: set[str] | None = None) -> dict[str, str]:
-    """Resolve provider identity from data and retained acquisition context."""
-    providers = set(manifest.get("scope", {}).get("provider_ids", ()))
-    if extra_providers:
-        providers.update(extra_providers)
-    providers.update(item.get("provider_id") for item in manifest.get("series", ()))
-    providers.add(manifest.get("receipt_provider"))
-    providers.add(manifest.get("provenance", {}).get("provider_id"))
-    providers.update(item.get("provider_id") for item in manifest.get("locations", ()))
-    for item in manifest.get("inventories", ()):
-        providers.update(item.get("scope", {}).get("provider_ids", ()))
-    raw_hashes = manifest.get("catalogue_provenance_sha256")
-    if isinstance(raw_hashes, dict):
-        providers.update(raw_hashes)
-    raw_prov_files = manifest.get("provenance_files")
-    if isinstance(raw_prov_files, dict):
-        providers.update(raw_prov_files)
-    raw_ev = manifest.get("catalogue_evidence")
-    if isinstance(raw_ev, list):
-        for item in raw_ev:
-            if isinstance(item, dict):
-                header = item.get("header")
-                if isinstance(header, dict):
-                    providers.add(header.get("provider_id"))
-    return publication_identity_fields(provider for provider in providers if isinstance(provider, str))
 
 
 def _dump_series(definitions: tuple[SourceSeries, ...]) -> list[dict[str, object]]:
@@ -722,7 +694,6 @@ def encode_bundle(value: _Selection | ObservationResult, *, include_provenance: 
                 "annotation_schemas": [dump_annotation_schema(schema) for schema in schemas],
                 "series_annotations": dump_series_annotations(ann_bundle.series_tables),
             }
-            manifest.update(_publication_identity(manifest, providers_present))
         else:
             manifest = {
                 "format": _FORMAT,
@@ -803,7 +774,6 @@ def encode_bundle(value: _Selection | ObservationResult, *, include_provenance: 
                     )
                 receipts.append(item)
             manifest["receipts"] = receipts
-            manifest.update(_publication_identity(manifest))
         _write_entry(archive, "manifest.json", _json(manifest))
     return destination.getvalue()
 
@@ -862,11 +832,7 @@ def _require_valid_provenance_sha256(provider_id: str, digest: object) -> str:
 def _validate_selection_manifest_structure(
     archive: ZipFile,
     manifest: dict[str, Any],
-    providers_present: set[str],
 ) -> tuple[dict[str, str | None], dict[str, list[str]]]:
-    pre_identity = _publication_identity(manifest)
-    if any(manifest.get(field) != expected for field, expected in pre_identity.items()):
-        raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
     prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
     archived_prov_entries = [p for paths in prov_files.values() for p in paths]
     names_set = set(archive.namelist())
@@ -882,11 +848,7 @@ def _validate_selection_manifest_structure(
     prov_hashes = cast("dict[str, str | None]", raw_hashes)
     for pid in prov_files:
         _require_valid_provenance_sha256(pid, prov_hashes.get(pid))
-    all_providers = providers_present | set(prov_hashes) | set(prov_files)
-    identity = _publication_identity(manifest, all_providers)
-    if any(manifest.get(field) != expected for field, expected in identity.items()):
-        raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
-    if set(manifest) != (_SELECTION_BASE_FIELDS | set(identity)):
+    if set(manifest) != _SELECTION_BASE_FIELDS:
         raise ValueError("Bundle manifest does not match its declared format schema")
     return prov_hashes, prov_files
 
@@ -1084,12 +1046,9 @@ def _validate_result_manifest_structure(
     archive: ZipFile,
     manifest: dict[str, Any],
 ) -> tuple[dict[str, list[str]], dict[str, Any]]:
-    identity = _publication_identity(manifest)
-    if any(manifest.get(field) != expected for field, expected in identity.items()):
-        raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
     prov_files = _validate_provenance_files_manifest(manifest.get("provenance_files"))
     archived_prov_entries = [p for paths in prov_files.values() for p in paths]
-    if set(manifest) != (_RESULT_BASE_FIELDS | set(identity)):
+    if set(manifest) != _RESULT_BASE_FIELDS:
         raise ValueError("Bundle manifest does not match its declared format schema")
     raw_prov = manifest["provenance"]
     if type(raw_prov) is not dict:
@@ -1139,9 +1098,6 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
         manifest = _open_and_validate_manifest(archive)
         kind = manifest["kind"]
         if kind == "selection":
-            pre_identity = _publication_identity(manifest)
-            if any(manifest.get(field) != expected for field, expected in pre_identity.items()):
-                raise ValueError("Unsupported publication_service identity; export/refetch explicitly")
             prov_files_pre = _validate_provenance_files_manifest(manifest.get("provenance_files"))
             archived_prov_entries = [p for paths in prov_files_pre.values() for p in paths]
             names_set = set(archive.namelist())
@@ -1161,13 +1117,7 @@ def decode_bundle(content: bytes) -> _Selection | ObservationResult:
                 facts_df, series_df, inventories_df, locations_df
             )
             scope = SeriesScope.model_validate(manifest["scope"])
-            providers_present = (
-                set(scope.provider_ids)
-                | set(series_df["provider_id"].to_list())
-                | set(locations_df["provider_id"].to_list())
-                | set(inventories_df["scope_provider_ids"].explode().drop_nulls().to_list())
-            )
-            prov_hashes, _ = _validate_selection_manifest_structure(archive, manifest, providers_present)
+            prov_hashes, _ = _validate_selection_manifest_structure(archive, manifest)
 
             issues = tuple(Issue.model_validate(item) for item in manifest["issues"])
             _, series_tables_by_id = _decode_bundle_annotations_metadata(manifest, definition_ids)
@@ -1358,25 +1308,10 @@ def extract_bundle_provenance(content: bytes) -> dict[str, CatalogueEvidence]:
         kind = manifest["kind"]
         if kind == "selection":
             try:
-                scope = SeriesScope.model_validate(manifest["scope"])
-                s_provs = pl.read_parquet(BytesIO(archive.read("series.parquet")), columns=["provider_id"])[
-                    "provider_id"
-                ].to_list()
-                l_provs = pl.read_parquet(BytesIO(archive.read("locations.parquet")), columns=["provider_id"])[
-                    "provider_id"
-                ].to_list()
-                i_provs = (
-                    pl.read_parquet(BytesIO(archive.read("inventories.parquet")), columns=["scope_provider_ids"])[
-                        "scope_provider_ids"
-                    ]
-                    .explode()
-                    .drop_nulls()
-                    .to_list()
-                )
-            except (ValidationError, pl.exceptions.PolarsError, OSError, KeyError, ValueError) as error:
+                SeriesScope.model_validate(manifest["scope"])
+            except (ValidationError, KeyError, ValueError) as error:
                 raise ValueError(f"Invalid selection bundle structure: {error}") from error
-            providers_present = set(scope.provider_ids) | set(s_provs) | set(l_provs) | set(i_provs)
-            expected_hashes, prov_files = _validate_selection_manifest_structure(archive, manifest, providers_present)
+            expected_hashes, prov_files = _validate_selection_manifest_structure(archive, manifest)
         else:
             prov_files, raw_prov = _validate_result_manifest_structure(archive, manifest)
             res_pid = cast("str", raw_prov["provider_id"])

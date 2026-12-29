@@ -6,6 +6,7 @@ import polars as pl
 import pytest
 
 from docs.scripts.generate_station_catalogue import encode_catalogue
+from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.source_series import (
     EvidenceFact,
     PhysicalFacts,
@@ -13,7 +14,6 @@ from rivretrieve._internal.source_series import (
     SourceSeries,
     known,
 )
-from tests.test_discovery import EXPECTED_PRODUCTS_BY_PROVIDER
 
 
 def test_compact_catalogue_preserves_identity_unknowns_and_fact_segments():
@@ -112,21 +112,19 @@ def test_export_uses_declared_capabilities_and_never_credential_values(tmp_path,
     from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, LiveStages
 
     kinds = [CatalogueOnly(), BulkStore(None, None, None), LiveStages(None)]
-    declared = [
+    plugins = [
         SimpleNamespace(
             provider_id=str(i),
-            declaration=SimpleNamespace(
-                catalogue=tmp_path / str(i),
-                observations=kind,
-                required_credentials=("TEST_SECRET",) if i == 2 else (),
-                optional_credentials=("TEST_OPTIONAL_SECRET",) if i == 2 else (),
-            ),
+            catalogue=tmp_path / str(i),
+            observations=kind,
+            required_credentials=("TEST_SECRET",) if i == 2 else (),
+            optional_credentials=("TEST_OPTIONAL_SECRET",) if i == 2 else (),
         )
         for i, kind in enumerate(kinds)
     ]
     monkeypatch.setenv("TEST_SECRET", "must-never-be-exported")
     monkeypatch.setenv("TEST_OPTIONAL_SECRET", "optional-must-never-be-exported")
-    monkeypatch.setattr(exporter, "load_manifest", lambda _: declared)
+    monkeypatch.setattr(exporter, "load_all_provider_plugins", lambda: tuple(plugins))
 
     def load(path, **kwargs):
         provider = path.name
@@ -234,7 +232,7 @@ def test_export_offers_only_supported_countries(tmp_path):
     result = json.loads(path.read_text())
     assert result["version"] == 3
     providers = [item["provider_id"] for item in result["providers"]]
-    assert providers == list(EXPECTED_PRODUCTS_BY_PROVIDER)
+    assert providers == list(BUILTIN_PROVIDER_IDS)
     providers_by_id = {item["provider_id"]: item for item in result["providers"]}
     assert providers_by_id["us_usgs"]["credentials"] == []
     assert providers_by_id["us_usgs"]["optional_credentials"] == ["USGS_API_KEY"]

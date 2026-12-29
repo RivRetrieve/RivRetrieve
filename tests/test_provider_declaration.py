@@ -1,4 +1,4 @@
-"""provider manifest bootstrap : Manifest × Declarations → AtomicRegistryRegistration."""
+"""provider plugin bootstrap : ProviderPlugins → AtomicRegistryRegistration."""
 
 from __future__ import annotations
 
@@ -12,16 +12,20 @@ import rivretrieve as rr
 from rivretrieve._internal import discovery
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
+from rivretrieve._internal.providers import plugin as plugin_module
 from rivretrieve._internal.providers import registration
-from rivretrieve._internal.providers.plugin import ProviderPlugin, register_plugin
+from rivretrieve._internal.providers.plugin import (
+    ProviderPlugin,
+    load_all_provider_plugins,
+    register_lazy_plugins,
+    register_plugin,
+    register_plugins,
+)
 from rivretrieve._internal.providers.registration import (
     BulkStore,
     CatalogueOnly,
     CredentialHeaderBinding,
     LiveStages,
-    ProviderDeclaration,
-    load_manifest,
-    register_manifest,
 )
 from rivretrieve._internal.registry import ProviderRegistry, _registry
 from tests._synthetic import (
@@ -43,11 +47,11 @@ def _synthetic_live_stages():
     return build_live_stages(live_hydro_spec("xx_test"))
 
 
-def test_duplicate_id_refuses_before_loading_a_declaration() -> None:
+def test_duplicate_id_refuses_before_loading_a_plugin() -> None:
     calls: list[str] = []
 
     with pytest.raises(FatalContractError, match="duplicate provider id: xx_test"):
-        load_manifest(("xx_test", "xx_test"), declaration_loader=lambda provider_id: calls.append(provider_id))
+        load_all_provider_plugins(("xx_test", "xx_test"), plugin_loader=lambda provider_id: calls.append(provider_id))
 
     assert calls == []
 
@@ -56,38 +60,38 @@ def test_mismatched_identity_names_directory_and_catalogue(
     stub_packaged_catalogue_artifact,
     tmp_path: Path,
 ) -> None:
-    declaration = ProviderDeclaration(tmp_path / "catalogue", CatalogueOnly())
+    plugin = ProviderPlugin("xx_test", ("NOR",), tmp_path / "catalogue", CatalogueOnly())
     artifact = stub_packaged_catalogue_artifact("xx_other")
 
     with pytest.raises(FatalContractError, match="directory id xx_test.*provider_id xx_other"):
-        register_manifest(
+        register_plugins(
             ProviderRegistry(),
             ("xx_test",),
-            declaration_loader=lambda _provider_id: declaration,
+            plugin_loader=lambda _provider_id: plugin,
             artifact_loader=lambda _path: artifact,
         )
 
 
 def test_malformed_kind_names_provider_and_unrecognised_value(tmp_path: Path) -> None:
-    declaration = ProviderDeclaration(tmp_path / "catalogue", "live")  # ty: ignore[invalid-argument-type]
+    plugin = ProviderPlugin("xx_test", ("NOR",), tmp_path / "catalogue", "live")  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(FatalContractError, match="Provider xx_test.*unrecognised observation kind.*live"):
-        load_manifest(("xx_test",), declaration_loader=lambda _provider_id: declaration)
+        load_all_provider_plugins(("xx_test",), plugin_loader=lambda _provider_id: plugin)
 
 
 def test_live_stages_without_stage_contract_refuses_before_catalogue_loading(
     stub_packaged_catalogue_artifact,
     tmp_path: Path,
 ) -> None:
-    declaration = ProviderDeclaration(tmp_path / "catalogue", LiveStages(stages=object()))  # ty: ignore[invalid-argument-type]
+    plugin = ProviderPlugin("xx_test", ("NOR",), tmp_path / "catalogue", LiveStages(stages=object()))  # ty: ignore[invalid-argument-type]
     registry = ProviderRegistry()
     catalogue_loads: list[Path] = []
 
     with pytest.raises(FatalContractError, match="Provider xx_test.*malformed LiveStages.*stages"):
-        register_manifest(
+        register_plugins(
             registry,
             ("xx_test",),
-            declaration_loader=lambda _provider_id: declaration,
+            plugin_loader=lambda _provider_id: plugin,
             artifact_loader=lambda path: catalogue_loads.append(path) or stub_packaged_catalogue_artifact("xx_test"),
         )
 
@@ -106,7 +110,9 @@ def test_bulk_store_requires_callable_operations_before_catalogue_loading(
         "compile": lambda request: request,
     }
     operations[operation] = None  # ty: ignore[invalid-assignment]
-    declaration = ProviderDeclaration(
+    plugin = ProviderPlugin(
+        "xx_test",
+        ("NOR",),
         tmp_path / "catalogue",
         BulkStore(config=_synthetic_bulk_config(), **operations),
     )
@@ -117,10 +123,10 @@ def test_bulk_store_requires_callable_operations_before_catalogue_loading(
         FatalContractError,
         match=rf"Provider xx_test.*malformed BulkStore.*{operation}",
     ):
-        register_manifest(
+        register_plugins(
             registry,
             ("xx_test",),
-            declaration_loader=lambda _provider_id: declaration,
+            plugin_loader=lambda _provider_id: plugin,
             artifact_loader=lambda path: catalogue_loads.append(path) or stub_packaged_catalogue_artifact("xx_test"),
         )
 
@@ -130,14 +136,14 @@ def test_bulk_store_requires_callable_operations_before_catalogue_loading(
 
 def test_default_registration_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = 0
-    original = registration.register_lazy_manifest
+    original = plugin_module.register_lazy_plugins
 
-    def counted_register_lazy_manifest(*args, **kwargs):
+    def counted_register_lazy_plugins(*args, **kwargs):
         nonlocal calls
         calls += 1
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(registration, "register_lazy_manifest", counted_register_lazy_manifest)
+    monkeypatch.setattr(plugin_module, "register_lazy_plugins", counted_register_lazy_plugins)
 
     assert len(rr.providers()) == len(BUILTIN_PROVIDER_IDS)
     assert rr.find(provider=BUILTIN_PROVIDER_IDS[0])
@@ -168,14 +174,14 @@ def test_missing_catalogue_does_not_block_unrelated_provider_but_refuses_manifes
         rr.products("zz_missing")
 
 
-def test_builtin_provider_declarations_state_their_required_credentials() -> None:
-    declared = {item.provider_id: item.declaration for item in load_manifest(BUILTIN_PROVIDER_IDS)}
+def test_builtin_provider_plugins_state_their_required_credentials() -> None:
+    plugins = {plugin.provider_id: plugin for plugin in load_all_provider_plugins(BUILTIN_PROVIDER_IDS)}
 
-    assert declared["no_nve"].required_credentials == ("NVE_API_KEY",)
-    assert declared["br_ana"].required_credentials == ("ANA_IDENTIFICADOR", "ANA_SENHA")
+    assert plugins["no_nve"].required_credentials == ("NVE_API_KEY",)
+    assert plugins["br_ana"].required_credentials == ("ANA_IDENTIFICADOR", "ANA_SENHA")
     assert all(
-        declaration.required_credentials == ()
-        for provider_id, declaration in declared.items()
+        plugin.required_credentials == ()
+        for provider_id, plugin in plugins.items()
         if provider_id not in {"no_nve", "br_ana"}
     )
 
@@ -187,12 +193,12 @@ def test_environment_template_matches_declared_credentials() -> None:
         for line in template.read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#")
     }
-    declared = load_manifest(BUILTIN_PROVIDER_IDS)
+    plugins = load_all_provider_plugins(BUILTIN_PROVIDER_IDS)
     expected: dict[str, tuple[str, bool]] = {}
-    for item in declared:
-        for variable in item.declaration.required_credentials:
+    for item in plugins:
+        for variable in item.required_credentials:
             expected[variable] = (item.provider_id, False)
-        for variable in item.declaration.optional_credentials:
+        for variable in item.optional_credentials:
             expected[variable] = (item.provider_id, True)
 
     assert set(assignments) == set(expected)
@@ -218,43 +224,51 @@ def test_malformed_required_credentials_refuse_before_catalogue_loading(
     credentials: object,
     tmp_path: Path,
 ) -> None:
-    declaration = ProviderDeclaration(
+    plugin = ProviderPlugin(
+        "xx_test",
+        ("NOR",),
         tmp_path / "catalogue",
         CatalogueOnly(),
         required_credentials=cast("tuple[str, ...]", credentials),
     )
 
     with pytest.raises(FatalContractError, match="Provider xx_test has malformed required credentials"):
-        load_manifest(("xx_test",), declaration_loader=lambda _provider_id: declaration)
+        load_all_provider_plugins(("xx_test",), plugin_loader=lambda _provider_id: plugin)
 
 
 def test_live_credentials_require_exact_header_bindings(tmp_path: Path) -> None:
-    declaration = ProviderDeclaration(
+    plugin = ProviderPlugin(
+        "xx_test",
+        ("NOR",),
         tmp_path / "catalogue",
         LiveStages(stages=_synthetic_live_stages()),
         required_credentials=("TOKEN",),
     )
 
     with pytest.raises(FatalContractError, match="live credential bindings do not match"):
-        load_manifest(("xx_test",), declaration_loader=lambda _provider_id: declaration)
+        load_all_provider_plugins(("xx_test",), plugin_loader=lambda _provider_id: plugin)
 
 
 def test_credential_header_binding_rejects_undeclared_variable(tmp_path: Path) -> None:
-    declaration = ProviderDeclaration(
+    plugin = ProviderPlugin(
+        "xx_test",
+        ("NOR",),
         tmp_path / "catalogue",
         CatalogueOnly(),
         credential_headers=(CredentialHeaderBinding("TOKEN", "X-Token", ("https://example.test",)),),
     )
 
     with pytest.raises(FatalContractError, match="references undeclared variable 'TOKEN'"):
-        load_manifest(("xx_test",), declaration_loader=lambda _provider_id: declaration)
+        load_all_provider_plugins(("xx_test",), plugin_loader=lambda _provider_id: plugin)
 
 
-def _exchange_declaration(tmp_path: Path) -> ProviderDeclaration:
+def _exchange_plugin(tmp_path: Path) -> ProviderPlugin:
     from rivretrieve._internal.authentication import ExchangeSpec
     from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
-    return ProviderDeclaration(
+    return ProviderPlugin(
+        "xx_test",
+        ("BRA",),
         tmp_path / "catalogue",
         LiveStages(stages=_synthetic_live_stages()),
         required_credentials=("IDENTIFIER", "PASSWORD"),
@@ -283,16 +297,16 @@ def _exchange_declaration(tmp_path: Path) -> ProviderDeclaration:
     )
 
 
-def test_exchange_declaration_propagates_to_registry(tmp_path, stub_packaged_catalogue_artifact):
-    declaration = _exchange_declaration(tmp_path)
+def test_exchange_plugin_propagates_to_registry(tmp_path, stub_packaged_catalogue_artifact):
+    plugin = _exchange_plugin(tmp_path)
     registry = ProviderRegistry()
-    register_manifest(
+    register_plugins(
         registry,
         ("xx_test",),
-        declaration_loader=lambda _: declaration,
+        plugin_loader=lambda _: plugin,
         artifact_loader=lambda _: stub_packaged_catalogue_artifact("xx_test"),
     )
-    assert registry.get("xx_test").credential_exchange == declaration.credential_exchange
+    assert registry.get("xx_test").credential_exchange == plugin.credential_exchange
     assert registry.get("xx_test").credential_headers == ()
 
 
@@ -312,15 +326,15 @@ def test_exchange_declaration_propagates_to_registry(tmp_path, stub_packaged_cat
         "binding",
     ],
 )
-def test_exchange_declaration_refuses_invalid_contract(tmp_path, defect):
-    declaration = _exchange_declaration(tmp_path)
-    exchange = declaration.credential_exchange
+def test_exchange_plugin_refuses_invalid_contract(tmp_path, defect):
+    plugin = _exchange_plugin(tmp_path)
+    exchange = plugin.credential_exchange
     assert exchange is not None
     bindings = exchange.credential_headers
     if defect == "mixed":
-        declaration = replace(declaration, credential_headers=bindings)
+        plugin = replace(plugin, credential_headers=bindings)
     elif defect == "catalogue":
-        declaration = replace(declaration, observations=CatalogueOnly())
+        plugin = replace(plugin, observations=CatalogueOnly())
     elif defect == "spec":
         exchange = replace(exchange, spec="ana")
     elif defect == "missing":
@@ -347,9 +361,9 @@ def test_exchange_declaration_refuses_invalid_contract(tmp_path, defect):
         exchange = replace(exchange, credential_headers=list(bindings))
     elif defect == "binding":
         exchange = replace(exchange, credential_headers=("bad",))
-    declaration = replace(declaration, credential_exchange=exchange)
+    plugin = replace(plugin, credential_exchange=exchange)
     with pytest.raises(FatalContractError):
-        load_manifest(("xx_test",), declaration_loader=lambda _: declaration)
+        load_all_provider_plugins(("xx_test",), plugin_loader=lambda _: plugin)
 
 
 def test_live_stages_rejects_compiled_store_but_accepts_max_retention(tmp_path: Path) -> None:
@@ -368,9 +382,12 @@ def test_live_stages_rejects_compiled_store_but_accepts_max_retention(tmp_path: 
         parse = staticmethod(base_stages.parse)
 
     with pytest.raises(FatalContractError, match="LiveStages cannot declare a compiled store"):
-        load_manifest(
+        load_all_provider_plugins(
             ("xx_test",),
-            declaration_loader=lambda _: ProviderDeclaration(
+            eager_stages=True,
+            plugin_loader=lambda _: ProviderPlugin(
+                "xx_test",
+                ("NOR",),
                 tmp_path / "catalogue",
                 LiveStages(stages=_WithStore),
                 service_policies=policies,
@@ -384,9 +401,12 @@ def test_live_stages_rejects_compiled_store_but_accepts_max_retention(tmp_path: 
         request_planner = base_stages.request_planner
         parse = staticmethod(base_stages.parse)
 
-    loaded = load_manifest(
+    loaded = load_all_provider_plugins(
         ("xx_test",),
-        declaration_loader=lambda _: ProviderDeclaration(
+        eager_stages=True,
+        plugin_loader=lambda _: ProviderPlugin(
+            "xx_test",
+            ("NOR",),
             tmp_path / "catalogue",
             LiveStages(stages=_WithRetention),
             service_policies=policies,
@@ -454,18 +474,19 @@ def test_lazy_live_stages_and_bulk_store_equality_and_thread_safety(tmp_path: Pa
 
 def test_bulk_store_validates_missing_observation_store_eagerly_and_lazily(tmp_path: Path) -> None:
     from rivretrieve._internal.engine import CacheConfig
-    from rivretrieve._internal.providers.registration import register_lazy_manifest
 
     bad_cfg = replace(_synthetic_bulk_config(), cache=CacheConfig(store=None))
-    lazy_bad = ProviderDeclaration(
+    lazy_bad = ProviderPlugin(
+        "xx_test",
+        ("NOR",),
         tmp_path / "catalogue",
         BulkStore(config_loader=lambda: bad_cfg, download=lambda req: (), compile=lambda req: req),  # type: ignore[arg-type]
         service_policies=(default_service_policy("xx_test.api"),),
     )
     with pytest.raises(FatalContractError, match="observation store"):
-        load_manifest(("xx_test",), declaration_loader=lambda _: lazy_bad)
+        load_all_provider_plugins(("xx_test",), eager_stages=True, plugin_loader=lambda _: lazy_bad)
 
     registry = ProviderRegistry()
-    register_lazy_manifest(registry, ("xx_test",), declaration_loader=lambda _: lazy_bad, cache_root=tmp_path)
+    register_lazy_plugins(registry, ("xx_test",), plugin_loader=lambda _: lazy_bad, cache_root=tmp_path)
     with pytest.raises(FatalContractError, match="observation store"):
         _ = registry.get("xx_test")._store_config

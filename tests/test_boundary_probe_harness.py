@@ -26,10 +26,7 @@ from rivretrieve._internal.providers.plugin import ProviderPlugin, load_all_prov
 from rivretrieve._internal.providers.registration import (
     BulkStore,
     CatalogueOnly,
-    DeclaredProvider,
     LiveStages,
-    ProviderDeclaration,
-    load_manifest,
 )
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.store import StoreQuery, StoreRoot
@@ -101,17 +98,6 @@ def _replaying_live_probe(provider_id: ProviderId, product_id: ProductId) -> Bou
         return _frame()
 
     return BoundaryProbe(provider_id, product_id, (_recording(),), _ASSERTIONS, run_probe)
-
-
-def _as_legacy_declared(plugin: ProviderPlugin) -> DeclaredProvider:
-    return DeclaredProvider(
-        plugin.provider_id,
-        ProviderDeclaration(
-            catalogue=plugin.catalogue,
-            observations=plugin.observations,
-            service_policies=plugin.service_policies,
-        ),
-    )
 
 
 def test_invented_payload_cannot_ground_probe_and_runner_does_not_run() -> None:
@@ -530,33 +516,30 @@ def test_plugin_obligation_refuses_wrong_evidence_kind_before_execution(
     assert ran is False
 
 
-def test_legacy_declared_provider_compatibility_and_mixed_sequences(
+def test_plugin_sequences_combine_live_bulk_and_catalogue_only(
     synthetic_provider: SyntheticProviderFixture,
 ) -> None:
-    live = synthetic_provider.mount_live(live_hydro_spec("zz_legacy_live"))
+    live = synthetic_provider.mount_live(live_hydro_spec("zz_plugin_live"))
     bulk = synthetic_provider.mount_bulk(
         bulk_stage_spec("zz_plugin_bulk"),
         rows=default_bulk_stage_rows(),
         precompile=True,
     )
-    cat_only = synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_legacy_catonly"))
+    cat_only = synthetic_provider.mount_catalogue_only(catalogue_only_spec("zz_plugin_catonly"))
 
-    declared_live = _as_legacy_declared(live.plugin)
-    declared_cat = _as_legacy_declared(cat_only.plugin)
-
-    assert manifest_boundary_obligations(declared_live) == (
-        (ProviderId("zz_legacy_live"), ProductId("discharge_daily_mean")),
-        (ProviderId("zz_legacy_live"), ProductId("discharge_instantaneous")),
+    assert manifest_boundary_obligations(live.plugin) == (
+        (ProviderId("zz_plugin_live"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_plugin_live"), ProductId("discharge_instantaneous")),
     )
-    assert manifest_boundary_obligations((declared_live, bulk.plugin, declared_cat)) == (
-        (ProviderId("zz_legacy_live"), ProductId("discharge_daily_mean")),
-        (ProviderId("zz_legacy_live"), ProductId("discharge_instantaneous")),
+    assert manifest_boundary_obligations((live.plugin, bulk.plugin, cat_only.plugin)) == (
+        (ProviderId("zz_plugin_live"), ProductId("discharge_daily_mean")),
+        (ProviderId("zz_plugin_live"), ProductId("discharge_instantaneous")),
         (ProviderId("zz_plugin_bulk"), ProductId("discharge_daily_mean")),
         (ProviderId("zz_plugin_bulk"), ProductId("stage_daily_mean")),
     )
 
-    with pytest.raises(BoundaryProbeContractError, match="zz_legacy_live/discharge_daily_mean"):
-        run_manifest_boundary_probes((declared_live, bulk.plugin, declared_cat), ())
+    with pytest.raises(BoundaryProbeContractError, match="zz_plugin_live/discharge_daily_mean"):
+        run_manifest_boundary_probes((live.plugin, bulk.plugin, cat_only.plugin), ())
 
     live_probes = (
         _replaying_live_probe(live.provider_id, ProductId("discharge_daily_mean")),
@@ -585,17 +568,17 @@ def test_legacy_declared_provider_compatibility_and_mixed_sequences(
     )
 
     results = run_manifest_boundary_probes(
-        (declared_live, bulk.plugin, declared_cat),
+        (live.plugin, bulk.plugin, cat_only.plugin),
         (*live_probes, *bulk_probes),
     )
     assert len(results) == 4
 
 
 def test_invalid_declared_provider_entry_is_refused() -> None:
-    with pytest.raises(TypeError, match="DeclaredProvider or ProviderPlugin"):
+    with pytest.raises(TypeError, match="ProviderPlugin"):
         manifest_boundary_obligations((cast("ProviderPlugin", object()),))
 
-    with pytest.raises(TypeError, match="DeclaredProvider or ProviderPlugin"):
+    with pytest.raises(TypeError, match="ProviderPlugin"):
         run_manifest_boundary_probes((cast("ProviderPlugin", object()),), ())
 
 
@@ -627,4 +610,3 @@ def test_builtin_plugins_define_complete_obligations_consistent_with_catalogues(
         expected.extend(expected_for_plugin)
 
     assert obligations == tuple(expected)
-    assert obligations == manifest_boundary_obligations(load_manifest(BUILTIN_PROVIDER_IDS))

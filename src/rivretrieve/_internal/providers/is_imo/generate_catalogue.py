@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -14,7 +13,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
@@ -33,7 +31,6 @@ from rivretrieve._internal.catalogues.native import (
     read_native_table,
     stamp_native_table,
 )
-from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
@@ -44,14 +41,8 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
-from .origins import (
-    STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_FIELDS,
-    STATION_METADATA_NOTICE,
-)
 from .plugin import PROVIDER_ID
 from .series import (
     EXCLUDED_NON_RIVER_STATIONS,
@@ -78,7 +69,6 @@ __all__ = [
     "read_native_sources",
     "selected_supporting_inputs",
     "station_native_table",
-    "write_catalogue",
 ]
 
 PROVIDER_NAME = "Icelandic Meteorological Office (Veðurstofa Íslands)"
@@ -448,36 +438,6 @@ def build_station_codes_bytes(native_table: NativeTable, *, expected_station_cou
             f"{PROVIDER_ID} station_codes.json count ({len(station_codes)}) does not match stations ({expected_station_count})"
         )
     return (json.dumps(station_codes, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-
-
-def write_catalogue(
-    catalogue: GeneratedIsImoCatalogue,
-    destination: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: Sequence[StationMetadataField] = STATION_METADATA_FIELDS,
-) -> None:
-    """Publish verified format-v4 ``is_imo`` catalogue artifacts and ``station_codes.json`` to ``destination``."""
-    station_codes_bytes = build_station_codes_bytes(
-        native_table,
-        expected_station_count=catalogue.stations.height,
-    )
-    publish_catalogue_dir(
-        Path(destination),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=tuple(metadata_fields),
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
-        extra_files={"station_codes.json": station_codes_bytes},
-    )
 
 
 def _read_selection_and_originals(

@@ -3,19 +3,16 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from platformdirs import user_cache_dir
 
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.provider_discovery import (
-    LEGACY_DECLARATION_MARKER as LEGACY_DECLARATION_MARKER,
-)
 from rivretrieve._internal.provider_discovery import (
     NATIVE_PLUGIN_MARKER as NATIVE_PLUGIN_MARKER,
 )
@@ -100,7 +97,6 @@ def validate_provider_plugin(
         credential_headers=value.credential_headers,
         credential_exchange=value.credential_exchange,
         service_policies=value.service_policies,
-        public_archive_access=None,
     )
     if isinstance(value.observations, BulkStore) and value.observations._config_loader is None:
         _validate_bulk_store_contract(value.observations.config)
@@ -129,35 +125,98 @@ def load_native_plugin(provider_id: str, *, eager_stages: bool = False) -> Provi
 def load_provider_plugin(
     provider_id: str,
     *,
-    kind: Literal["plugin", "legacy"] | None = None,
     eager_stages: bool = False,
 ) -> ProviderPlugin:
-    """Load one built-in provider as a ProviderPlugin via native plugin.py or temporary legacy shim."""
-    resolved_kind = kind
-    if resolved_kind is None:
-        discovered = {item.provider_id: item.kind for item in discover_providers()}
-        resolved_kind = discovered.get(provider_id)
-        if resolved_kind is None:
-            raise FatalContractError(f"Cannot locate plugin or declaration marker for provider {provider_id}")
-    if resolved_kind == "plugin":
-        return load_native_plugin(provider_id, eager_stages=eager_stages)
-    from rivretrieve._internal.providers._legacy_shim import load_legacy_plugin
-
-    return load_legacy_plugin(provider_id, eager_stages=eager_stages)
+    """Load one built-in provider's ProviderPlugin from plugin.py."""
+    return load_native_plugin(provider_id, eager_stages=eager_stages)
 
 
 def load_all_provider_plugins(
     provider_ids: Sequence[str] | None = None,
     *,
     eager_stages: bool = False,
+    plugin_loader: Callable[[str], object] | None = None,
 ) -> tuple[ProviderPlugin, ...]:
     """Load all discovered (or explicitly listed) providers as ProviderPlugin objects."""
-    discovered = {item.provider_id: item.kind for item in discover_providers()}
-    target_ids = tuple(discovered) if provider_ids is None else tuple(provider_ids)
+    target_ids = discover_provider_ids() if provider_ids is None else tuple(provider_ids)
     duplicates = sorted(pid for pid in set(target_ids) if target_ids.count(pid) > 1)
     if duplicates:
         raise FatalContractError(f"Provider plugin list contains duplicate provider id: {duplicates[0]}")
-    return tuple(load_provider_plugin(pid, kind=discovered.get(pid), eager_stages=eager_stages) for pid in target_ids)
+    if plugin_loader is None:
+        return tuple(load_native_plugin(pid, eager_stages=eager_stages) for pid in target_ids)
+    loaded: list[ProviderPlugin] = []
+    for pid in target_ids:
+        try:
+            raw_value = plugin_loader(pid)
+        except (ImportError, AttributeError) as exc:
+            raise FatalContractError(f"Cannot load plugin for provider {pid}") from exc
+        loaded.append(
+            validate_provider_plugin(
+                raw_value,
+                expected_provider_id=pid,
+                require_countries=True,
+                eager_stages=eager_stages,
+            )
+        )
+    return tuple(loaded)
+
+
+def register_lazy_plugins(
+    registry: ProviderRegistry,
+    provider_ids: Sequence[str] | None = None,
+    *,
+    plugin_loader: Callable[[str], object] | None = None,
+    cache_root: Path | None = None,
+) -> None:
+    """Register providers lazily from ProviderPlugin descriptors without reading catalogues."""
+    root = (cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))).resolve()
+    registered = set(registry.list_provider_ids())
+    plugins = load_all_provider_plugins(provider_ids, eager_stages=False, plugin_loader=plugin_loader)
+    for plugin in plugins:
+        if plugin.provider_id in registered:
+            continue
+        register_plugin(registry, plugin, cache_root=root, lazy=True)
+
+
+def register_plugins(
+    registry: ProviderRegistry,
+    provider_ids: Sequence[str] | None = None,
+    *,
+    plugin_loader: Callable[[str], object] | None = None,
+    artifact_loader: Callable[[Path], PackagedCatalogArtifact] | None = None,
+    cache_root: Path | None = None,
+) -> None:
+    """Load every provider catalogue, then register the complete valid batch."""
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+
+    plugins = load_all_provider_plugins(provider_ids, eager_stages=True, plugin_loader=plugin_loader)
+    loader = (
+        artifact_loader
+        if artifact_loader is not None
+        else lambda path: load_packaged_catalogue_artifact(path, on_issue="raise")
+    )
+    loaded_artifacts: list[PackagedCatalogArtifact] = []
+    for plugin in plugins:
+        try:
+            loaded_artifacts.append(loader(plugin.catalogue))
+        except FatalContractError as exc:
+            raise FatalContractError(
+                f"Provider {plugin.provider_id} catalogue {plugin.catalogue} cannot be loaded: {exc}"
+            ) from exc
+
+    for plugin, artifact in zip(plugins, loaded_artifacts, strict=True):
+        artifact_provider_id = artifact.provider_info["provider_id"]
+        if artifact_provider_id != plugin.provider_id:
+            raise FatalContractError(
+                f"Provider directory id {plugin.provider_id} does not match packaged catalogue provider_id {artifact_provider_id}"
+            )
+
+    registered = set(registry.list_provider_ids())
+    root = (cache_root if cache_root is not None else Path(user_cache_dir("rivretrieve"))).resolve()
+    for plugin, artifact in zip(plugins, loaded_artifacts, strict=True):
+        if plugin.provider_id in registered:
+            continue
+        register_plugin(registry, plugin, cache_root=root, lazy=False, artifact=artifact)
 
 
 def register_plugin(

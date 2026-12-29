@@ -903,21 +903,22 @@ def test_execute_planned_acquisition_strips_interpreted_lookup_payload_when_reta
 def test_default_service_policy_recommendations_do_not_undercut_declared_product_windows() -> None:
     from rivretrieve._internal.engine import WindowGranularity
     from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-    from rivretrieve._internal.providers.registration import LiveStages, load_manifest
+    from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+    from rivretrieve._internal.providers.registration import LiveStages
 
-    for declared in load_manifest(BUILTIN_PROVIDER_IDS):
-        obs = declared.declaration.observations
+    for plugin in load_all_provider_plugins(BUILTIN_PROVIDER_IDS, eager_stages=True):
+        obs = plugin.observations
         if not isinstance(obs, LiveStages):
             continue
         decls = obs.stages.window_declarations.products
-        for sp in declared.declaration.service_policies:
+        for sp in plugin.service_policies:
             for tier_rec in (sp.recommendations, sp.anonymous_recommendations):
                 if tier_rec is None:
                     continue
                 for prod, wd in decls.items():
                     if wd.granularity == WindowGranularity("capped-span") and wd.size is not None:
                         assert tier_rec.request_window_days is None or tier_rec.request_window_days >= wd.size, (
-                            declared.provider_id,
+                            plugin.provider_id,
                             sp.service_id,
                             prod,
                             tier_rec.request_window_days,
@@ -925,7 +926,7 @@ def test_default_service_policy_recommendations_do_not_undercut_declared_product
                         )
                     if wd.granularity == WindowGranularity("n-year-chunk") and wd.size is not None:
                         assert tier_rec.request_window_years is None or tier_rec.request_window_years >= wd.size, (
-                            declared.provider_id,
+                            plugin.provider_id,
                             sp.service_id,
                             prod,
                             tier_rec.request_window_years,

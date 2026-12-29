@@ -10,7 +10,6 @@ import pytest
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.pl_imgw.bulk import ImgwCompileRequest, compile_imgw, decode_imgw_batches
 from rivretrieve._internal.providers.pl_imgw.plugin import PLUGIN
-from rivretrieve._internal.providers.registration import DeclaredProvider
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.store import StoreQuery, StoreRoot, validate_store
 from rivretrieve._internal.store.validation import StoreManifest
@@ -67,7 +66,7 @@ def test_exact_monthly_recording_replays_through_compiler_and_three_store_probes
         )
         for product in _PRODUCTS
     )
-    results = run_manifest_boundary_probes((DeclaredProvider("pl_imgw", PLUGIN),), probes)
+    results = run_manifest_boundary_probes((PLUGIN,), probes)
     assert len(results) == 3
     compiled_manifest = validate_store(root, ProviderId("pl_imgw")).manifest
     assert isinstance(compiled_manifest, StoreManifest)

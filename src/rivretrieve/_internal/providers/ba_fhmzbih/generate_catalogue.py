@@ -15,7 +15,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -359,47 +358,6 @@ def source_series_claims(payload: object, stations: StationCatalog, *, evidence:
     if {row["station_id"] for row in rows} != selected or len(rows) != len(selected):
         raise FatalContractError("Bosnia layer-20 series claims must cover each catalogue station exactly once")
     return pl.DataFrame(rows, schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema).sort("station_id")
-
-
-def write_catalogue(
-    catalogue: GeneratedBaFhmzbihCatalogue,
-    out_dir: Path | str,
-    catalogue_claims: pl.DataFrame,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-) -> None:
-    """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .config import SERIES_MAPPINGS
-    from .config import config as source_config
-    from .origins import (
-        STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
-        STATION_METADATA_NOTICE,
-    )
-
-    if build_inputs is None or native_table is None:
-        raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
-
-    artifact = catalogue.public_artifact
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=artifact.provider_info,
-        products=artifact.products,
-        stations=artifact.stations,
-        station_products=artifact.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=STATION_METADATA_FIELDS,
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_config=source_config(),
-        source_mappings=SERIES_MAPPINGS,
-        catalogue_claims=catalogue_claims,
-    )
 
 
 # ---------------------------------------------------------------------------

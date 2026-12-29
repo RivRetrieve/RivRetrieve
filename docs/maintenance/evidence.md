@@ -54,13 +54,15 @@ recording support and verifies their exact local bytes. Only those adopted membe
 enter packaged provenance. The full restricted receipt is not a package artifact.
 
 Review the resulting station metadata, provenance, descriptors and distribution
-contents before copying approved products into RivRetrieve. Each built-in
-provider's station-metadata review is authored in the private archive at
-`declarations/<provider>/station_metadata.json` and staged uniformly at
-`maintenance/catalogue/<provider>/station_metadata.json`. The shared archive verifier
-discovers all providers in `BUILTIN_PROVIDER_IDS` dynamically and checks exact
-parity against `origins.STATION_METADATA_FIELDS` for both shared core columns
-and provider-specific extra columns. New name mappings need both retained-input
+contents before copying approved products into RivRetrieve. Each built-in provider's station-metadata review is authored in the private
+archive at `declarations/<provider>/station_metadata.json` and staged uniformly at
+`maintenance/catalogue/<provider>/station_metadata.json`. Historical archive
+collection slugs remain immutable even if a code provider slug is renamed; in that
+case, set `archive_slug` on `CatalogueBuildPlugin` so the plugin continues reading
+its existing archive collections without mutating historical archive records.
+The shared archive verifier discovers all built-in providers dynamically and
+checks exact parity against `origins.STATION_METADATA_FIELDS` for both shared core
+columns and provider-specific extra columns. New name mappings need both retained-input
 checks and a separate disclosure decision. Keep candidate field review and
 disclosure decisions separate from verification of adopted mappings. Verify
 existing metadata fields against their approved baseline without altering
@@ -102,7 +104,11 @@ of genuine source inputs.
 For retained-input tests, run the private archive coordinator from a clean,
 reviewed archive checkout. Authenticate with existing GitHub access. Both full
 commit IDs must identify independently reviewed code. Follow the archive README
-for restricted storage and execution prerequisites.
+for restricted storage and execution prerequisites. Because `verify.py` requires
+the reviewed code checkout to remain spotless, place any working virtual
+environment outside the repository with `UV_PROJECT_ENVIRONMENT` and run Python
+with `PYTHONDONTWRITEBYTECODE=1` (or `python -B`) so `.venv` or `__pycache__`
+files do not dirty the reviewed checkout.
 
 For example, the Canada HYDAT `NO_DAYS` checks use sparse SQLite row witnesses and
 separate publisher recordings. The reconstructed database is not a complete
@@ -201,7 +207,8 @@ table byte identity and compares the rebuilt modern projection against the
 adopted table before writing the packaged catalogue, station metadata, and
 Croissant descriptor.
 
-Library callers of `write_catalogue` supply the reviewed provenance graph,
-adopted `build_inputs`, and verified modern `native_table`. Historical
-acquisitions and descriptors remain historical; retention does not assert
-current publication or observation availability.
+Library callers publish through `publish_catalogue_plugin` with the `us_usgs`
+`CatalogueBuildPlugin`, supplying the reviewed provenance graph, adopted
+`build_inputs`, and verified modern `native_table`. Historical acquisitions and
+descriptors remain historical; retention does not assert current publication or
+observation availability.

@@ -62,7 +62,6 @@ if TYPE_CHECKING:
         CredentialExchangeBinding,
         CredentialHeaderBinding,
         LiveStages,
-        PublicArchiveAccess,
     )
     from rivretrieve._internal.request_policy import PublisherServicePolicy
     from rivretrieve._internal.transport import Transport
@@ -116,7 +115,6 @@ class _ProviderHandle:
     optional_credentials: tuple[str, ...] = ()
     credential_headers: tuple[CredentialHeaderBinding, ...] = ()
     credential_exchange: CredentialExchangeBinding | None = None
-    public_archive_access: PublicArchiveAccess | None = None
     service_policies: tuple[PublisherServicePolicy, ...] = ()
     countries: tuple[str, ...] = ()
     _reader: StoreReader | None = None
@@ -139,11 +137,7 @@ class _ProviderHandle:
                         from rivretrieve._internal.providers.registration import _validate_live_stages_contract
 
                         stages = self._live_spec.stages
-                        _validate_live_stages_contract(
-                            str(self.provider_id),
-                            stages,
-                            public_archive_access=self.public_archive_access,
-                        )
+                        _validate_live_stages_contract(str(self.provider_id), stages)
                         self._validated_live.append(stages)
             return self._validated_live[0]
         return self._eager_stages
@@ -618,7 +612,6 @@ class ProviderRegistry:
         optional_credentials: tuple[str, ...] = (),
         credential_headers: tuple[CredentialHeaderBinding, ...] = (),
         credential_exchange: CredentialExchangeBinding | None = None,
-        public_archive_access: PublicArchiveAccess | None = None,
         service_policies: tuple[PublisherServicePolicy, ...] = (),
     ) -> _ProviderHandle:
         if not _PROVIDER_ID_PATTERN.fullmatch(provider_id):
@@ -641,7 +634,6 @@ class ProviderRegistry:
             optional_credentials=optional_credentials,
             credential_headers=credential_headers,
             credential_exchange=credential_exchange,
-            public_archive_access=public_archive_access,
             service_policies=service_policies,
         )
         self._providers[provider_id] = _ProviderRecord(
@@ -666,7 +658,6 @@ class ProviderRegistry:
         optional_credentials: tuple[str, ...] = (),
         credential_headers: tuple[CredentialHeaderBinding, ...] = (),
         credential_exchange: CredentialExchangeBinding | None = None,
-        public_archive_access: PublicArchiveAccess | None = None,
         service_policies: tuple[PublisherServicePolicy, ...] = (),
     ) -> _ProviderHandle:
         if not _PROVIDER_ID_PATTERN.fullmatch(provider_id):
@@ -719,7 +710,6 @@ class ProviderRegistry:
             optional_credentials=optional_credentials,
             credential_headers=credential_headers,
             credential_exchange=credential_exchange,
-            public_archive_access=public_archive_access,
             service_policies=service_policies,
         )
         self._providers[provider_id] = _ProviderRecord(

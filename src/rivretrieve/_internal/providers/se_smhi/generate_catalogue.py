@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -14,7 +14,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
@@ -30,7 +29,6 @@ from rivretrieve._internal.catalogues.inputs import (
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
 from rivretrieve._internal.catalogues.products import product_row
-from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
@@ -40,14 +38,8 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
-from .origins import (
-    STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_FIELDS,
-    STATION_METADATA_NOTICE,
-)
 from .plugin import PROVIDER_ID
 from .series import (
     product_facts,
@@ -69,7 +61,6 @@ __all__ = [
     "read_native_sources",
     "selected_supporting_inputs",
     "station_native_table",
-    "write_catalogue",
 ]
 
 PROVIDER_NAME = "Swedish Meteorological and Hydrological Institute (SMHI)"
@@ -460,31 +451,6 @@ def build_catalogue(
         station_products=station_products,
         acquisition_provenance=provenance,
         source_descriptions=source_descriptions,
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedSeSmhiCatalogue,
-    destination: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: Sequence[StationMetadataField] = STATION_METADATA_FIELDS,
-) -> None:
-    """Publish verified Format v4 ``se_smhi`` catalogue artifacts to ``destination``."""
-    publish_catalogue_dir(
-        Path(destination),
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=tuple(metadata_fields),
-        station_metadata_notice=STATION_METADATA_NOTICE,
-        source_descriptions=catalogue.source_descriptions,
     )
 
 

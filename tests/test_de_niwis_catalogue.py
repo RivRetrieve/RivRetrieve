@@ -181,14 +181,14 @@ def test_station_native_table_rejects_missing_stammdaten() -> None:
 
 
 def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
+    from rivretrieve._internal.providers.de_niwis.catalogue_build import CATALOGUE_PLUGIN
     from rivretrieve._internal.providers.de_niwis.generate_catalogue import (
         build_catalogue,
         station_native_table,
-        write_catalogue,
     )
     from rivretrieve._internal.providers.de_niwis.origins import (
         STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
         build_acquisition_provenance,
     )
 
@@ -378,8 +378,8 @@ def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
         build=CodeReference(
             repository="https://github.com/RivRetrieve/RivRetrieve",
             revision="0" * 40,
-            repository_path="src/rivretrieve/_internal/providers/de_niwis/generate_catalogue.py",
-            symbol="write_catalogue",
+            repository_path="src/rivretrieve/_internal/providers/de_niwis/catalogue_build.py",
+            symbol="CATALOGUE_PLUGIN",
         ),
         declarations=(
             CodeReference(
@@ -488,12 +488,19 @@ def test_build_and_write_format_v4_catalogue_roundtrip(tmp_path: Path) -> None:
     )
 
     out_dir = tmp_path / "de_niwis_cat"
-    write_catalogue(
-        catalogue,
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=catalogue.provider_info,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=catalogue.acquisition_provenance,
+            source_descriptions=catalogue.source_descriptions,
+        ),
         out_dir,
         build_inputs=build_inputs,
         native_table=native,
-        metadata_fields=STATION_METADATA_FIELDS,
     )
     fmt = json.loads((out_dir / "format.json").read_text(encoding="utf-8"))
     assert fmt["catalogue_format_version"] == CATALOGUE_FORMAT_VERSION == 4

@@ -13,11 +13,9 @@ import polars as pl
 import polars.testing as pl_testing
 
 from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance
-from rivretrieve._internal.catalogues.artifact import (
-    ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS,
-    load_packaged_catalogue_artifact,
-)
+from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 from rivretrieve._internal.catalogues.evidence import CatalogueEvidence
+from rivretrieve._internal.provider_discovery import discover_provider_ids
 from tests._catalogue_inputs import Fingerprint, _detach_evidence, _fingerprint
 
 EVIDENCE_FILES = (
@@ -29,8 +27,7 @@ EVIDENCE_FILES = (
 )
 _CANONICAL_PROVIDERS_ROOT = (Path(__file__).resolve().parents[1] / "src/rivretrieve/_internal/providers").resolve()
 _CANONICAL_CATALOGUE_DIRS = frozenset(
-    (_CANONICAL_PROVIDERS_ROOT / provider / "catalogue").resolve()
-    for provider in ACQUISITION_PROVENANCE_ENROLLED_PROVIDERS
+    (_CANONICAL_PROVIDERS_ROOT / provider / "catalogue").resolve() for provider in discover_provider_ids()
 )
 _CANONICAL_LEGACY_CACHE: dict[Path, tuple[Fingerprint, CatalogueEvidence, AcquisitionProvenance, bytes]] = {}
 
@@ -161,8 +158,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
     untouched. This test-only projection is not suitable for current publication.
     The function is self-contained so the installed-wheel proof can reuse it.
     """
-    from importlib import import_module
-
     from rivretrieve._internal.acquisition_provenance import (
         AcquisitionProvenance,
         CodeReference,
@@ -170,7 +165,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         FactBinding,
         Transformation,
     )
-    from rivretrieve._internal.catalogues.plugin import try_load_catalogue_plugin
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
     from rivretrieve._internal.catalogues.station_metadata import (
         metadata_field_support_fact,
         validate_station_metadata_fields,
@@ -183,26 +178,14 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
     if build is None:
         return provenance
     provider = provenance.provider_id
-    resolved_plugin = plugin if plugin is not None else try_load_catalogue_plugin(provider)
-    origins = (
-        None if resolved_plugin is not None else import_module(f"rivretrieve._internal.providers.{provider}.origins")
-    )
-    if resolved_plugin is not None:
-        private_declarations = dict(resolved_plugin.private_declarations)
-    else:
-        private_declarations = {
-            f"maintenance/catalogue/{provider}/station_metadata.json": f"declarations/{provider}/station_metadata.json",
-        }
+    resolved_plugin = plugin if plugin is not None else load_catalogue_plugin(provider)
+    private_declarations = dict(resolved_plugin.resolved_private_declarations)
     if field_catalog is None:
         private_declarations["maintenance/catalogue/station_metadata/review.json"] = (
             "declarations/station_metadata/review.json"
         )
     if declaration_locations is None:
-        declaration_locations = (
-            resolved_plugin.declaration_locations
-            if resolved_plugin is not None
-            else origins.CATALOGUE_BUILD_DECLARATIONS
-        )
+        declaration_locations = resolved_plugin.declaration_locations
     expected_declarations = tuple(
         (
             "https://github.com/RivRetrieve/verification-evidence"
@@ -220,31 +203,19 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         if declaration.repository == "https://github.com/RivRetrieve/verification-evidence":
             assert declaration.symbol is None
             assert {item.reference.archive_revision for item in build.inputs} == {declaration.revision}
-    expected_build_path, expected_build_symbol = (
-        resolved_plugin.build_code_reference
-        if resolved_plugin is not None and resolved_plugin.build_code_reference is not None
-        else (f"src/rivretrieve/_internal/providers/{provider}/generate_catalogue.py", "write_catalogue")
-    )
+    expected_build_path, expected_build_symbol = resolved_plugin.resolved_build_code_reference
     assert build.build.repository_path == expected_build_path
     assert build.build.symbol == expected_build_symbol
     declarations = {(item.repository_path, item.symbol): item for item in build.declarations}
     (catalogue_declaration,) = tuple(
         item
         for item in build.declarations
-        if (
-            (item.repository_path, item.symbol) == resolved_plugin.builder_declaration
-            if resolved_plugin is not None and resolved_plugin.builder_declaration is not None
-            else item.symbol in {"build_catalogue", "build_modern_catalogue"}
-        )
+        if (item.repository_path, item.symbol) == resolved_plugin.resolved_builder_declaration
     )
     (origins_declaration,) = tuple(
         item
         for item in build.declarations
-        if (
-            (item.repository_path, item.symbol) == resolved_plugin.origins_declaration
-            if resolved_plugin is not None and resolved_plugin.origins_declaration is not None
-            else item.symbol in {"build_acquisition_provenance", "build_modern_acquisition_provenance"}
-        )
+        if (item.repository_path, item.symbol) == resolved_plugin.resolved_origins_declaration
     )
     (native_use,) = tuple(item for item in build.inputs if item.usage == "native_table")
     assert provenance.native_table is not None
@@ -283,10 +254,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         return tuple(ExternalFactReference(source_id=direct_sources[fact], fact=fact) for fact in facts)
 
     assert set(metadata["provider_id"]) == {provider}
-    if resolved_plugin is not None:
-        fields = resolved_plugin.resolve_station_metadata_fields(provenance)
-    else:
-        fields = origins.STATION_METADATA_FIELDS
+    fields = resolved_plugin.resolve_station_metadata_fields(provenance)
     if field_catalog is None:
         role_by_core = {
             "station_name": "station_name",
@@ -323,17 +291,9 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
     metadata_facts = (*value_facts, *datum_facts)
     metadata_fact_set = set(metadata_facts)
     datum_fact_set = set(datum_facts)
-    transform_impls = (
-        dict(resolved_plugin.transformation_implementations)
-        if resolved_plugin is not None
-        else dict(getattr(origins, "TRANSFORMATION_IMPLEMENTATIONS", {}))
-    )
+    transform_impls = dict(resolved_plugin.transformation_implementations)
     default_impl = (catalogue_declaration.repository_path, catalogue_declaration.symbol)
-    metadata_fields_decl_key = (
-        resolved_plugin.metadata_fields_declaration
-        if resolved_plugin is not None and resolved_plugin.metadata_fields_declaration is not None
-        else (f"src/rivretrieve/_internal/providers/{provider}/origins.py", "STATION_METADATA_FIELDS")
-    )
+    metadata_fields_decl_key = resolved_plugin.resolved_metadata_fields_declaration
     code_ref_cache: dict[tuple[str, str | None], CodeReference] = {}
     expected_metadata = []
     for binding in provenance.fact_bindings:
@@ -349,7 +309,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             assert transform.external_inputs == inputs_for(field, datum=is_datum)
             expected_location = (
                 resolved_plugin.metadata_implementation
-                if resolved_plugin is not None and resolved_plugin.metadata_implementation is not None
+                if resolved_plugin.metadata_implementation is not None
                 else ("src/rivretrieve/_internal/catalogues/station_metadata.py", "build_station_metadata_v4")
             )
             expected_declaration = declarations[metadata_fields_decl_key]

@@ -678,8 +678,8 @@ def test_read_catalogue_sources_and_main_cli_compose_offline(tmp_path: Path):
         build=CodeReference(
             repository="https://github.com/RivRetrieve/RivRetrieve",
             revision=rev,
-            repository_path="src/rivretrieve/_internal/providers/de_pegelonline/generate_catalogue.py",
-            symbol="write_catalogue",
+            repository_path="src/rivretrieve/_internal/providers/de_pegelonline/catalogue_build.py",
+            symbol="CATALOGUE_PLUGIN",
         ),
         declarations=tuple(
             review_decl

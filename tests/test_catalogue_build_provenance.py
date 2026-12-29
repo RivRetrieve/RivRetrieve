@@ -19,7 +19,6 @@ from rivretrieve._internal.acquisition_provenance import (
     RetainedInputReceipt,
     RetainedInputReference,
     RetainedInputUse,
-    serialize_acquisition_provenance,
 )
 from rivretrieve._internal.catalogues.evidence import CatalogueEvidence, EvidenceHeader, normalize_provenance
 from rivretrieve._internal.catalogues.evidence_encoding import (
@@ -133,7 +132,7 @@ def _normalize(provenance):
 
 def test_archive_and_separate_authored_executable_references_roundtrip():
     original = _provenance()
-    assert AcquisitionProvenance.model_validate_json(serialize_acquisition_provenance(original)) == original
+    assert AcquisitionProvenance.model_validate_json(original.model_dump_json()) == original
     evidence = _normalize(original)
     files = encode_catalogue_evidence(evidence)
     header = EvidenceHeader.model_validate_json(files.pop("provenance.json"))
@@ -797,7 +796,7 @@ def test_reviewed_support_retains_exact_identity_and_omits_restricted_locations(
     payload = _provenance().model_dump(mode="python")
     payload["build_inputs"]["support"] = (public,)
     provenance = AcquisitionProvenance.model_validate(payload)
-    encoded = serialize_acquisition_provenance(provenance)
+    encoded = provenance.model_dump_json()
     assert "verifier_path" not in encoded
     assert "verification/source-bodies.zip" not in encoded
     assert "reviewed/workbook.xlsx" in encoded
@@ -1035,7 +1034,7 @@ def test_observation_operations_have_explicit_complete_provider_responsibility(p
     reference = _member().model_dump(mode="python")
     reference.update(sha256=native.sha256, byte_size=native.byte_size)
     build = CatalogueBuildInputs(
-        build=_code(f"src/rivretrieve/_internal/providers/{provider_id}/generate_catalogue.py", "write_catalogue"),
+        build=_code(f"src/rivretrieve/_internal/providers/{provider_id}/catalogue_build.py", "CATALOGUE_PLUGIN"),
         declarations=tuple(_code(path, symbol, "e" * 40) for path, symbol in origins.CATALOGUE_BUILD_DECLARATIONS),
         inputs=(
             RetainedInputUse(

@@ -15,7 +15,8 @@ from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.ar_ina.plugin import PLUGIN
 from rivretrieve._internal.providers.ar_ina.series import source_series
-from rivretrieve._internal.providers.registration import LiveStages, load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.transport import TRANSPORT_POLICY, HttpMethod
 from tests._boundary_probes import (
@@ -249,7 +250,7 @@ def _runner(station: str, product: ProductId, published_series_id: int, start_st
 def test_all_thirteen_ar_ina_products_have_recorded_live_boundary_proofs(
     retained_evidence_root: Path,
 ) -> None:
-    declared = load_manifest((_PROVIDER,))
+    declared = load_all_provider_plugins((_PROVIDER,))
     probes = tuple(
         LiveBoundaryProbe(
             provider_id=_PROVIDER,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -15,7 +15,6 @@ import polars as pl
 
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
-    CatalogueBuildInputs,
     RecordingReference,
     RetainedInputReceipt,
     verified_source_terms,
@@ -29,7 +28,6 @@ from rivretrieve._internal.catalogues.inputs import (
     selected_supporting_inputs_from_captures,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
-from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
 from rivretrieve._internal.catalogues.schemas import (
     PRODUCT_CATALOG_SCHEMA,
     STATION_CATALOG_SCHEMA,
@@ -40,13 +38,10 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
 
 from .origins import (
     STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_FIELDS,
-    STATION_METADATA_NOTICE,
 )
 from .plugin import PROVIDER_ID
 from .series import (
@@ -71,7 +66,6 @@ __all__ = [
     "read_native_sources",
     "selected_supporting_inputs",
     "station_native_table",
-    "write_catalogue",
 ]
 
 PROVIDER_NAME = "MITECO & CEDEX Anuario de Aforos"
@@ -490,33 +484,6 @@ def build_catalogue(
         acquisition_provenance=provenance,
         source_descriptions=source_descriptions,
     )
-
-
-def write_catalogue(
-    catalogue: GeneratedEsCedexCatalogue,
-    output_dir: Path,
-    *,
-    build_inputs: CatalogueBuildInputs,
-    native_table: NativeTable,
-    metadata_fields: Sequence[StationMetadataField] = STATION_METADATA_FIELDS,
-    metadata_notice: str = STATION_METADATA_NOTICE,
-) -> Path:
-    """Write Format v4 canonical ``es_cedex`` catalogue, station metadata, provenance, and Croissant descriptor."""
-    publish_catalogue_dir(
-        output_dir,
-        provider_info=catalogue.provider_info,
-        products=catalogue.products,
-        stations=catalogue.stations,
-        station_products=catalogue.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=(STATION_CATALOGUE_ORIGINS,),
-        source_descriptions=catalogue.source_descriptions,
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=tuple(metadata_fields),
-        station_metadata_notice=metadata_notice,
-    )
-    return output_dir
 
 
 def _read_selection_and_originals(

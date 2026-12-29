@@ -26,7 +26,9 @@ from rivretrieve._internal.acquisition_provenance import (
 )
 from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 from rivretrieve._internal.catalogues.native import RetrievedAt, write_native_table
+from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
 from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.providers.ar_ina.catalogue_build import CATALOGUE_PLUGIN
 from rivretrieve._internal.providers.ar_ina.generate_catalogue import (
     IN_SCOPE_SERIES_SPECS,
     SPECS_BY_VAR_ID,
@@ -38,11 +40,9 @@ from rivretrieve._internal.providers.ar_ina.generate_catalogue import (
     read_original,
     selected_supporting_inputs,
     station_native_table_and_associations,
-    write_catalogue,
 )
 from rivretrieve._internal.providers.ar_ina.origins import (
     STATION_CATALOGUE_ORIGINS,
-    STATION_METADATA_FIELDS,
     STATION_METADATA_NOTICE,
     build_acquisition_provenance,
 )
@@ -393,7 +393,7 @@ def test_build_and_write_catalogue_packages_stage_gauge_zero_and_metadata_projec
         role="derived_input",
     )
     build_inputs = CatalogueBuildInputs(
-        build=code(prefix + "generate_catalogue.py", "write_catalogue"),
+        build=code(prefix + "catalogue_build.py", "CATALOGUE_PLUGIN"),
         declarations=(
             code(prefix + "origins.py", "build_acquisition_provenance"),
             code(prefix + "origins.py", "STATION_METADATA_FIELDS"),
@@ -404,12 +404,19 @@ def test_build_and_write_catalogue_packages_stage_gauge_zero_and_metadata_projec
         inputs=(RetainedInputUse(reference=member, usage="native_table", facts=facts),),
     )
     out_dir = tmp_path / "catalogue"
-    write_catalogue(
-        catalogue,
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=catalogue.provider_info,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=catalogue.acquisition_provenance,
+            source_descriptions=catalogue.source_descriptions,
+        ),
         out_dir,
         build_inputs=build_inputs,
         native_table=native,
-        metadata_fields=STATION_METADATA_FIELDS,
     )
 
     loaded = load_packaged_catalogue_artifact(out_dir, on_issue="raise")

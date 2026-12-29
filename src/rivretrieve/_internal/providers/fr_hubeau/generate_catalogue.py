@@ -20,7 +20,6 @@ from pydantic import BaseModel, ConfigDict
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     AcquisitionRecord,
-    CatalogueBuildInputs,
     EvidenceReference,
     MaterialIdentity,
     NativeTableIdentity,
@@ -71,7 +70,6 @@ from .plugin import PROVIDER_ID
 from .station_metadata import (
     StationMetadataSources,
     project_station_metadata,
-    verify_adopted_station_metadata,
 )
 
 
@@ -1144,59 +1142,6 @@ def validate_generated_catalogue(
         station_products,
         acquisition_provenance=acquisition_provenance,
         on_issue="raise",
-    )
-
-
-def write_catalogue(
-    catalogue: GeneratedFrHubeauCatalogue,
-    out_dir: Path | str,
-    *,
-    build_inputs: CatalogueBuildInputs | None = None,
-    native_table: NativeTable | None = None,
-) -> None:
-    """Write a catalogue using adopted build inputs and its verified native table."""
-    from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-
-    from .config import SERIES_MAPPINGS
-    from .config import config as source_config
-    from .origins import (
-        FRANCE_ORIGIN_DECLARATIONS,
-        STATION_METADATA_NOTICE,
-    )
-
-    if build_inputs is None or native_table is None:
-        raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
-
-    if (
-        catalogue.metadata_sources is None
-        or catalogue.station_metadata is None
-        or catalogue.metadata_field_catalog is None
-    ):
-        raise FatalContractError("France metadata publication requires its selected original site responses")
-    verify_adopted_station_metadata(catalogue.metadata_sources, build_inputs.inputs)
-    fields = station_metadata_fields(tuple(item.recording_id for item in catalogue.metadata_sources.site_recordings))
-
-    artifact = catalogue.public_artifact
-    publish_catalogue_dir(
-        Path(out_dir),
-        provider_info=artifact.provider_info,
-        products=artifact.products,
-        stations=artifact.stations,
-        station_products=artifact.station_products,
-        provenance=catalogue.acquisition_provenance,
-        origins=tuple(FRANCE_ORIGIN_DECLARATIONS.values()),
-        source_config=source_config(),
-        source_mappings=SERIES_MAPPINGS,
-        build_inputs=build_inputs,
-        native_table=native_table,
-        metadata_fields=fields,
-        station_metadata=catalogue.station_metadata,
-        metadata_field_catalog=catalogue.metadata_field_catalog,
-        metadata_implementation=(
-            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
-            "project_station_metadata",
-        ),
-        station_metadata_notice=STATION_METADATA_NOTICE,
     )
 
 

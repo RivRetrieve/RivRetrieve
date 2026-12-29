@@ -172,9 +172,7 @@ def test_shared_publication_preserves_witnessed_and_unknown_inventories(source_i
         "manifest_sha256": "f" * 64,
     }
     build_inputs = CatalogueBuildInputs(
-        build=CodeReference(
-            **code_identity, repository_path=prefix + "generate_catalogue.py", symbol="write_catalogue"
-        ),
+        build=CodeReference(**code_identity, repository_path=prefix + "catalogue_build.py", symbol="CATALOGUE_PLUGIN"),
         declarations=(
             CodeReference(**code_identity, repository_path=prefix + "generate_catalogue.py", symbol="build_catalogue"),
             CodeReference(
@@ -206,9 +204,27 @@ def test_shared_publication_preserves_witnessed_and_unknown_inventories(source_i
             ),
         ),
     )
+    from dataclasses import replace
+
+    from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
+    from rivretrieve._internal.providers.ch_foen.catalogue_build import CATALOGUE_PLUGIN
+
     output = tmp_path / "catalogue"
-    generate_catalogue.write_catalogue(
-        catalogue, output, build_inputs=build_inputs, native_table=native, metadata_fields=()
+    publish_catalogue_plugin(
+        replace(CATALOGUE_PLUGIN, station_metadata_fields=()),
+        BuiltCatalogue(
+            provider_info=catalogue.provider_info,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=catalogue.acquisition_provenance,
+            source_descriptions=catalogue.source_descriptions,
+            station_metadata=catalogue.station_metadata,
+            metadata_field_catalog=catalogue.metadata_field_catalog,
+        ),
+        output,
+        build_inputs=build_inputs,
+        native_table=native,
     )
     artifact = load_packaged_catalogue_artifact(output, on_issue="raise")
     series, inventories = materialize_series(artifact)

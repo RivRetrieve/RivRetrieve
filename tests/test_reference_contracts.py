@@ -118,8 +118,8 @@ def test_reference_observation_result_fields(reference):
 
 
 def test_reference_all_provider_access_kinds(reference):
-    from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-    from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, LiveStages, load_manifest
+    from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+    from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, LiveStages
 
     table = reference.split('id="shipped-software-capabilities"', 1)[1].split('id="packaged-access-coordinates"', 1)[0]
     rows = re.findall(r"<tr>(.*?)</tr>", table, re.DOTALL)[1:]
@@ -128,8 +128,8 @@ def test_reference_all_provider_access_kinds(reference):
         cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.DOTALL)
         rendered.append((html.unescape(re.sub(r"<[^>]+>", "", cells[0])).strip(), cells[1].strip()))
     expected = []
-    for declared in load_manifest(BUILTIN_PROVIDER_IDS):
-        kind = declared.declaration.observations
+    for plugin in load_all_provider_plugins():
+        kind = plugin.observations
         if isinstance(kind, LiveStages):
             label = "live"
         elif isinstance(kind, BulkStore):
@@ -138,7 +138,7 @@ def test_reference_all_provider_access_kinds(reference):
             label = "catalogue-only"
         else:
             raise AssertionError(f"Unexpected observation kind: {kind!r}")
-        expected.append((declared.provider_id, label))
+        expected.append((plugin.provider_id, label))
     assert rendered == expected
 
 

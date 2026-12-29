@@ -267,7 +267,6 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     extra_packaged_files=("monitoring_locations.json",),
     declaration_locations=CATALOGUE_BUILD_DECLARATIONS,
     private_declarations={
-        f"{_HANDOFF_DIR}/station_metadata.json": f"declarations/{_PROVIDER}/station_metadata.json",
         f"{_HANDOFF_DIR}/selected-acquisitions.json": f"declarations/{_PROVIDER}/selected-acquisitions.json",
         f"{_HANDOFF_DIR}/retention.json": f"declarations/{_PROVIDER}/retention.json",
     },
@@ -303,10 +302,6 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     verify_inputs_for_publish=_verify_inputs_for_publish,
     verify_build_inputs=_verify_build_inputs,
     verify_metadata=_verify_metadata,
-    build_code_reference=(
-        f"src/rivretrieve/_internal/providers/{_PROVIDER}/generate_catalogue.py",
-        "write_catalogue",
-    ),
     builder_declaration=(
         f"src/rivretrieve/_internal/providers/{_PROVIDER}/generate_catalogue.py",
         "build_modern_catalogue",
@@ -314,9 +309,5 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     origins_declaration=(
         f"src/rivretrieve/_internal/providers/{_PROVIDER}/origins.py",
         "build_modern_acquisition_provenance",
-    ),
-    metadata_fields_declaration=(
-        f"src/rivretrieve/_internal/providers/{_PROVIDER}/origins.py",
-        "STATION_METADATA_FIELDS",
     ),
 )

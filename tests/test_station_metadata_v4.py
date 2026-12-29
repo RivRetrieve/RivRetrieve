@@ -598,8 +598,8 @@ def _write_v4_catalogue(
         build=CodeReference(
             repository="https://github.com/RivRetrieve/RivRetrieve",
             revision="a" * 40,
-            repository_path=f"src/rivretrieve/_internal/providers/{provider_id}/generate_catalogue.py",
-            symbol="write_catalogue",
+            repository_path=f"src/rivretrieve/_internal/providers/{provider_id}/catalogue_build.py",
+            symbol="CATALOGUE_PLUGIN",
         ),
         inputs=(
             RetainedInputUse(

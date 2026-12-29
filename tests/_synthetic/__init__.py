@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from tests._synthetic.archive import (
+    DEFAULT_ARCHIVE_REPOSITORY,
+    DEFAULT_ARCHIVE_REVISION,
+    DEFAULT_CODE_REVISION,
+    DEFAULT_MANIFEST_SHA256,
+    RetainedArchiveBuilder,
+    StagedFile,
+    sanitize_artifact_id,
+)
 from tests._synthetic.bulk import (
     BulkStoreTemplateCache,
     SyntheticBulkRow,
@@ -56,6 +65,10 @@ from tests._synthetic.transport import (
 )
 
 __all__ = [
+    "DEFAULT_ARCHIVE_REPOSITORY",
+    "DEFAULT_ARCHIVE_REVISION",
+    "DEFAULT_CODE_REVISION",
+    "DEFAULT_MANIFEST_SHA256",
     "DEFAULT_RETRIEVED_AT",
     "AcquisitionFinalizeHook",
     "BulkStoreTemplateCache",
@@ -64,7 +77,9 @@ __all__ = [
     "MountedCatalogueProvider",
     "MountedLiveProvider",
     "ParseHook",
+    "RetainedArchiveBuilder",
     "ScriptedTransport",
+    "StagedFile",
     "SyntheticBulkRow",
     "SyntheticCatalogueSpec",
     "SyntheticLiveStages",
@@ -94,6 +109,7 @@ __all__ = [
     "live_hydro_spec",
     "multi_variant_catalogue_spec",
     "refused_transport",
+    "sanitize_artifact_id",
     "synthetic_json_document",
     "synthetic_series_payload",
     "write_synthetic_v4_catalogue",

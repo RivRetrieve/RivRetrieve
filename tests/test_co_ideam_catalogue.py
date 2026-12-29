@@ -14,7 +14,9 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from rivretrieve._internal.catalogues.native import RetrievedAt
+from rivretrieve._internal.catalogues.plugin import BuiltCatalogue, publish_catalogue_plugin
 from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.providers.co_ideam.catalogue_build import CATALOGUE_PLUGIN
 from rivretrieve._internal.providers.co_ideam.generate_catalogue import (
     ASSOCIATION_SCHEMA,
     CATALOGO_COLUMNS,
@@ -30,7 +32,6 @@ from rivretrieve._internal.providers.co_ideam.generate_catalogue import (
     read_original,
     s3_list_associations,
     station_native_table,
-    write_catalogue,
 )
 
 
@@ -408,7 +409,6 @@ def test_provenance_offline_publication_and_cli_checkout_guard(tmp_path: Path):
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
     from rivretrieve._internal.providers.co_ideam.origins import (
         STATION_CATALOGUE_ORIGINS,
-        STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
         build_acquisition_provenance,
     )
@@ -556,12 +556,20 @@ def test_provenance_offline_publication_and_cli_checkout_guard(tmp_path: Path):
         inputs=(RetainedInputUse(reference=member, usage="native_table", facts=facts),),
     )
     out_dir = tmp_path / "catalogue"
-    write_catalogue(
-        catalogue,
+    publish_catalogue_plugin(
+        CATALOGUE_PLUGIN,
+        BuiltCatalogue(
+            provider_info=catalogue.provider_info,
+            products=catalogue.products,
+            stations=catalogue.stations,
+            station_products=catalogue.station_products,
+            acquisition_provenance=catalogue.acquisition_provenance,
+            source_descriptions=catalogue.source_descriptions,
+            station_metadata=catalogue.station_metadata,
+        ),
         out_dir,
         build_inputs=build_inputs,
         native_table=native,
-        metadata_fields=STATION_METADATA_FIELDS,
     )
     loaded = load_packaged_catalogue_artifact(out_dir, on_issue="raise")
     assert loaded.stations["station_id"].to_list() == ["0021207010"]

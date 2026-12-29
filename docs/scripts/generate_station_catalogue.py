@@ -20,8 +20,8 @@ import polars as pl
 from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 from rivretrieve._internal.catalogues.source_series import catalogue_series
 from rivretrieve._internal.discovery import _read_provider_metadata_frame
-from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly, load_manifest
+from rivretrieve._internal.providers.plugin import load_all_provider_plugins
+from rivretrieve._internal.providers.registration import BulkStore, CatalogueOnly
 from rivretrieve._internal.source_series import SourceSeries, admission
 
 FACT_FIELDS = (
@@ -142,26 +142,25 @@ def build_catalogue(output_path: Path) -> None:
     providers = []
     frames = []
     series = []
-    for declared in load_manifest(BUILTIN_PROVIDER_IDS):
-        declaration = declared.declaration
-        artifact = load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise")
-        if artifact.provider_info["provider_id"] != declared.provider_id:
-            raise ValueError("Manifest and catalogue provider identities differ")
+    for plugin in load_all_provider_plugins():
+        artifact = load_packaged_catalogue_artifact(plugin.catalogue, on_issue="raise")
+        if artifact.provider_info["provider_id"] != plugin.provider_id:
+            raise ValueError("Plugin and catalogue provider identities differ")
         providers.append(
             {
-                "provider_id": declared.provider_id,
+                "provider_id": plugin.provider_id,
                 "name": artifact.provider_info["name"],
-                "retrieval": not isinstance(declaration.observations, CatalogueOnly),
-                "bulk": isinstance(declaration.observations, BulkStore),
-                "credentials": list(declaration.required_credentials),
-                "optional_credentials": list(declaration.optional_credentials),
+                "retrieval": not isinstance(plugin.observations, CatalogueOnly),
+                "bulk": isinstance(plugin.observations, BulkStore),
+                "credentials": list(plugin.required_credentials),
+                "optional_credentials": list(plugin.optional_credentials),
             }
         )
         import rivretrieve as rr
 
         keys = artifact.stations.select("provider_id", "station_id")
-        meta = _read_provider_metadata_frame(declared.provider_id, keys, include_extra=True, requested=None)
-        field_rows = rr.metadata_fields(declared.provider_id)
+        meta = _read_provider_metadata_frame(plugin.provider_id, keys, include_extra=True, requested=None)
+        field_rows = rr.metadata_fields(plugin.provider_id)
         wb_extra_cols = [
             row["column"]
             for row in field_rows.iter_rows(named=True)

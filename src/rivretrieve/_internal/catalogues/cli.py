@@ -66,7 +66,7 @@ def run_catalogue_cli(
         raise FatalContractError("Catalogue publication requires explicit --build-inputs")
     build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
     prepared = plugin.prepare_inputs(evidence_root, receipt, args.selection, native_path=args.native)
-    if args.native is not None and prepared.native_path != args.native:
+    if args.native is not None:
         expected_native = prepared.provenance.native_table
         native_table = read_native_table(
             args.native,

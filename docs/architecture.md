@@ -39,11 +39,20 @@ Public composition resolves configuration, credentials, paths and resources. Low
 operations receive the dependencies they need. This keeps application state out of
 parsing and physical conversion.
 
-Providers declare source facts and implement source-specific access. An explicit
-provider manifest distinguishes live services, compiled bulk sources and catalogue-only
-sources. Live providers fetch bytes and parse native rows. Bulk providers download and
-compile publisher artifacts for the shared store reader. Catalogue-only providers
-support discovery and refuse observation retrieval.
+Providers declare source facts and implement source-specific access. Built-in
+providers are discovered from `plugin.py` markers (`ProviderPlugin`), which
+distinguish live services (`LiveStages`), compiled bulk sources (`BulkStore`), and
+catalogue-only sources (`CatalogueOnly`), alongside country codes, required or
+optional credentials, and `PublisherServicePolicy` entries. Live providers fetch
+bytes and parse native rows. Bulk providers download and compile publisher
+artifacts for the shared store reader. Catalogue-only providers support discovery
+and refuse observation retrieval.
+
+Runtime discovery and retrieval modules stay isolated behind a strict import wall
+from offline maintainer modules (`catalogue_build.py`, `generate_catalogue.py`,
+`origins.py`). Offline catalogue publication runs through each provider's
+`CatalogueBuildPlugin` (`catalogue_build.py`) and the shared CLI and publication
+pipeline (`catalogues/cli.py`, `catalogues/plugin.py`, `catalogues/publication.py`).
 
 The shared engine owns whole-selection request planning, window arithmetic, unit
 conversion, clipping, and assembly. Providers consume its rendered request bounds
@@ -168,11 +177,13 @@ provider terms in `provider.json`, the Croissant descriptor `croissant.json`,
 and Profile 3 provenance (`provenance.json` and five normalized
 `provenance_*.parquet` relation tables).
 
-Provider declarations use lazy loaders (`LiveStages(stages_loader=...)` and
-`BulkStore(config_loader=...)`) so discovery verbs (`providers`, `policy`,
+Provider plugins register lazily via `LiveStages(stages_loader=...)` and
+`BulkStore(config_loader=...)` so discovery verbs (`providers`, `policy`,
 `products`, `find`, `metadata`, `metadata_by_provider`, `metadata_fields`) read
 only lightweight JSON headers and Parquet tables without importing observation
-stages or bulk storage code. `find` reads
+stages, bulk storage code, or offline catalogue builders. Optional credentials
+(`optional_credentials` on `ProviderPlugin`) attach declared headers when present
+and fall back to the anonymous request-policy tier when absent. `find` reads
 `physical_facts.parquet` to resolve matching `facts_id` keys and prune
 providers, then pushes predicates down through Polars `scan_parquet` scans across
 `stations.parquet`, `source_series.parquet`, and `station_products.parquet`,

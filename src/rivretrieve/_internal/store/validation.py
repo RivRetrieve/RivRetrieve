@@ -28,7 +28,6 @@ from rivretrieve._internal.coverage import CoverageInterval, RequestedInterval
 from rivretrieve._internal.engine import ZoneValue
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.publication_identity import publication_identity_fields
 from rivretrieve._internal.source_annotations import (
     OBSERVATION_STRUCTURAL_SCHEMA,
     AnnotationSchema,
@@ -47,7 +46,6 @@ from rivretrieve._internal.source_series import (
     SourceSeries,
     admission,
 )
-from rivretrieve._internal.store.compatibility import required_source_call_fields
 from rivretrieve._internal.store.provenance import decode_source_call
 from rivretrieve._internal.time_axis import TimeAxis, axis_time_expression, timestamp_on_axis
 
@@ -399,22 +397,6 @@ def _check_revision(raw: dict[str, Any], store: StoreRoot, provider_id: Provider
             store,
             provider_id,
             f"unsupported format revision {version!r}",
-        )
-    if (
-        version == 11
-        and isinstance(raw.get("source_calls"), list)
-        and any(
-            isinstance(call, dict) and "call_id" in call and field not in call
-            for call in raw["source_calls"]
-            for field in required_source_call_fields(str(provider_id))
-        )
-    ):
-        _refuse(
-            StoreRefusalKind.INCOMPATIBLE,
-            store,
-            provider_id,
-            f"{provider_id} cache lacks required acquisition evidence; clear_cache before refreshing. "
-            "Refresh creates new acquisition history, not restoration of the original calls.",
         )
 
 
@@ -1233,11 +1215,6 @@ def _validate_contents_with_metadata(
     raw = _read_raw_manifest(store, provider_id) if raw_manifest is None else raw_manifest
     if validated_metadata is None:
         _check_revision(raw, store, provider_id)
-        stored_provider = raw.get("provider_id")
-        identity = publication_identity_fields((stored_provider,)) if isinstance(stored_provider, str) else {}
-        for field_name, expected in identity.items():
-            if raw.get(field_name) != expected:
-                _refuse(StoreRefusalKind.INCOMPATIBLE, store, provider_id, f"{field_name}:expected {expected}")
         _validate_manifest_schema(raw, store, provider_id)
         if raw["provider_id"] != str(provider_id):
             _refuse(StoreRefusalKind.INCOMPATIBLE, store, provider_id, f"manifest.provider_id:{raw['provider_id']!r}")

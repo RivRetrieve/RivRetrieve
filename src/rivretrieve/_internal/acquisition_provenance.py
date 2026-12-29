@@ -1282,25 +1282,6 @@ class _HtmlText(HTMLParser):
             self.parts.append(data)
 
 
-def serialize_acquisition_provenance(provenance: AcquisitionProvenance) -> str:
-    """Serialize closed schema-v2 acquisition provenance deterministically."""
-    value = provenance.model_dump(mode="json")
-    for source in value["source_records"]:
-        for acquisition in source["acquisitions"]:
-            if acquisition.get("material") is None:
-                acquisition.pop("material", None)
-        for statement in source["statements"]:
-            if statement.get("verification_status") == "verified_public_recording":
-                statement.pop("verification_status", None)
-    for binding in value["fact_bindings"]:
-        if binding.get("transformation") is None:
-            binding.pop("transformation", None)
-    for withheld_group in value["withheld_facts"]:
-        if withheld_group.get("source_id") is None:
-            withheld_group.pop("source_id", None)
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
 def verify_provenance_recordings(
     provenance: AcquisitionProvenance,
     repository_root: Path,
