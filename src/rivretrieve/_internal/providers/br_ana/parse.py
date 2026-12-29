@@ -17,21 +17,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, Rows, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import NATIVE_SCHEMA, build_native_frame
-from rivretrieve._internal.providers.br_ana.annotations import (
-    BR_ANA_DAILY_COTAS_SCHEMA,
-    BR_ANA_DAILY_VAZAO_SCHEMA,
-    BR_ANA_TELEMETRY_COTA_SCHEMA,
-    BR_ANA_TELEMETRY_VAZAO_SCHEMA,
-)
-from rivretrieve._internal.providers.br_ana.config import (
-    BrAnaDailySourceCoordinates,
-    BrAnaSharedDailyCoordinates,
-    BrAnaSharedTelemetryCoordinates,
-    BrAnaSourceCoordinates,
-)
-from rivretrieve._internal.providers.br_ana.series import _DAILY_EVIDENCE, _TELEMETRY_EVIDENCE, describe_series
 from rivretrieve._internal.source_annotations import AnnotationBundle, AnnotationSchema, ObservationAnnotationTable
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -44,7 +31,21 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER = ProviderId("br_ana")
+from .annotations import (
+    BR_ANA_DAILY_COTAS_SCHEMA,
+    BR_ANA_DAILY_VAZAO_SCHEMA,
+    BR_ANA_TELEMETRY_COTA_SCHEMA,
+    BR_ANA_TELEMETRY_VAZAO_SCHEMA,
+)
+from .config import (
+    BrAnaDailySourceCoordinates,
+    BrAnaSharedDailyCoordinates,
+    BrAnaSharedTelemetryCoordinates,
+    BrAnaSourceCoordinates,
+)
+from .plugin import PROVIDER_ID as _PROVIDER
+from .series import _DAILY_EVIDENCE, _TELEMETRY_EVIDENCE, describe_series
+
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?")
 _NUMBER = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?")
 _DAILY_SLOT_FIELDS: dict[str, tuple[tuple[int, str, str], ...]] = {
@@ -475,7 +476,7 @@ def _parse_pair_from_observations(
             )
         )
     scope = pair_payload.scope or SeriesScope(
-        provider_ids=("br_ana",), station_ids=(station,), product_ids=(str(product),)
+        provider_ids=(str(_PROVIDER),), station_ids=(station,), product_ids=(str(product),)
     )
     if not definitions and not outcomes:
         reason = "No daily mean source identity is published in this response; sibling availability remains unresolved"
@@ -519,7 +520,7 @@ def _parse_pair_from_observations(
             payload.acquisition_id,
             content_hash,
             str(payload.origin.retrieved_at),
-            "br_ana",
+            str(_PROVIDER),
             station,
             str(product),
             str(retrieved),

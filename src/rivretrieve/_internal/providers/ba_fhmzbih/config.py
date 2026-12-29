@@ -22,6 +22,8 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping
 
+from .plugin import PROVIDER_ID
+
 
 @dataclass(frozen=True, slots=True)
 class BaFhmzbihSourceCoordinates:
@@ -72,7 +74,7 @@ def window_declarations() -> ProductWindowDeclarations:
 
 SERIES_MAPPINGS = {
     "discharge_reported": SeriesMapping(
-        "ba_fhmzbih/Q",
+        f"{PROVIDER_ID}/Q",
         "discharge",
         "m³/s",
         "m3/s",
@@ -85,7 +87,7 @@ SERIES_MAPPINGS = {
         ),
     ),
     "stage_reported": SeriesMapping(
-        "ba_fhmzbih/H",
+        f"{PROVIDER_ID}/H",
         "stage",
         "cm",
         "cm",
@@ -98,7 +100,7 @@ SERIES_MAPPINGS = {
         ),
     ),
     "water_temperature_reported": SeriesMapping(
-        "ba_fhmzbih/WT",
+        f"{PROVIDER_ID}/WT",
         "temperature",
         "°C",
         "degC",

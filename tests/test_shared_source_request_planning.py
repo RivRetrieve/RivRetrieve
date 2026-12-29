@@ -1342,11 +1342,11 @@ def test_ba_fhmzbih_deduplicates_metadata_index_across_stations_and_products(
     import json
 
     from rivretrieve._internal.providers.ba_fhmzbih import parse as ba_parse_mod
-    from rivretrieve._internal.providers.ba_fhmzbih.declaration import declaration as ba_declaration
+    from rivretrieve._internal.providers.ba_fhmzbih.plugin import PLUGIN as BA_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.transport import HttpMethod, TransportRequest, TransportResponse
 
-    assert isinstance(ba_declaration.observations, LiveStages)
+    assert isinstance(BA_PLUGIN.observations, LiveStages)
     stations = ("4024", "4110")
     products = (
         ProductId("discharge_reported"),
@@ -1409,7 +1409,7 @@ def test_ba_fhmzbih_deduplicates_metadata_index_across_stations_and_products(
     pid = ProviderId("ba_fhmzbih")
     assembled = driver_module.drive(
         ObservationRequest(pid, stations, products, _date_window("2025-09-04", "2025-09-04")),
-        ba_declaration.observations.stages,
+        BA_PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="ba", provider_id=pid, requested_at=_utc(2026, 1, 2, 12, 5)),
         transport=transport,
         receipts=ReceiptMode.INCLUDE,
@@ -1436,11 +1436,11 @@ def test_ba_fhmzbih_deduplicates_metadata_index_across_stations_and_products(
 def test_ba_fhmzbih_isolates_missing_station_in_metadata_index_from_present_station() -> None:
     import json
 
-    from rivretrieve._internal.providers.ba_fhmzbih.declaration import declaration as ba_declaration
+    from rivretrieve._internal.providers.ba_fhmzbih.plugin import PLUGIN as BA_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.transport import TransportRequest, TransportResponse
 
-    assert isinstance(ba_declaration.observations, LiveStages)
+    assert isinstance(BA_PLUGIN.observations, LiveStages)
     stations = ("4024", "4110")
     products = (
         ProductId("discharge_reported"),
@@ -1486,7 +1486,7 @@ def test_ba_fhmzbih_isolates_missing_station_in_metadata_index_from_present_stat
     pid = ProviderId("ba_fhmzbih")
     assembled = driver_module.drive(
         ObservationRequest(pid, stations, products, _date_window("2025-09-04", "2025-09-04")),
-        ba_declaration.observations.stages,
+        BA_PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="ba", provider_id=pid, requested_at=_utc(2026, 1, 2, 12, 5)),
         transport=transport,
     )
@@ -1504,7 +1504,7 @@ def test_ba_fhmzbih_isolates_missing_station_in_metadata_index_from_present_stat
 def test_ba_fhmzbih_isolates_workbook_failure_and_corrupt_or_failed_metadata_index() -> None:
     import json
 
-    from rivretrieve._internal.providers.ba_fhmzbih.declaration import declaration as ba_declaration
+    from rivretrieve._internal.providers.ba_fhmzbih.plugin import PLUGIN as BA_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.transport import (
         TransportFailure,
@@ -1513,7 +1513,7 @@ def test_ba_fhmzbih_isolates_workbook_failure_and_corrupt_or_failed_metadata_ind
         TransportResponse,
     )
 
-    assert isinstance(ba_declaration.observations, LiveStages)
+    assert isinstance(BA_PLUGIN.observations, LiveStages)
     stations = ("4024", "4110")
     products = (
         ProductId("discharge_reported"),
@@ -1568,7 +1568,7 @@ def test_ba_fhmzbih_isolates_workbook_failure_and_corrupt_or_failed_metadata_ind
     t1 = _PartialWorkbookFailTransport()
     partial = driver_module.drive(
         ObservationRequest(pid, stations, products, _date_window("2025-09-04", "2025-09-04")),
-        ba_declaration.observations.stages,
+        BA_PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="ba", provider_id=pid, requested_at=_utc(2026, 1, 2, 12, 5)),
         transport=t1,
     )
@@ -1606,7 +1606,7 @@ def test_ba_fhmzbih_isolates_workbook_failure_and_corrupt_or_failed_metadata_ind
     t2 = _CorruptMetaTransport()
     corrupt = driver_module.drive(
         ObservationRequest(pid, stations, products, _date_window("2025-09-04", "2025-09-04")),
-        ba_declaration.observations.stages,
+        BA_PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="ba", provider_id=pid, requested_at=_utc(2026, 1, 2, 12, 5)),
         transport=t2,
         receipts=ReceiptMode.INCLUDE,
@@ -1629,7 +1629,7 @@ def test_ba_fhmzbih_isolates_workbook_failure_and_corrupt_or_failed_metadata_ind
     t3 = _FailedMetaTransport()
     failed = driver_module.drive(
         ObservationRequest(pid, stations, products, _date_window("2025-09-04", "2025-09-04")),
-        ba_declaration.observations.stages,
+        BA_PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="ba", provider_id=pid, requested_at=_utc(2026, 1, 2, 12, 5)),
         transport=t3,
     )
@@ -1645,12 +1645,12 @@ def test_fr_hubeau_single_station_wire_parity_and_multi_station_batch_limits(
     import json
 
     from rivretrieve._internal.providers.fr_hubeau import parse as fr_parse_mod
-    from rivretrieve._internal.providers.fr_hubeau.declaration import declaration as fr_declaration
+    from rivretrieve._internal.providers.fr_hubeau.plugin import PLUGIN as FR_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.transport import TransportRequest, TransportResponse
 
-    assert isinstance(fr_declaration.observations, LiveStages)
-    stages = fr_declaration.observations.stages
+    assert isinstance(FR_PLUGIN.observations, LiveStages)
+    stages = FR_PLUGIN.observations.stages
     pid = ProviderId("fr_hubeau")
 
     class _RecorderTransport:
@@ -1809,12 +1809,12 @@ def test_fr_hubeau_batched_out_of_order_annotations_complete_empty_and_reuse(
     import sys
 
     from rivretrieve._internal.providers.fr_hubeau import parse as fr_parse_mod
-    from rivretrieve._internal.providers.fr_hubeau.declaration import declaration as fr_declaration
+    from rivretrieve._internal.providers.fr_hubeau.plugin import PLUGIN as FR_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.transport import TransportRequest, TransportResponse
 
-    assert isinstance(fr_declaration.observations, LiveStages)
-    stages = fr_declaration.observations.stages
+    assert isinstance(FR_PLUGIN.observations, LiveStages)
+    stages = FR_PLUGIN.observations.stages
     pid = ProviderId("fr_hubeau")
     next_url = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab?cursor=p2&size=2500"
 
@@ -1973,7 +1973,7 @@ def test_fr_hubeau_batch_failure_isolation_and_no_partial_or_foreign_leakage(
 ) -> None:
     import json
 
-    from rivretrieve._internal.providers.fr_hubeau.declaration import declaration as fr_declaration
+    from rivretrieve._internal.providers.fr_hubeau.plugin import PLUGIN as FR_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.transport import (
         TransportFailure,
@@ -1982,8 +1982,8 @@ def test_fr_hubeau_batch_failure_isolation_and_no_partial_or_foreign_leakage(
         TransportResponse,
     )
 
-    assert isinstance(fr_declaration.observations, LiveStages)
-    stages = fr_declaration.observations.stages
+    assert isinstance(FR_PLUGIN.observations, LiveStages)
+    stages = FR_PLUGIN.observations.stages
     pid = ProviderId("fr_hubeau")
     stations = tuple(f"ST{i:02d}" for i in range(52))  # Batch 1: ST00..ST49, Batch 2: ST50..ST51
 
@@ -2775,12 +2775,12 @@ def test_driver_clips_acquired_empty_outcomes_without_duplicate_or_padding_leaka
 def test_fr_hubeau_unmatched_explicit_scope_and_malformed_empty_page_handling() -> None:
     import json
 
-    from rivretrieve._internal.providers.fr_hubeau.declaration import declaration as fr_declaration
+    from rivretrieve._internal.providers.fr_hubeau.plugin import PLUGIN as FR_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.transport import TransportRequest, TransportResponse
 
-    assert isinstance(fr_declaration.observations, LiveStages)
-    stages = fr_declaration.observations.stages
+    assert isinstance(FR_PLUGIN.observations, LiveStages)
+    stages = FR_PLUGIN.observations.stages
     pid = ProviderId("fr_hubeau")
 
     # 1. Mixed batch: S2 has explicit variant="NO_SUCH" -> 200 empty response must NOT fabricate S2 EMPTY or claim S2 member.
@@ -2855,12 +2855,12 @@ def test_fr_hubeau_temperature_batched_annotations_and_pagination(monkeypatch: p
     import sys
 
     from rivretrieve._internal.providers.fr_hubeau import parse as fr_parse_mod
-    from rivretrieve._internal.providers.fr_hubeau.declaration import declaration as fr_declaration
+    from rivretrieve._internal.providers.fr_hubeau.plugin import PLUGIN as FR_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.transport import TransportRequest, TransportResponse
 
-    assert isinstance(fr_declaration.observations, LiveStages)
-    stages = fr_declaration.observations.stages
+    assert isinstance(FR_PLUGIN.observations, LiveStages)
+    stages = FR_PLUGIN.observations.stages
     pid = ProviderId("fr_hubeau")
     next_url = "https://hubeau.eaufrance.fr/api/v1/temperature/chronique?page=2&size=2500"
 
@@ -3366,13 +3366,13 @@ def test_vision_section_2_baseline_audit_probes(
 
     import rivretrieve as rr
     from rivretrieve._internal.providers.br_ana import parse as br_parse
-    from rivretrieve._internal.providers.br_ana.declaration import declaration as br_declaration
+    from rivretrieve._internal.providers.br_ana.plugin import PLUGIN as BR_PLUGIN
     from rivretrieve._internal.providers.cz_chmi import parse as cz_parse
     from rivretrieve._internal.providers.cz_chmi.plugin import PLUGIN as CZ_PLUGIN
     from rivretrieve._internal.providers.no_nve.plugin import PLUGIN as NO_PLUGIN
     from rivretrieve._internal.providers.registration import LiveStages
     from rivretrieve._internal.providers.th_thaiwater import parse as th_parse
-    from rivretrieve._internal.providers.th_thaiwater.declaration import declaration as th_declaration
+    from rivretrieve._internal.providers.th_thaiwater.plugin import PLUGIN as TH_PLUGIN
     from rivretrieve._internal.transport import TransportRequest, TransportResponse
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "vision_cache"))
@@ -3549,7 +3549,7 @@ def test_vision_section_2_baseline_audit_probes(
     assert cz_res.canonical_rows.height == 10
 
     # 4. th_thaiwater via drive: 1373273, stage + discharge -> 1 GET & 1 decode (down from 2).
-    assert isinstance(th_declaration.observations, LiveStages)
+    assert isinstance(TH_PLUGIN.observations, LiveStages)
     th_calls: list[TransportRequest] = []
     th_decodes = 0
     real_th_loads = th_parse.json.loads
@@ -3589,7 +3589,7 @@ def test_vision_section_2_baseline_audit_probes(
             (ProductId("discharge_reported"), ProductId("stage_reported")),
             probe_win,
         ),
-        th_declaration.observations.stages,
+        TH_PLUGIN.observations.stages,
         provenance=ObservationProvenance(
             source="thaiwater", provider_id=ProviderId("th_thaiwater"), requested_at=requested_at
         ),
@@ -3601,7 +3601,7 @@ def test_vision_section_2_baseline_audit_probes(
     assert th_res.canonical_rows.height == 4
 
     # 5. br_ana via drive: 15400000, all 6 products -> 3 GETs & 3 decodes (down from 6).
-    assert isinstance(br_declaration.observations, LiveStages)
+    assert isinstance(BR_PLUGIN.observations, LiveStages)
     br_station = "15400000"
 
     def _ana_daily_row(prefix: str, consistency: str, v11: str, v12: str) -> dict[str, object]:
@@ -3706,7 +3706,7 @@ def test_vision_section_2_baseline_audit_probes(
             ),
             probe_win,
         ),
-        br_declaration.observations.stages,
+        BR_PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="ana", provider_id=ProviderId("br_ana"), requested_at=requested_at),
         transport=_BrAuditTransport(),
         cache="bypass",

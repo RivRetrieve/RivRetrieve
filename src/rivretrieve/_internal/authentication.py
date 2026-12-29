@@ -73,17 +73,6 @@ class ExchangeSpec:
         normalized = _require_exact_origin_url(self.allowed_data_origin, allow_path=False)
         object.__setattr__(self, "allowed_data_origin", normalized)
 
-    @classmethod
-    def ana(cls) -> ExchangeSpec:
-        return cls(
-            exchange_url="https://www.ana.gov.br/hidrowebservice/EstacoesTelemetricas/OAUth/v1",
-            token_json_path=("items", "tokenautenticacao"),
-            output_scheme="Bearer",
-            lifetime_seconds=3600,
-            refresh_after_seconds=3300,
-            allowed_data_origin="https://www.ana.gov.br",
-        )
-
 
 class AuthenticationFailureReason(StrEnum):
     EXCHANGE_SEND_FAILED = "exchange_send_failed"

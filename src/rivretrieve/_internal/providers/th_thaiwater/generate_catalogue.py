@@ -25,7 +25,9 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionRecord,
     CatalogueBuildInputs,
     MaterialIdentity,
-    verify_provenance_recordings,
+)
+from rivretrieve._internal.acquisition_provenance import (
+    verify_provenance_recordings as verify_provenance_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -40,7 +42,6 @@ from rivretrieve._internal.catalogues.inputs import (
 from rivretrieve._internal.catalogues.native import (
     NativeTable,
     RetrievedAt,
-    read_native_table,
     stamp_native_table,
     write_native_table,
 )
@@ -56,12 +57,12 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.th_thaiwater.config import SERIES_MAPPINGS, ThThaiWaterSourceCoordinates
-from rivretrieve._internal.providers.th_thaiwater.config import config as source_config
-from rivretrieve._internal.providers.th_thaiwater.declaration import _THAIWATER_POLICY
+from rivretrieve._internal.primitives import ProductId
 
-PROVIDER_ID = ProviderId("th_thaiwater")
+from .config import SERIES_MAPPINGS, ThThaiWaterSourceCoordinates
+from .config import config as source_config
+from .plugin import _THAIWATER_POLICY, PROVIDER_ID
+
 PROVIDER_NAME = "ThaiWater public API / Hydro-Informatics Institute (HII)"
 METADATA_URL = "https://api-v3.thaiwater.net/api/v1/thaiwater30/public/waterlevel_load"
 STATION_TYPE_FILTER = "tele_waterlevel"
@@ -425,7 +426,7 @@ def build_catalogue(
         raise FatalContractError("ThaiWater native table has no valid retrieved_at values")
     provider_info = build_provider_info(maximum_retrieved_at.date())
 
-    from rivretrieve._internal.providers.th_thaiwater.origins import build_acquisition_provenance
+    from .origins import build_acquisition_provenance
 
     acquisition_provenance = build_acquisition_provenance(native_table, availability_evidence)
     artifact = validate_generated_catalogue(provider_info, products, stations, station_products, acquisition_provenance)
@@ -567,7 +568,8 @@ def write_catalogue(
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.th_thaiwater.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
+
+    from .origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
 
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
@@ -636,23 +638,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("--out requires --evidence-root")
         if args.build_inputs is None:
             parser.error("--out requires --build-inputs")
-        build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-        from rivretrieve._internal.providers.th_thaiwater.origins import (
-            NATIVE_TABLE_BYTE_SIZE,
-            NATIVE_TABLE_SHA256,
-            STATION_CATALOGUE_ORIGINS,
-        )
+        from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-        native_table = read_native_table(
-            args.native,
-            expected_sha256=NATIVE_TABLE_SHA256,
-            expected_byte_size=NATIVE_TABLE_BYTE_SIZE,
+        from .catalogue_build import AVAILABILITY_EVIDENCE_PATH, CATALOGUE_PLUGIN
+
+        evidence_root = args.evidence_root.resolve(strict=True)
+        if args.availability_evidence.resolve() != (evidence_root / AVAILABILITY_EVIDENCE_PATH).resolve():
+            raise FatalContractError(
+                f"--availability-evidence must resolve to {AVAILABILITY_EVIDENCE_PATH!r} under --evidence-root"
+            )
+        return run_catalogue_cli(
+            CATALOGUE_PLUGIN,
+            [
+                "--evidence-root",
+                str(args.evidence_root),
+                "--native",
+                str(args.native),
+                "--out",
+                str(args.out),
+                "--build-inputs",
+                str(args.build_inputs),
+            ],
         )
-        availability_evidence = GraphAvailabilityEvidence(args.availability_evidence.read_bytes())
-        catalogue = build_catalogue(native_table, STATION_CATALOGUE_ORIGINS, availability_evidence)
-        verify_provenance_recordings(catalogue.acquisition_provenance, args.evidence_root)
-        write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=native_table)
-        return 0
 
     if args.availability_evidence is not None:
         parser.error("--availability-evidence is only valid with build mode")

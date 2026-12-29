@@ -71,6 +71,15 @@ class PreparedCatalogueInputs:
 
 
 @dataclass(frozen=True, slots=True)
+class GoverningSupportSpec:
+    """Reviewed governing-evidence locator bundle returned by governing_support_resolver."""
+
+    family: str
+    locations: Mapping[str, Sequence[str]]
+    verifier_location: tuple[str, str]
+
+
+@dataclass(frozen=True, slots=True)
 class BuiltCatalogue:
     """Canonical catalogue tables and metadata produced by one offline build."""
 
@@ -95,6 +104,8 @@ class EvidenceScopes:
     native_descriptor_scope: str
     uses_input_receipt: bool = True
     full_verification: tuple[str, ...] = ()
+    adapter_scopes: tuple[str, ...] = ()
+    recording_scopes: tuple[str, ...] = ()
 
 
 class PrepareInputs(Protocol):
@@ -144,6 +155,8 @@ class CatalogueBuildPlugin:
     origins_declaration: tuple[str, str] | None = None
     metadata_fields_declaration: tuple[str, str] | None = None
     verify_inputs_for_publish: Callable[[PreparedCatalogueInputs, Path], None] | None = None
+    verify_build_inputs: Callable[[PreparedCatalogueInputs, CatalogueBuildInputs], None] | None = None
+    governing_support_resolver: Callable[[AcquisitionProvenance, Path], GoverningSupportSpec | None] | None = None
     verify_metadata: Callable[[BuiltCatalogue, Mapping[str, bytes]], None] | None = None
 
     @property
@@ -211,6 +224,18 @@ def validate_catalogue_build_plugin(
         )
     if not isinstance(value.evidence_scopes, EvidenceScopes):
         raise FatalContractError(f"Provider {value.provider_id} requires an EvidenceScopes declaration")
+    if not isinstance(value.evidence_scopes.adapter_scopes, tuple) or any(
+        not isinstance(scope, str) or not scope.strip() for scope in value.evidence_scopes.adapter_scopes
+    ):
+        raise FatalContractError(f"Provider {value.provider_id} has malformed evidence_scopes.adapter_scopes")
+    if not isinstance(value.evidence_scopes.recording_scopes, tuple) or any(
+        not isinstance(scope, str) or not scope.strip() for scope in value.evidence_scopes.recording_scopes
+    ):
+        raise FatalContractError(f"Provider {value.provider_id} has malformed evidence_scopes.recording_scopes")
+    if value.governing_support_resolver is not None and not callable(value.governing_support_resolver):
+        raise FatalContractError(f"Provider {value.provider_id} governing_support_resolver hook must be callable")
+    if value.verify_build_inputs is not None and not callable(value.verify_build_inputs):
+        raise FatalContractError(f"Provider {value.provider_id} verify_build_inputs hook must be callable")
     if value.verify_metadata is not None and not callable(value.verify_metadata):
         raise FatalContractError(f"Provider {value.provider_id} verify_metadata hook must be callable")
     return value
@@ -292,6 +317,7 @@ def select_plugin_build_inputs(
     """Resolve explicit adopted CatalogueBuildInputs for one CatalogueBuildPlugin."""
     from rivretrieve._internal.catalogues.inputs import (
         select_catalogue_build_inputs,
+        select_catalogue_support,
         verify_recording_envelopes,
         verify_retained_input_files,
     )
@@ -326,6 +352,17 @@ def select_plugin_build_inputs(
         update={"inputs": tuple(item for item in receipt.inputs if item.consumer_path in consumed_paths)}
     )
     verify_retained_input_files(adopted, evidence_root)
+    if validated.governing_support_resolver is not None:
+        support_spec = validated.governing_support_resolver(provenance, evidence_root)
+        if support_spec is not None and support_spec.locations:
+            support = select_catalogue_support(
+                provenance,
+                receipt,
+                family=support_spec.family,
+                locations=support_spec.locations,
+                verifier_location=support_spec.verifier_location,
+            )
+            result = type(result).model_validate({**result.model_dump(mode="python"), "support": support})
     return result
 
 

@@ -11,7 +11,9 @@ from rivretrieve._internal.catalogue_origins import Field, NativeColumn
 from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.fr_hydroportail.origins import STATION_METADATA_FIELDS
+
+from .origins import STATION_METADATA_FIELDS
+from .plugin import PROVIDER_ID
 
 
 def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
@@ -50,7 +52,7 @@ def project_station_metadata(native: NativeTable, stations: pl.DataFrame) -> tup
         )
     )
     return build_station_metadata_v4(
-        "fr_hydroportail",
+        str(PROVIDER_ID),
         enriched,
         stations,
         Field(NativeColumn("bookmarkCode")),

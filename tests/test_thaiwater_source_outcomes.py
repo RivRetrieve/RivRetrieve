@@ -23,8 +23,8 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.registration import LiveStages
-from rivretrieve._internal.providers.th_thaiwater.declaration import declaration
 from rivretrieve._internal.providers.th_thaiwater.fetch import ThThaiWaterGraphRoute
+from rivretrieve._internal.providers.th_thaiwater.plugin import PLUGIN
 
 
 def _recorded_database_failure(retained_evidence_root: Path) -> Payload:
@@ -64,8 +64,8 @@ def _recorded_database_failure(retained_evidence_root: Path) -> Payload:
     "maintenance/catalogue/th_thaiwater/recordings/1109499_2026-06-08_2026-09-06_a1.body",
 )
 def test_recorded_http200_database_failure_returns_source_issue(retained_evidence_root: Path) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     result = stages.parse(_recorded_database_failure(retained_evidence_root), stages.config)
     assert_frame_equal(result.rows, pl.DataFrame(schema=RowsSchema.polars_schema))
     assert len(result.outcomes) == 1
@@ -94,8 +94,8 @@ def test_malformed_failure_message_and_broken_json_remain_identified_unsupported
     import json
     from dataclasses import replace
 
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     payload = _recorded_database_failure(retained_evidence_root)
     document = json.loads(payload.content)
     del document["data"]
@@ -120,8 +120,8 @@ def test_unknown_result_state_is_unsupported_not_an_asserted_source_failure(reta
     import json
     from dataclasses import replace
 
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     payload = _recorded_database_failure(retained_evidence_root)
     document = json.loads(payload.content)
     document["result"] = "BROKEN-CONTRACT"

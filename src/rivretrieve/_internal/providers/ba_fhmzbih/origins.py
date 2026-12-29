@@ -34,6 +34,8 @@ from rivretrieve._internal.catalogue_origins import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import QuantityParseRule, StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 STATION_METADATA_NOTICE = (
     "Station metadata from Agencija za vodno područje rijeke Save (AVP Sava; "
     "https://vodostaji.voda.ba/data/internet/layers/20/index.json; "
@@ -61,7 +63,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 )
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("ba_fhmzbih")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("metadata_station_no")),
     "latitude": Field(NativeColumn("metadata_station_latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("metadata_station_longitude"), FloatConversion()),
@@ -228,7 +230,7 @@ def _build_provider_acquisition_provenance(workbook_access: WorkbookAccessLedger
     )
     return AcquisitionProvenance(
         schema_version=2,
-        provider_id="ba_fhmzbih",
+        provider_id=str(PROVIDER_ID),
         native_table=NativeTableIdentity(
             repository_path=NATIVE_TABLE_REPOSITORY_PATH,
             revision=NATIVE_TABLE_REVISION,

@@ -14,7 +14,6 @@ from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
     verified_provider_terms,
-    verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import (
@@ -31,11 +30,11 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.br_ana.capture import AdoptedTelemetryEvidence, ConventionalDailyEvidence
-from rivretrieve._internal.providers.br_ana.config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates, config
 
-PROVIDER_ID = ProviderId("br_ana")
+from .capture import AdoptedTelemetryEvidence, ConventionalDailyEvidence
+from .config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates, config
+from .plugin import PROVIDER_ID
+
 PROVIDER_NAME = "ANA Hidroweb — Brazilian National Water and Sanitation Agency"
 
 
@@ -225,9 +224,10 @@ def write_catalogue(
     from functools import partial
 
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.br_ana.catalogue_series import describe_catalogue
-    from rivretrieve._internal.providers.br_ana.config import config as source_config
-    from rivretrieve._internal.providers.br_ana.origins import STATION_METADATA_FIELDS, STATION_METADATA_NOTICE
+
+    from .catalogue_series import describe_catalogue
+    from .config import config as source_config
+    from .origins import STATION_METADATA_FIELDS, STATION_METADATA_NOTICE
 
     if build_inputs is None or native_table is None:
         raise FatalContractError("Catalogue publication requires explicit build_inputs and native_table")
@@ -272,7 +272,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.materialize_record is not None:
         from rivretrieve._internal.catalogues.native import write_native_table
-        from rivretrieve._internal.providers.br_ana.capture import (
+
+        from .capture import (
             materialize_captured_native_table,
             read_capture_record,
         )
@@ -287,72 +288,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--native requires --out and cannot use --native-out")
     if args.build_inputs is None:
         parser.error("--out requires --build-inputs")
-    build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-    from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.br_ana.capture import read_capture_record, verify_native_identity
-    from rivretrieve._internal.providers.br_ana.origins import STATION_CATALOGUE_ORIGINS, build_acquisition_provenance
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    capture_path = args.capture_record or args.evidence_root / "tests/test_data/br_ana_inventory/capture.json"
-    capture = read_capture_record(capture_path)
-    native = read_native_table(
-        args.native,
-        expected_sha256=capture.native_table.sha256,
-        expected_byte_size=capture.native_table.byte_size,
-    )
-    verify_native_identity(capture, args.native.read_bytes(), native)
-    from rivretrieve._internal.providers.br_ana.capture import parse_adopted_telemetry_evidence
-    from rivretrieve._internal.providers.br_ana.origins import with_observation_products
-    from rivretrieve._internal.recordings import read_recording
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    evidence_root = args.evidence_root / "tests/recordings/br_ana"
-    recording_path = evidence_root / "telemetry_15400000_2024-01-04_DIAS_30.recording.json"
-    telemetry = parse_adopted_telemetry_evidence(
-        (evidence_root / "manual-page11-acquisition.json").read_bytes(),
-        (evidence_root / "manual-page11-derived.txt").read_bytes(),
-        read_recording(recording_path),
-        str(recording_path.relative_to(args.evidence_root)),
-    )
-    from rivretrieve._internal.providers.br_ana.capture import parse_conventional_daily_evidence
-
-    daily = parse_conventional_daily_evidence(
-        {
-            name: (evidence_root / name).read_bytes()
-            for name in (
-                "hidro-1.4-conventional-dictionary-derived.json",
-                "hidro-sqlserver-selected-views-derived.json",
-                "hidro-extraction-manifest.json",
-                "daily-source-comparison-report.md",
-                "daily-correspondence-identities.json",
-                "paired-stage-2020-comparison.json",
-                "paired-stage-2024-comparison.json",
-                "paired-discharge-2020-comparison.json",
-                "paired-discharge-2024-comparison.json",
-            )
-        },
-        tuple(
-            (str(path.relative_to(args.evidence_root)), read_recording(path))
-            for path in (
-                evidence_root / f"{endpoint}_15400000_{start}_{stop}.recording.json"
-                for endpoint in ("HidroSerieCotas", "HidroSerieVazao")
-                for start, stop in (
-                    ("2020-01-01", "2020-01-31"),
-                    ("2024-01-01", "2024-01-31"),
-                    ("2024-02-01", "2024-02-29"),
-                )
-            )
-        ),
-        tuple(
-            (str(path.relative_to(args.evidence_root)), read_recording(path))
-            for path in sorted((evidence_root / "correspondence").glob("*.recording.json"))
-        ),
-    )
-    provenance = with_observation_products(
-        build_acquisition_provenance(capture), capture, project_stations(native).data, telemetry, daily
-    )
-    verify_provenance_statement_recordings(provenance, args.evidence_root)
-    catalogue = build_catalogue(native, STATION_CATALOGUE_ORIGINS, provenance, telemetry, daily)
-    write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=native)
-    return 0
+    cli_args = [
+        "--evidence-root",
+        str(args.evidence_root),
+        "--native",
+        str(args.native),
+        "--out",
+        str(args.out),
+        "--build-inputs",
+        str(args.build_inputs),
+    ]
+    if args.capture_record is not None:
+        cli_args.extend(("--selection", str(args.capture_record.resolve())))
+    return run_catalogue_cli(CATALOGUE_PLUGIN, cli_args)
 
 
 if __name__ == "__main__":

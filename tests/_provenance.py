@@ -226,10 +226,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
             "maintenance/catalogue/usgs_nwis/selected-acquisitions.json": "declarations/usgs_nwis/selected-acquisitions.json",
             "maintenance/catalogue/usgs_nwis/retained-series.json": "declarations/usgs_nwis/retained-series.json",
-            "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json": "declarations/ba_fhmzbih/baseline_workbook_access.json",
-            "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz": "declarations/fr_hubeau/governing_evidence.json.xz",
-            "maintenance/catalogue/fr_hubeau/inventory/native_capture.json": "declarations/fr_hubeau/native_capture.json",
-            "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv": "declarations/th_thaiwater/governing_station_product_evidence.csv",
         }
     if field_catalog is None:
         private_declarations["maintenance/catalogue/station_metadata/review.json"] = (
@@ -325,16 +321,7 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
         fields = resolved_plugin.resolve_station_metadata_fields(provenance)
     else:
         fields = origins.STATION_METADATA_FIELDS
-        if provider == "fr_hubeau":
-            recording_ids = tuple(
-                entry.recording.recording_id
-                for source in provenance.source_records
-                if source.source_id == "fr_hubeau"
-                for entry in source.evidence
-                if entry.recording.repository_path.startswith(origins.SITE_METADATA_ROOT + "/")
-            )
-            fields = origins.station_metadata_fields(recording_ids)
-        elif provider == "usgs_nwis":
+        if provider == "usgs_nwis":
             fields = origins.selected_station_metadata_fields(provenance)
     if field_catalog is None:
         role_by_core = {
@@ -385,11 +372,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             )
     default_impl = (catalogue_declaration.repository_path, catalogue_declaration.symbol)
     custom_metadata_impls = {
-        "fr_hubeau": ("src/rivretrieve/_internal/providers/fr_hubeau/station_metadata.py", "project_station_metadata"),
-        "fr_hydroportail": (
-            "src/rivretrieve/_internal/providers/fr_hydroportail/station_metadata.py",
-            "project_station_metadata",
-        ),
         "usgs_nwis": (
             "src/rivretrieve/_internal/providers/usgs_nwis/station_metadata.py",
             "project_station_metadata" if field_catalog is None else "project_modern_station_metadata",

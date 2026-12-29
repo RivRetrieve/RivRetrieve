@@ -76,6 +76,8 @@ def run_catalogue_cli(
         prepared = replace(prepared, native_table=native_table, native_path=args.native)
     if plugin.verify_inputs_for_publish is not None:
         plugin.verify_inputs_for_publish(prepared, evidence_root)
+    if plugin.verify_build_inputs is not None:
+        plugin.verify_build_inputs(prepared, build_inputs)
     built = plugin.build(prepared, plugin.origins)
     publish_catalogue_plugin(
         plugin,

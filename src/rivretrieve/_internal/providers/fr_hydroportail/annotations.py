@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 HYDROPORTAIL_GLOSSAIRE_URL = "https://hydro.eaufrance.fr/glossaire"
 
 S_FIELD = AnnotationField(
@@ -51,8 +53,8 @@ C_FIELD = AnnotationField(
 )
 
 FR_HYDROPORTAIL_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="fr_hydroportail.series",
-    provider_id="fr_hydroportail",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(S_FIELD, Q_FIELD, M_FIELD, C_FIELD),
 )

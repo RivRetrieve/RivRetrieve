@@ -5461,3 +5461,445 @@ def test_ch_foen_plugin_mock_archive_cli_round_trip(tmp_path: Path, monkeypatch:
         json.loads((cat_out / "metadata_fields.json").read_bytes()),
     )
     assert projected.provider_id == "ch_foen"
+
+
+def test_catalogue_build_plugin_wave5_hooks_validation_and_execution(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from rivretrieve._internal.acquisition_provenance import RetainedSupportReference
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.plugin import (
+        EvidenceScopes,
+        GoverningSupportSpec,
+        select_plugin_build_inputs,
+        validate_catalogue_build_plugin,
+    )
+
+    plugin, evidence_root, receipt, _ = _build_mock_archive_plugin_fixture(
+        tmp_path,
+        provider_id="zz_hooks",
+        archive_slug="zz_hooks",
+        multi_origin=False,
+        extra_packaged_files=(),
+    )
+
+    with pytest.raises(FatalContractError, match="verify_build_inputs"):
+        validate_catalogue_build_plugin(replace(plugin, verify_build_inputs="not-callable"))  # type: ignore[arg-type]
+    with pytest.raises(FatalContractError, match="governing_support_resolver"):
+        validate_catalogue_build_plugin(
+            replace(plugin, governing_support_resolver="not-callable")  # type: ignore[arg-type]
+        )
+    with pytest.raises(FatalContractError, match="adapter_scopes"):
+        validate_catalogue_build_plugin(
+            replace(
+                plugin,
+                evidence_scopes=EvidenceScopes(
+                    certification_scopes=plugin.evidence_scopes.certification_scopes,
+                    native_descriptor_scope=plugin.evidence_scopes.native_descriptor_scope,
+                    uses_input_receipt=True,
+                    adapter_scopes=("",),
+                ),
+            )
+        )
+    with pytest.raises(FatalContractError, match="recording_scopes"):
+        validate_catalogue_build_plugin(
+            replace(
+                plugin,
+                evidence_scopes=EvidenceScopes(
+                    certification_scopes=plugin.evidence_scopes.certification_scopes,
+                    native_descriptor_scope=plugin.evidence_scopes.native_descriptor_scope,
+                    uses_input_receipt=True,
+                    recording_scopes=("",),
+                ),
+            )
+        )
+
+    support_ref = RetainedSupportReference(
+        archive_repository="https://github.com/RivRetrieve/verification-evidence",
+        archive_revision=receipt.archive_code_revision or "2" * 40,
+        collection_id="zz-hooks-support-v1",
+        manifest_sha256="4" * 64,
+        artifact_id="support-snapshot",
+        role="derived_input",
+        sha256="5" * 64,
+        byte_size=128,
+        provider_id="zz_hooks",
+        verifier_path="verification/zz_hooks/body.bin",
+        verification_kind="full_positive",
+    )
+    receipt_with_support = receipt.model_copy(update={"support_inputs": (support_ref,)})
+
+    def _resolve_support(_provenance, _root):
+        return GoverningSupportSpec(
+            family="zz_hooks",
+            locations={"stations_snapshot": ("verification/zz_hooks/body.bin",)},
+            verifier_location=("verification/zz_hooks/verify.py", "main"),
+        )
+
+    base_build = plugin.build
+    build_calls: list[str] = []
+
+    def _custom_provider_bytes_build(prepared, declared_origins):
+        build_calls.append("build")
+        built = base_build(prepared, declared_origins)
+        compact = (json.dumps(built.provider_info, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        return replace(built, provider_json_bytes=compact)
+
+    verified_inputs: list[int] = []
+
+    def _verify_fail(_prepared, _build_inputs) -> None:
+        raise FatalContractError("build inputs rejected before build")
+
+    def _verify_ok(_prepared, build_inputs) -> None:
+        verified_inputs.append(len(build_inputs.support))
+
+    hooked = replace(
+        plugin,
+        governing_support_resolver=_resolve_support,
+        build=_custom_provider_bytes_build,
+        verify_build_inputs=_verify_ok,
+    )
+    prepared = hooked.prepare_inputs(evidence_root, receipt_with_support, None)
+    adopted = select_plugin_build_inputs(hooked, prepared.provenance, receipt_with_support, evidence_root)
+    assert len(adopted.support) == 1
+    assert adopted.support[0].verification_kind == "full_positive"
+    assert adopted.support[0].verifier.repository_path == "verification/zz_hooks/verify.py"
+    assert adopted.support[0].verifier.symbol == "main"
+    assert adopted.support[0].facts == ("source.station.registry",)
+    assert "verifier_path" not in adopted.model_dump_json()
+
+    receipt_path = tmp_path / "receipt.json"
+    receipt_path.write_text(receipt_with_support.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "build-inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    rejected_out = tmp_path / "rejected_out"
+    with pytest.raises(FatalContractError, match="build inputs rejected before build"):
+        run_catalogue_cli(
+            replace(hooked, verify_build_inputs=_verify_fail),
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(rejected_out),
+            ],
+        )
+    assert build_calls == []
+    assert not rejected_out.exists()
+
+    ok_out = tmp_path / "ok_out"
+    assert (
+        run_catalogue_cli(
+            hooked,
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(ok_out),
+            ],
+        )
+        == 0
+    )
+    assert verified_inputs == [1]
+    assert build_calls == ["build"]
+    provider_bytes = (ok_out / "provider.json").read_bytes()
+    assert b": " not in provider_bytes
+    artifact = load_packaged_catalogue_artifact(ok_out, on_issue="raise")
+    assert artifact.acquisition_provenance is not None
+    all_files = {p.name: p.read_bytes() for p in ok_out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(hooked.origins.values()),
+        all_files,
+        station_metadata_notice=hooked.station_metadata_notice,
+        extra_file_names=hooked.extra_packaged_files,
+    ) == json.loads((ok_out / "croissant.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "ba_fhmzbih_claims",
+        "br_ana_describer",
+        "fr_hubeau_partitioned",
+        "fr_hydroportail_provider_bytes",
+        "th_thaiwater_empty_metadata",
+    ],
+)
+def test_wave5_mock_archive_cli_round_trips_cover_bespoke_and_france_shapes(tmp_path: Path, shape: str) -> None:
+    from dataclasses import replace
+
+    from rivretrieve._internal.acquisition_provenance import RetainedSupportReference
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.plugin import (
+        EvidenceScopes,
+        GoverningSupportSpec,
+        select_plugin_build_inputs,
+    )
+    from rivretrieve._internal.catalogues.schemas import CATALOGUE_SERIES_CLAIMS_SCHEMA
+    from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
+    from tests._provenance import historical_source_provenance
+
+    pid = f"zz_{shape}"
+    is_partitioned = shape == "fr_hubeau_partitioned"
+    plugin, evidence_root, receipt, _ = _build_mock_archive_plugin_fixture(
+        tmp_path,
+        provider_id=pid,
+        archive_slug=pid,
+        multi_origin=is_partitioned,
+        extra_packaged_files=(),
+    )
+    base_prepare = plugin.prepare_inputs
+    base_build = plugin.build
+    uses_receipt = is_partitioned
+    support_ref = RetainedSupportReference(
+        archive_repository="https://github.com/RivRetrieve/verification-evidence",
+        archive_revision=receipt.archive_code_revision or "2" * 40,
+        collection_id=f"{pid}-support",
+        manifest_sha256="6" * 64,
+        artifact_id="support-member",
+        role="derived_input",
+        sha256="7" * 64,
+        byte_size=64,
+        provider_id=pid,
+        verifier_path=f"verification/{pid}/support.body",
+        verification_kind="full_positive",
+    )
+    if shape != "br_ana_describer":
+        receipt = receipt.model_copy(update={"support_inputs": (support_ref,)})
+
+    def _prepare(root, input_receipt, selection, *, native_path=None):
+        effective_receipt = input_receipt if input_receipt is not None else receipt
+        prepared = base_prepare(root, effective_receipt, selection, native_path=native_path)
+        if native_path is not None:
+            return replace(prepared, native_path=native_path)
+        return prepared
+
+    def _support_resolver(_prov, _root):
+        return GoverningSupportSpec(
+            family=pid,
+            locations={"stations_snapshot": (f"verification/{pid}/support.body",)},
+            verifier_location=(f"verification/{pid}/verify.py", "main"),
+        )
+
+    describer_calls: list[str] = []
+    verify_calls: list[int] = []
+    built_descs_holder: list[SourceDescriptions] = []
+
+    def _build(prepared, declared_origins):
+        built = base_build(prepared, declared_origins)
+        built_descs_holder.append(built.source_descriptions)
+        if shape == "ba_fhmzbih_claims":
+            claims = pl.DataFrame(
+                [
+                    {
+                        "provider_id": pid,
+                        "station_id": "S1",
+                        "product_id": "discharge_daily_mean",
+                        "namespace": f"{pid}.layer",
+                        "published_id": "101",
+                        "description": "Synthetic layer claim",
+                        "native_coordinates": [{"name": "param", "value": "Q"}],
+                        "evidence": [f"catalogue:{pid}:source.station.registry"],
+                    }
+                ],
+                schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema,
+            )
+            return replace(built, catalogue_claims=claims)
+        if shape == "br_ana_describer":
+            return replace(built, source_descriptions=None)
+        if shape == "fr_hydroportail_provider_bytes":
+            meta, field_cat = build_station_metadata_v4(
+                pid,
+                prepared.native_table,
+                built.stations,
+                plugin.origins["stations"]["station_id"],
+                plugin.station_metadata_fields,
+            )
+            raw_json = (json.dumps(built.provider_info, ensure_ascii=False) + "\n").encode("utf-8")
+            return replace(
+                built,
+                station_metadata=meta,
+                metadata_field_catalog=field_cat,
+                provider_json_bytes=raw_json,
+            )
+        return built
+
+    def _source_describer(artifact):
+        describer_calls.append(artifact.provider_info["provider_id"])
+        return built_descs_holder[-1]
+
+    scopes = EvidenceScopes(
+        certification_scopes=plugin.evidence_scopes.certification_scopes,
+        native_descriptor_scope=plugin.evidence_scopes.native_descriptor_scope,
+        uses_input_receipt=uses_receipt,
+        adapter_scopes=(() if uses_receipt else (plugin.evidence_scopes.native_descriptor_scope,)),
+        recording_scopes=(
+            (f"maintenance/catalogue/{pid}/official",)
+            if shape in {"br_ana_describer", "fr_hydroportail_provider_bytes"}
+            else ()
+        ),
+    )
+
+    meta_impl = (
+        (f"src/rivretrieve/_internal/providers/{pid}/station_metadata.py", "project_station_metadata")
+        if shape == "fr_hydroportail_provider_bytes"
+        else None
+    )
+    shaped = replace(
+        plugin,
+        declaration_locations=(
+            (*plugin.declaration_locations, meta_impl) if meta_impl is not None else plugin.declaration_locations
+        ),
+        evidence_scopes=scopes,
+        selection_path=plugin.selection_path if uses_receipt else None,
+        prepare_inputs=_prepare,
+        build=_build,
+        station_metadata_fields=() if shape == "th_thaiwater_empty_metadata" else plugin.station_metadata_fields,
+        station_metadata_notice=None if shape == "th_thaiwater_empty_metadata" else plugin.station_metadata_notice,
+        station_metadata_fields_resolver=(
+            (lambda _prov: plugin.station_metadata_fields) if shape == "fr_hubeau_partitioned" else None
+        ),
+        supporting_inputs_resolver=((lambda _prov, _root, _rec: {}) if shape == "fr_hubeau_partitioned" else None),
+        verify_build_inputs=(
+            (lambda _prep, bi: verify_calls.append(len(bi.inputs))) if shape == "fr_hubeau_partitioned" else None
+        ),
+        metadata_implementation=meta_impl,
+        source_describer=_source_describer if shape == "br_ana_describer" else None,
+        governing_support_resolver=None if shape == "br_ana_describer" else _support_resolver,
+    )
+
+    prepared = shaped.prepare_inputs(evidence_root, receipt if uses_receipt else None, None)
+    adopted = select_plugin_build_inputs(shaped, prepared.provenance, receipt, evidence_root)
+    if shape != "br_ana_describer":
+        assert len(adopted.support) == 1
+    else:
+        assert adopted.support == ()
+
+    build_inputs_path = tmp_path / f"{shape}_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+    out_dir = tmp_path / f"{shape}_out"
+    argv = [
+        "--evidence-root",
+        str(evidence_root),
+        "--build-inputs",
+        str(build_inputs_path),
+        "--out",
+        str(out_dir),
+    ]
+    if uses_receipt:
+        receipt_path = tmp_path / f"{shape}_receipt.json"
+        receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+        argv.extend(("--input-receipt", str(receipt_path)))
+    else:
+        argv.extend(("--native", str(prepared.native_path)))
+
+    assert run_catalogue_cli(shaped, argv) == 0
+    artifact = load_packaged_catalogue_artifact(out_dir, on_issue="raise")
+    assert artifact.acquisition_provenance is not None
+
+    if shape == "ba_fhmzbih_claims":
+        assert artifact.catalogue_claims.height == 1
+    elif shape == "br_ana_describer":
+        assert describer_calls == [pid]
+    elif shape == "fr_hubeau_partitioned":
+        assert len(verify_calls) == 1
+    elif shape == "fr_hydroportail_provider_bytes":
+        assert (out_dir / "provider.json").read_bytes() == (
+            json.dumps(artifact.provider_info, ensure_ascii=False) + "\n"
+        ).encode("utf-8")
+    elif shape == "th_thaiwater_empty_metadata":
+        meta_frame = pl.read_parquet(out_dir / "station_metadata.parquet")
+        assert meta_frame.height == 2
+        assert meta_frame["station_name"].null_count() == 2
+        assert json.loads((out_dir / "metadata_fields.json").read_bytes()) == []
+
+    all_files = {p.name: p.read_bytes() for p in out_dir.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(shaped.origins.values()),
+        all_files,
+        station_metadata_notice=shaped.station_metadata_notice,
+        extra_file_names=shaped.extra_packaged_files,
+    ) == json.loads((out_dir / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        pl.read_parquet(out_dir / "station_metadata.parquet"),
+        json.loads((out_dir / "metadata_fields.json").read_bytes()),
+        plugin=shaped,
+    )
+    assert projected.provider_id == pid
+    assert projected.build_inputs is None
+
+
+def test_wave5_real_plugin_governing_support_and_describer_hooks(tmp_path: Path) -> None:
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
+    from rivretrieve._internal.providers.plugin import load_native_plugin
+
+    br_plugin = load_catalogue_plugin("br_ana")
+    assert br_plugin.source_describer is not None
+    br_artifact = load_packaged_catalogue_artifact(load_native_plugin("br_ana").catalogue, on_issue="raise")
+    br_described = br_plugin.source_describer(br_artifact)
+    assert br_described.provider_id == "br_ana"
+    assert br_artifact.source_descriptions is not None
+    assert [(d.product_id, d.native_coordinate, d.variant, d.identity) for d in br_described.descriptions] == [
+        (d.product_id, d.native_coordinate, d.variant, d.identity) for d in br_artifact.source_descriptions.descriptions
+    ]
+
+    for pid, expected_family, expected_count, expected_verifier in (
+        ("fr_hubeau", "fr_hubeau", 20231, ("verification/fr_hubeau/verify_governing_evidence.py", "main")),
+        ("fr_hydroportail", "fr_hubeau", 2129, ("verification/fr_hubeau/verify_governing_evidence.py", "main")),
+    ):
+        cat_plugin = load_catalogue_plugin(pid)
+        assert cat_plugin.governing_support_resolver is not None
+        artifact = load_packaged_catalogue_artifact(load_native_plugin(pid).catalogue, on_issue="raise")
+        assert artifact.acquisition_provenance is not None
+        spec = cat_plugin.governing_support_resolver(reconstruct_provenance(artifact.acquisition_provenance), tmp_path)
+        assert spec is not None
+        assert spec.family == expected_family
+        assert spec.verifier_location == expected_verifier
+        assert len(spec.locations) == expected_count
+
+    ba_ledger = tmp_path / "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json"
+    ba_ledger.parent.mkdir(parents=True)
+    ba_ledger.write_text(
+        json.dumps({"pairs": [{"station_no": "4024", "product_id": "discharge_reported", "response_file": "a.xlsx"}]}),
+        encoding="utf-8",
+    )
+    ba_plugin = load_catalogue_plugin("ba_fhmzbih")
+    assert ba_plugin.governing_support_resolver is not None
+    ba_artifact = load_packaged_catalogue_artifact(load_native_plugin("ba_fhmzbih").catalogue, on_issue="raise")
+    assert ba_artifact.acquisition_provenance is not None
+    ba_spec = ba_plugin.governing_support_resolver(reconstruct_provenance(ba_artifact.acquisition_provenance), tmp_path)
+    assert ba_spec is not None
+    assert ba_spec.family == "ba_fhmzbih"
+    assert ba_spec.verifier_location == ("verification/ba_fhmzbih/verify_evidence.py", "main")
+    assert dict(ba_spec.locations) == {"workbook:4024:discharge_reported": ("a.xlsx",)}
+
+    th_ledger = tmp_path / "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv"
+    th_ledger.parent.mkdir(parents=True)
+    th_ledger.write_text(
+        "request_id,evidence_body,evidence_receipt\nreq-1,bodies/1.body,receipts/1.json\n",
+        encoding="utf-8",
+    )
+    th_plugin = load_catalogue_plugin("th_thaiwater")
+    assert th_plugin.governing_support_resolver is not None
+    th_artifact = load_packaged_catalogue_artifact(load_native_plugin("th_thaiwater").catalogue, on_issue="raise")
+    assert th_artifact.acquisition_provenance is not None
+    th_spec = th_plugin.governing_support_resolver(reconstruct_provenance(th_artifact.acquisition_provenance), tmp_path)
+    assert th_spec is not None
+    assert th_spec.family == "th_thaiwater"
+    assert th_spec.verifier_location == ("verification/th_thaiwater/verify_governing_evidence.py", "main")
+    assert dict(th_spec.locations) == {"req-1": ("bodies/1.body", "receipts/1.json")}

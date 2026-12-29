@@ -30,6 +30,7 @@ from rivretrieve._internal.issues import FatalContractError
 
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 GitRevision = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
+ProviderIdentifier = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
 
 
 class _ProvenanceModel(BaseModel):
@@ -105,7 +106,7 @@ class RetainedInputReference(ArchiveMemberReference):
 class RetainedSupportReference(ArchiveMemberReference):
     """Restricted receipt member checked by a provider's complete verifier."""
 
-    provider_id: Literal["ba_fhmzbih", "fr_hubeau", "th_thaiwater"]
+    provider_id: ProviderIdentifier
     verifier_path: str
     verification_kind: Literal["full_positive"]
 

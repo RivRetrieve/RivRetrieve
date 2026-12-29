@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import (
+    EXPECTED_PRODUCT_IDS,
     decode_availability,
     parse_station_product_availability,
 )
@@ -20,7 +21,7 @@ def pair():
     """Synthetic successful publisher count, with explicit request identity."""
     return {
         "code_station": "EXAMPLE",
-        "product_id": "discharge_instantaneous",
+        "product_id": "discharge_daily_mean",
         "availability": "available",
         "basis": "publisher_count",
         "status": "available",
@@ -33,8 +34,8 @@ def pair():
                 "method": "http_request",
                 "reference": "example.receipt.json",
                 "requested_from": [
-                    "https://hubeau.eaufrance.fr/api/v2/hydrometrie/observations_tr?"
-                    "code_entite=EXAMPLE&size=1&fields=code_station&grandeur_hydro=Q"
+                    "https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab?"
+                    "code_entite=EXAMPLE&size=1&fields=code_station&grandeur_hydro_elab=QmnJ"
                 ],
                 "retrieved_at_start": "2026-01-01T00:00:00+00:00",
                 "role": "publisher_count",
@@ -59,21 +60,13 @@ def document(pair):
 def test_reviewed_ledger_retains_complete_status_partition(retained_evidence_root) -> None:
     ledger = decode_availability(lzma.decompress((retained_evidence_root / _LEDGER_PATH).read_bytes()))
     assert ledger.summary.by_status == {
-        "available": 20966,
+        "available": 15283,
         "empty_no_data_published": 4948,
-        "empty_in_both_history_windows": 524,
-        "history_check_failed": 97,
-        "recent_window_empty_history_unchecked": 6604,
     }
-    failed = next(
-        pair
-        for pair in ledger.pairs
-        if pair.code_station == "J783301020" and pair.product_id == "discharge_instantaneous"
-    )
-    assert failed.status == "history_check_failed"
-    assert failed.basis == "replacement_window_failure_prior_empty_claim_unverified"
-    assert [acquisition.http_status for acquisition in failed.acquisitions] == [200, 500, 200]
-    assert failed.availability == "unknown"
+    assert ledger.summary.pairs == 20231
+    assert ledger.summary.available == 15283
+    assert ledger.summary.unknown == 4948
+    assert {pair.product_id for pair in ledger.pairs} == set(EXPECTED_PRODUCT_IDS)
 
 
 @pytest.mark.parametrize(
@@ -81,10 +74,12 @@ def test_reviewed_ledger_retains_complete_status_partition(retained_evidence_roo
     [
         ("availability", "unavailable"),
         ("status", "unsupported"),
+        ("status", "history_check_failed"),
         ("published_count_or_new_witness_points", True),
         ("published_count_or_new_witness_points", -1),
         ("code_station", "another-station"),
-        ("product_id", "discharge_daily_mean"),
+        ("product_id", "discharge_daily_max"),
+        ("product_id", "discharge_instantaneous"),
         ("basis", "historical_positive_witness"),
     ],
 )
@@ -131,23 +126,46 @@ def test_duplicate_pair_cannot_enter_the_typed_ledger(document) -> None:
         decode_availability(json.dumps(document))
 
 
-def test_historical_query_rejects_an_extra_source_filter(pair) -> None:
-    parse_station_product_availability(pair)
-    row = copy.deepcopy(pair)
-    row["basis"] = "historical_positive_witness"
-    historical = copy.deepcopy(row["acquisitions"][0])
-    historical["role"] = "historical_check"
-    historical["requested_from"] = [
-        "https://hydro.eaufrance.fr/stationhydro/ajax/EXAMPLE/series?"
-        "hydro_series[startAt]=01/01/2026&hydro_series[endAt]=01/01/2026&"
-        "hydro_series[variableType]=simple_and_interpolated_and_hourly_variable&"
-        "hydro_series[simpleAndInterpolatedAndHourlyVariable]=Q&hydro_series[statusData]=raw"
-    ]
-    row["acquisitions"].append(historical)
-    parse_station_product_availability(row)
-    row["acquisitions"][1]["requested_from"][0] += "&extra_filter=changed"
-    with pytest.raises(ValueError, match="unexpected historical request parameters"):
-        parse_station_product_availability(row)
+def test_decoder_skips_hydroportail_rows_while_validating_global_summary(document) -> None:
+    mixed = copy.deepcopy(document)
+    hydroportail_row = {
+        "code_station": "OTHER",
+        "product_id": "discharge_instantaneous",
+        "availability": "unknown",
+        "basis": "two_exact_windows_empty",
+        "status": "empty_in_both_history_windows",
+        "published_count_or_new_witness_points": 0,
+        "acquisitions": [],
+    }
+    mixed["pairs"].append(hydroportail_row)
+    mixed["summary"] = {
+        "available": 1,
+        "by_status": {"available": 1, "empty_in_both_history_windows": 1},
+        "pairs": 2,
+        "stations": 2,
+        "unknown": 1,
+    }
+    decoded = decode_availability(json.dumps(mixed))
+    assert len(decoded.pairs) == 1
+    assert decoded.pairs[0].product_id == "discharge_daily_mean"
+    assert decoded.summary.pairs == 1
+    assert decoded.summary.stations == 1
+    assert decoded.summary.available == 1
+    assert decoded.summary.unknown == 0
+    assert dict(decoded.summary.by_status) == {"available": 1}
+
+    bad_summary = copy.deepcopy(mixed)
+    bad_summary["summary"]["unknown"] = 0
+    with pytest.raises(ValueError, match="availability ledger accounting mismatch"):
+        decode_availability(json.dumps(bad_summary))
+
+    duplicate_skipped = copy.deepcopy(mixed)
+    duplicate_skipped["pairs"].append(copy.deepcopy(hydroportail_row))
+    duplicate_skipped["summary"]["pairs"] = 3
+    duplicate_skipped["summary"]["unknown"] = 2
+    duplicate_skipped["summary"]["by_status"]["empty_in_both_history_windows"] = 2
+    with pytest.raises(ValueError, match="duplicate station/product"):
+        decode_availability(json.dumps(duplicate_skipped))
 
 
 def test_ledger_requires_explicit_build_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

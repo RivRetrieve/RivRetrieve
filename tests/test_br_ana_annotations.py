@@ -17,7 +17,6 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-from rivretrieve._internal.authentication import ExchangeSpec
 from rivretrieve._internal.engine import (
     Payload,
     RowsSchema,
@@ -38,6 +37,7 @@ from rivretrieve._internal.providers.br_ana.annotations import (
 )
 from rivretrieve._internal.providers.br_ana.config import BrAnaDailySourceCoordinates, config
 from rivretrieve._internal.providers.br_ana.parse import parse
+from rivretrieve._internal.providers.br_ana.plugin import ANA_EXCHANGE_SPEC
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from rivretrieve._internal.source_annotations import CATALOG_SCHEMA, OBSERVATION_STRUCTURAL_SCHEMA, AnnotationScope
 from rivretrieve._internal.source_series import OutcomeStatus
@@ -421,7 +421,7 @@ def test_br_ana_public_fetch_cache_reuse_refresh_and_bundle_roundtrip(
         cota_body: bytes = json.dumps(cota_initial).encode()
 
         def send(self, request: TransportRequest) -> TransportResponse:
-            if request.url == ExchangeSpec.ana().exchange_url:
+            if request.url == ANA_EXCHANGE_SPEC.exchange_url:
                 self.exchange_calls += 1
 
                 def token_sender(req: TransportRequest, timeout_seconds: float) -> tuple[bytes, int, str]:
@@ -525,7 +525,7 @@ def test_br_ana_recorded_daily_replay_emits_annotations(
 
     class _ReplayWrapper:
         def send(self, request: TransportRequest) -> TransportResponse:
-            if request.url == ExchangeSpec.ana().exchange_url:
+            if request.url == ANA_EXCHANGE_SPEC.exchange_url:
                 return HttpClient(
                     sender=lambda req, timeout: (
                         b'{"items":{"tokenautenticacao":"protocol-bearer-sentinel"}}',
@@ -600,7 +600,7 @@ def test_br_ana_recorded_telemetry_replay_emits_annotations(
 
     class _ReplayWrapper:
         def send(self, request: TransportRequest) -> TransportResponse:
-            if request.url == ExchangeSpec.ana().exchange_url:
+            if request.url == ANA_EXCHANGE_SPEC.exchange_url:
                 return HttpClient(
                     sender=lambda req, timeout: (
                         b'{"items":{"tokenautenticacao":"protocol-bearer-sentinel"}}',

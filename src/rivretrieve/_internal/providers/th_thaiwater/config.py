@@ -24,6 +24,8 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import SeriesMapping
 
+from .plugin import PROVIDER_ID
+
 
 @dataclass(frozen=True, slots=True)
 class ThThaiWaterGraphRoute:
@@ -83,14 +85,14 @@ _GRAPH_EVIDENCE = (
 
 SERIES_MAPPINGS = {
     "discharge_reported": SeriesMapping(
-        "th_thaiwater/discharge",
+        f"{PROVIDER_ID}/discharge",
         "discharge",
         "m3/s",
         "m3/s",
         evidence=(*_GRAPH_EVIDENCE, "graph_data.discharge: ปริมาณน้ำท่า (ม.3/วิ.) / m3/second"),
     ),
     "stage_reported": SeriesMapping(
-        "th_thaiwater/value",
+        f"{PROVIDER_ID}/value",
         "stage",
         "m",
         "m",

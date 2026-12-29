@@ -106,7 +106,7 @@ class InventoryCapture(BaseModel):
 
     @model_validator(mode="after")
     def closed_population(self) -> InventoryCapture:
-        from rivretrieve._internal.providers.br_ana.inventory import BRAZILIAN_UNITS, INVENTORY_URL
+        from .inventory import BRAZILIAN_UNITS, INVENTORY_URL
 
         expected: set[tuple[str, str, str | int]] = {
             (INVENTORY_URL, "Unidade Federativa", uf) for uf in BRAZILIAN_UNITS
@@ -138,7 +138,7 @@ def read_capture_record(path: Path) -> InventoryCapture:
 
 def verify_materialization(capture: InventoryCapture, recordings: tuple[RecordingEnvelope, ...]) -> NativeTable:
     """Rebuild all retained source rows and compare exact acquisition and native identities."""
-    from rivretrieve._internal.providers.br_ana.inventory import materialize_inventory, native_table_semantic_digest
+    from .inventory import materialize_inventory, native_table_semantic_digest
 
     if len(recordings) != len(capture.responses):
         raise FatalContractError("ANA inventory capture response count mismatch")
@@ -190,7 +190,7 @@ def verify_materialization(capture: InventoryCapture, recordings: tuple[Recordin
 
 def verify_native_identity(capture: InventoryCapture, native_bytes: bytes, table: NativeTable) -> None:
     """Verify the committed native bytes and semantic frame before offline publication."""
-    from rivretrieve._internal.providers.br_ana.inventory import native_table_semantic_digest
+    from .inventory import native_table_semantic_digest
 
     counts = (
         table.data.height,
@@ -247,7 +247,7 @@ def parse_adopted_telemetry_evidence(
     recording_repository_path: str,
 ) -> AdoptedTelemetryEvidence:
     """Source materials → documented adopted units and bounded observed availability (pure)."""
-    from rivretrieve._internal.providers.br_ana.config import BrAnaSourceCoordinates, config
+    from .config import BrAnaSourceCoordinates, config
 
     metadata = json.loads(documentation_metadata)
     material = metadata["publisher_material"]
@@ -371,7 +371,7 @@ def parse_conventional_daily_evidence(
     """Reviewed DocumentaryMaterial × RecordingEnvelope → ConventionalDailyEvidence (pure)."""
     from calendar import monthrange
 
-    from rivretrieve._internal.providers.br_ana.config import BrAnaDailySourceCoordinates, config
+    from .config import BrAnaDailySourceCoordinates, config
 
     if set(documents) != set(_DAILY_DEFINITION_DIGESTS) or any(
         hashlib.sha256(documents[name]).hexdigest() != digest for name, digest in _DAILY_DEFINITION_DIGESTS.items()

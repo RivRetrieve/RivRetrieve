@@ -28,11 +28,6 @@ from rivretrieve._internal.providers.registration import CatalogueOnly
 
 BOUNDARIES = "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_countries.zip"
 _LEGACY_PROVIDER_COUNTRY = {
-    "ba_fhmzbih": "BIH",
-    "br_ana": "BRA",
-    "fr_hubeau": "FRA",
-    "fr_hydroportail": "FRA",
-    "th_thaiwater": "THA",
     "usgs_nwis": "USA",
 }
 

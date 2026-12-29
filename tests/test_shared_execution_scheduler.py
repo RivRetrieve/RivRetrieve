@@ -1382,7 +1382,14 @@ def test_scheduler_and_credential_exchange_401_refresh_does_not_deadlock() -> No
     clock = _ThreadClock(10.0)
     cancel_event = threading.Event()
     origin = "https://www.ana.gov.br"
-    spec = ExchangeSpec.ana()
+    spec = ExchangeSpec(
+        exchange_url="https://www.ana.gov.br/oauth/v1",
+        token_json_path=("items", "tokenautenticacao"),
+        output_scheme="Bearer",
+        lifetime_seconds=3600,
+        refresh_after_seconds=3300,
+        allowed_data_origin=origin,
+    )
 
     state_lock = threading.Lock()
     current_in_flight = 0
@@ -1520,7 +1527,14 @@ def test_scheduler_and_credential_exchange_auth_retry_503_does_not_deadlock(max_
     clock = _ThreadClock(10.0)
     cancel_event = threading.Event()
     origin = "https://www.ana.gov.br"
-    spec = ExchangeSpec.ana()
+    spec = ExchangeSpec(
+        exchange_url="https://www.ana.gov.br/oauth/v1",
+        token_json_path=("items", "tokenautenticacao"),
+        output_scheme="Bearer",
+        lifetime_seconds=3600,
+        refresh_after_seconds=3300,
+        allowed_data_origin=origin,
+    )
 
     state_lock = threading.Lock()
     current_in_flight = 0
@@ -1669,7 +1683,14 @@ def test_credential_exchange_valid_cache_hit_keeps_pregranted_lease() -> None:
     cache = ExchangeTokenCache()
     clock = _ThreadClock(10.0)
     origin = "https://www.ana.gov.br"
-    spec = ExchangeSpec.ana()
+    spec = ExchangeSpec(
+        exchange_url="https://www.ana.gov.br/oauth/v1",
+        token_json_path=("items", "tokenautenticacao"),
+        output_scheme="Bearer",
+        lifetime_seconds=3600,
+        refresh_after_seconds=3300,
+        allowed_data_origin=origin,
+    )
 
     def sender(request: TransportRequest, timeout: float) -> SenderResponse:
         if request.url == spec.exchange_url:

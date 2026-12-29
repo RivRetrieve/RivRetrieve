@@ -29,12 +29,14 @@ from rivretrieve._internal.catalogue_origins import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.br_ana.capture import (
+
+from .capture import (
     AdoptedTelemetryEvidence,
     ConventionalDailyEvidence,
     InventoryCapture,
 )
-from rivretrieve._internal.providers.br_ana.config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates, config
+from .config import BrAnaDailySourceCoordinates, BrAnaSourceCoordinates, config
+from .plugin import PROVIDER_ID
 
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
@@ -135,7 +137,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 )
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("br_ana")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("codigoestacao")),
     "latitude": Field(NativeColumn("Latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("Longitude"), FloatConversion()),
@@ -372,7 +374,7 @@ def build_acquisition_provenance(capture: InventoryCapture) -> AcquisitionProven
     )
     return AcquisitionProvenance(
         schema_version=2,
-        provider_id="br_ana",
+        provider_id=str(PROVIDER_ID),
         native_table=capture.native_table,
         fact_universe=(*CATALOGUE_FACT_UNIVERSE, *source_facts, "source.ana.horizontal_crs"),
         source_records=(terms, inventory),

@@ -20,8 +20,8 @@ from rivretrieve._internal.observations import ObservationProvenance, ReceiptMod
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.br_ana import parse as br_ana_parse
 from rivretrieve._internal.providers.br_ana.config import config
-from rivretrieve._internal.providers.br_ana.declaration import declaration
 from rivretrieve._internal.providers.br_ana.fetch import BrAnaRequestPlanner
+from rivretrieve._internal.providers.br_ana.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import (
@@ -165,15 +165,15 @@ class _AnaTransport:
 
 
 def test_br_ana_declares_request_planner() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert hasattr(declaration.observations.stages, "request_planner")
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert hasattr(PLUGIN.observations.stages, "request_planner")
 
 
 def test_br_ana_six_products_take_three_gets_three_decodes_and_preserve_annotations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     loads_calls = 0
     real_loads = br_ana_parse.json.loads
 
@@ -226,8 +226,8 @@ def test_br_ana_six_products_take_three_gets_three_decodes_and_preserve_annotati
 def test_br_ana_isolates_malformed_telemetry_and_daily_variants_and_absent_consistency(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     loads_calls = 0
     real_loads = br_ana_parse.json.loads
 
@@ -282,8 +282,8 @@ def test_br_ana_isolates_malformed_telemetry_and_daily_variants_and_absent_consi
 
 
 def test_br_ana_isolates_endpoint_transport_failure_to_its_consumers() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    stages = declaration.observations.stages
+    assert isinstance(PLUGIN.observations, LiveStages)
+    stages = PLUGIN.observations.stages
     transport = _AnaTransport(fail_endpoint="HidroSerieCotas")
     res = driver_module.drive(
         ObservationRequest(

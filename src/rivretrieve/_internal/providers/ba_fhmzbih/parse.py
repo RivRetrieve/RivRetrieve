@@ -14,18 +14,20 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, Rows, RowsSchema, WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import (
     UnsupportedSourceStructureError,
     build_native_frame,
     parse_mapped_series,
 )
-from rivretrieve._internal.providers.ba_fhmzbih.config import (
+from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries, RetrievalOutcome, SeriesWindow, stable_id
+
+from .config import (
     SERIES_MAPPINGS,
     BaFhmzbihMetadataCoordinates,
     BaFhmzbihSourceCoordinates,
 )
-from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries, RetrievalOutcome, SeriesWindow, stable_id
+from .plugin import PROVIDER_ID
 
 
 def resolve_metadata_groups(content: bytes, stations: tuple[str, ...]) -> tuple[dict[str, str], dict[str, str]]:
@@ -79,7 +81,7 @@ def _metadata_failure(
         severity="error",
         code="source.unsupported_structure",
         message=reason,
-        provider_id=ProviderId("ba_fhmzbih"),
+        provider_id=PROVIDER_ID,
         details={"station_id": station, "product_id": product},
     )
     return outcome, issue
@@ -205,7 +207,7 @@ def _issue(code: str, message: str, station: str, count: int) -> Issue:
         code=code,
         message=message,
         details={"station_id": station, "row_count": count},
-        provider_id=ProviderId("ba_fhmzbih"),
+        provider_id=PROVIDER_ID,
     )
 
 
@@ -215,7 +217,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
         issues = []
         for station, product in payload.station_products:
             if product not in provider_config.products:
-                raise FatalContractError("ba_fhmzbih metadata payload has an undeclared product")
+                raise FatalContractError(f"{PROVIDER_ID} metadata payload has an undeclared product")
             try:
                 metadata_groups(payload.content, (station,))
             except UnsupportedSourceStructureError as error:
@@ -226,7 +228,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     return parse_mapped_series(
         payload,
         provider_config,
-        provider="ba_fhmzbih",
+        provider=str(PROVIDER_ID),
         mappings=SERIES_MAPPINGS,
         native_parse=_parse_native,
         coverage="observations",

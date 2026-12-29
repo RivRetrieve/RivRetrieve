@@ -22,6 +22,8 @@ from rivretrieve._internal.catalogues.native import RETRIEVED_AT_DTYPE, NativeTa
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField, merge_scoped_station_metadata
 from rivretrieve._internal.issues import FatalContractError
 
+from .plugin import PROVIDER_ID
+
 SITE_ENDPOINT = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/referentiel/sites"
 SITE_FACT = "source.station.hubeau_site_metadata"
 HYDROMETRY_SCOPE = "hydrometrie/referentiel/stations"
@@ -397,4 +399,4 @@ def project_station_metadata(
             else matched.filter(pl.col("source_endpoint") == scope)
         )
         scoped_sources.append((scope, NativeTable(partition), origin, selected))
-    return merge_scoped_station_metadata("fr_hubeau", stations, scoped_sources, include_source_scopes=True)
+    return merge_scoped_station_metadata(str(PROVIDER_ID), stations, scoped_sources, include_source_scopes=True)

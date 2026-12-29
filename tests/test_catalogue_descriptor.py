@@ -87,9 +87,7 @@ def _inputs(provider: str):
     else:
         module = importlib.import_module(f"rivretrieve._internal.providers.{provider}.origins")
         origins = (
-            (module.HYDROMETRY_STATION_CATALOGUE_ORIGINS, module.TEMPERATURE_STATION_CATALOGUE_ORIGINS)
-            if provider == "fr_hubeau"
-            else (module.MODERN_STATION_CATALOGUE_ORIGINS,)
+            (module.MODERN_STATION_CATALOGUE_ORIGINS,)
             if provider == "usgs_nwis"
             else (module.STATION_CATALOGUE_ORIGINS,)
         )

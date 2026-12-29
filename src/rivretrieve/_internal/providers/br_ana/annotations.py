@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 BR_ANA_SWAGGER_URL = "https://www.ana.gov.br/hidrowebservice/swagger-ui/index.html"
 BR_ANA_MANUAL_URL = (
     "https://www.gov.br/ana/pt-br/assuntos/monitoramento-e-eventos-criticos/"
@@ -11,8 +13,8 @@ BR_ANA_MANUAL_URL = (
 )
 
 BR_ANA_DAILY_COTAS_SCHEMA = AnnotationSchema(
-    schema_id="br_ana.daily_cotas",
-    provider_id="br_ana",
+    schema_id=f"{PROVIDER_ID}.daily_cotas",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -31,8 +33,8 @@ BR_ANA_DAILY_COTAS_SCHEMA = AnnotationSchema(
 )
 
 BR_ANA_DAILY_VAZAO_SCHEMA = AnnotationSchema(
-    schema_id="br_ana.daily_vazao",
-    provider_id="br_ana",
+    schema_id=f"{PROVIDER_ID}.daily_vazao",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -51,8 +53,8 @@ BR_ANA_DAILY_VAZAO_SCHEMA = AnnotationSchema(
 )
 
 BR_ANA_TELEMETRY_COTA_SCHEMA = AnnotationSchema(
-    schema_id="br_ana.telemetry_cota",
-    provider_id="br_ana",
+    schema_id=f"{PROVIDER_ID}.telemetry_cota",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -65,8 +67,8 @@ BR_ANA_TELEMETRY_COTA_SCHEMA = AnnotationSchema(
 )
 
 BR_ANA_TELEMETRY_VAZAO_SCHEMA = AnnotationSchema(
-    schema_id="br_ana.telemetry_vazao",
-    provider_id="br_ana",
+    schema_id=f"{PROVIDER_ID}.telemetry_vazao",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(

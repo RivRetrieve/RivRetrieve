@@ -2,12 +2,14 @@
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 FR_HUBEAU_HYDROMETRIE_URL = "https://hubeau.eaufrance.fr/page/api-hydrometrie"
 FR_HUBEAU_TEMPERATURE_URL = "https://hubeau.eaufrance.fr/page/api-temperature-continu"
 
 FR_HUBEAU_OBS_ELAB_SCHEMA = AnnotationSchema(
-    schema_id="fr_hubeau.obs_elab",
-    provider_id="fr_hubeau",
+    schema_id=f"{PROVIDER_ID}.obs_elab",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -50,8 +52,8 @@ FR_HUBEAU_OBS_ELAB_SCHEMA = AnnotationSchema(
 )
 
 FR_HUBEAU_TEMPERATURE_SCHEMA = AnnotationSchema(
-    schema_id="fr_hubeau.temperature_chronique",
-    provider_id="fr_hubeau",
+    schema_id=f"{PROVIDER_ID}.temperature_chronique",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(

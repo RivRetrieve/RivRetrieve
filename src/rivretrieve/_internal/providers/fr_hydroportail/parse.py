@@ -20,13 +20,15 @@ from rivretrieve._internal.provider_series import (
     build_native_frame,
     parse_mapped_series,
 )
-from rivretrieve._internal.providers.fr_hydroportail.annotations import FR_HYDROPORTAIL_SERIES_SCHEMA
-from rivretrieve._internal.providers.fr_hydroportail.config import (
+from rivretrieve._internal.source_series import ParsedSeries
+
+from .annotations import FR_HYDROPORTAIL_SERIES_SCHEMA
+from .config import (
     SERIES_MAPPINGS,
     FrHydroportailSourceCoordinates,
     series_mapping,
 )
-from rivretrieve._internal.source_series import ParsedSeries
+from .plugin import PROVIDER_ID
 
 _INT64_MIN = -(1 << 63)
 _INT64_MAX = (1 << 63) - 1
@@ -192,7 +194,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     return parse_mapped_series(
         payload,
         provider_config,
-        provider="fr_hydroportail",
+        provider=str(PROVIDER_ID),
         mappings={product: series_mapping(product, coordinates.variant) for product in SERIES_MAPPINGS},
         native_parse=_parse_native,
     )

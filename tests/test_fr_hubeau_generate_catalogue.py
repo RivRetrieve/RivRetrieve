@@ -40,7 +40,6 @@ from rivretrieve._internal.providers.fr_hubeau.origins import (
 )
 from rivretrieve._internal.providers.fr_hubeau.station_metadata import StationMetadataSources
 from tests._catalogue_projection import copy_catalogue_projection
-from tests.test_catalogue_origin_certification import _catalogue_recording_paths
 
 _TEST_DATA_DIR = Path("tests/test_data")
 _HYDRO_FIXTURE = _TEST_DATA_DIR / "fr_hubeau_metadata.json"
@@ -1332,170 +1331,6 @@ def test_committed_catalogue_preserves_source_controls_and_catalogue_consistency
     assert committed_provider == generator.build_provider_info(native["retrieved_at"].max().date())
 
 
-def test_source_response_rebuild_requires_explicit_reviewed_ledger(tmp_path):
-    import subprocess
-    import sys
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "rivretrieve._internal.providers.fr_hubeau.rebuild_catalogue",
-            "--evidence-root",
-            str(tmp_path / "inputs"),
-            "--build-inputs",
-            str(tmp_path / "build-inputs.json"),
-            "--out",
-            str(tmp_path / "output"),
-            "--capture-output",
-            str(tmp_path / "capture.json"),
-            "--revision",
-            "a" * 40,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 2
-    assert "--availability-ledger" in result.stderr
-    assert not (tmp_path / "output").exists()
-
-
-@pytest.mark.governing(
-    *_catalogue_recording_paths("fr_hubeau", scopes=("maintenance/catalogue/station_metadata/sources/fr_hubeau",)),
-    "src/rivretrieve/_internal/providers/fr_hubeau/catalogue/native.parquet",
-    "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz",
-    "maintenance/catalogue/fr_hubeau/inventory/native_capture.json",
-    "maintenance/catalogue/fr_hubeau/inventory/hydrometry-stations-2026-09-21.json.xz",
-    "maintenance/catalogue/fr_hubeau/inventory/temperature-stations-2026-09-21.json.xz",
-    "maintenance/catalogue/fr_hubeau/inventory/hydrometry-stations-2026-09-21.receipt.json",
-    "maintenance/catalogue/fr_hubeau/inventory/temperature-stations-2026-09-21.receipt.json",
-    full_verification=("fr_hubeau",),
-)
-def test_retained_station_responses_rebuild_exact_native_capture(
-    retained_evidence_root, catalogue_input_receipt, catalogue_build_inputs, tmp_path, monkeypatch
-):
-    """Source-response materialization is separate from the shared native-table build."""
-    from rivretrieve._internal.providers.fr_hubeau.generate_catalogue import NativeInventoryCapture
-    from rivretrieve._internal.providers.fr_hubeau.origins import (
-        SITE_METADATA_LINEAGE_SHA256,
-        SITE_METADATA_MANIFEST_SHA256,
-        SITE_METADATA_ROOT,
-    )
-    from rivretrieve._internal.providers.fr_hubeau.rebuild_catalogue import main
-    from rivretrieve._internal.providers.fr_hubeau.station_metadata import read_station_metadata_sources
-    from rivretrieve._internal.transport import HttpClient
-
-    def offline(*args, **kwargs):
-        pytest.fail("Retained source-response rebuild attempted network access")
-
-    monkeypatch.setattr(HttpClient, "send", offline)
-    inventory = retained_evidence_root / "maintenance/catalogue/fr_hubeau/inventory"
-    capture = NativeInventoryCapture.model_validate_json((inventory / "native_capture.json").read_bytes())
-    native = read_native_table(retained_evidence_root / CURRENT_NATIVE_PATH)
-    metadata_sources = read_station_metadata_sources(
-        retained_evidence_root,
-        input_receipt=catalogue_input_receipt,
-        site_root=SITE_METADATA_ROOT,
-        manifest_sha256=SITE_METADATA_MANIFEST_SHA256,
-        lineage_sha256=SITE_METADATA_LINEAGE_SHA256,
-    )
-    catalogue = build_catalogue(
-        native,
-        FRANCE_ORIGIN_DECLARATIONS,
-        _availability(retained_evidence_root),
-        native_capture=capture,
-        metadata_sources=metadata_sources,
-    )
-    selected = catalogue_build_inputs(catalogue.acquisition_provenance)
-    output = tmp_path / "catalogue"
-    capture_output = tmp_path / "native_capture.json"
-    receipt_path = tmp_path / "input-receipt.json"
-    receipt_path.write_text(catalogue_input_receipt.model_dump_json())
-    build_path = tmp_path / "build-inputs.json"
-    build_path.write_text(selected.model_dump_json())
-    assert (
-        main(
-            [
-                "--evidence-root",
-                str(retained_evidence_root),
-                "--availability-ledger",
-                str(inventory / "governing_evidence.json.xz"),
-                "--input-receipt",
-                str(receipt_path),
-                "--build-inputs",
-                str(build_path),
-                "--out",
-                str(output),
-                "--capture-output",
-                str(capture_output),
-                "--revision",
-                capture.native_table.revision,
-            ]
-        )
-        == 0
-    )
-    assert (output / "native.parquet").read_bytes() == (retained_evidence_root / CURRENT_NATIVE_PATH).read_bytes()
-    assert NativeInventoryCapture.model_validate_json(capture_output.read_bytes()) == capture
-    approved = Path(__file__).parents[1] / CURRENT_NATIVE_PATH.parent
-    for name in ("stations.parquet", "products.parquet", "station_products.parquet", "station_metadata.parquet"):
-        pl_testing.assert_frame_equal(pl.read_parquet(output / name), pl.read_parquet(approved / name))
-
-
-@pytest.mark.parametrize("alias", ["relative", "symlink", "checkout"])
-def test_source_response_rebuild_resolves_output_containment(tmp_path, monkeypatch, alias):
-    from rivretrieve._internal.providers.fr_hubeau.rebuild_catalogue import rebuild
-    from tests.test_catalogue_build_provenance import _build
-
-    inputs = tmp_path / "inputs"
-    inputs.mkdir()
-    monkeypatch.chdir(tmp_path)
-    output = tmp_path / "new-output"
-    capture = tmp_path / "capture.json"
-    if alias == "relative":
-        output = Path("inputs/../inputs/new-output")
-    elif alias == "symlink":
-        link = tmp_path / "alias"
-        link.symlink_to(inputs, target_is_directory=True)
-        capture = link / "new-capture.json"
-    else:
-        checkout = tmp_path / "checkout"
-        checkout.mkdir()
-        (checkout / ".git").write_text("synthetic checkout marker")
-        output = Path("checkout/new-output")
-    with pytest.raises(ValueError, match="outside source checkouts|separate from retained evidence"):
-        rebuild(
-            inputs,
-            inputs / "ledger.json.xz",
-            output,
-            capture,
-            "a" * 40,
-            build_inputs=_build(),
-            metadata_sources=StationMetadataSources({}, (), {}, {}),
-        )
-    assert not output.exists()
-    assert not capture.exists()
-
-
-def test_source_response_rebuild_allows_new_external_output_paths(tmp_path):
-    from rivretrieve._internal.providers.fr_hubeau.rebuild_catalogue import rebuild
-    from tests.test_catalogue_build_provenance import _build
-
-    inputs = tmp_path / "inputs"
-    inputs.mkdir()
-    # The new output path passes containment, then the missing required input fails.
-    with pytest.raises(FileNotFoundError, match="hydrometry-stations"):
-        rebuild(
-            inputs,
-            inputs / "ledger.json.xz",
-            tmp_path / "new" / "catalogue",
-            tmp_path / "new" / "capture.json",
-            "a" * 40,
-            build_inputs=_build(),
-            metadata_sources=StationMetadataSources({}, (), {}, {}),
-        )
-
-
 def test_canonical_publication_requires_selected_metadata_receipt_before_file_reads(tmp_path, capsys):
     with pytest.raises(SystemExit, match="2"):
         generator.main(
@@ -1524,7 +1359,6 @@ def test_synthetic_metadata_build_keeps_canonical_geometry_products_and_native_c
         RecordingReference,
         SemanticDigest,
     )
-    from rivretrieve._internal.providers.fr_hubeau.station_metadata import StationMetadataSources
 
     row = {
         "code_station": "H001",
@@ -1626,51 +1460,3 @@ def test_synthetic_metadata_build_keeps_canonical_geometry_products_and_native_c
     by_field = {entry["source_field"]: entry for entry in built.metadata_field_catalog if entry["source_field"]}
     assert by_field["altitude_site"]["source_unit"] is None
     assert by_field["altitude_ref_alti_station"]["source_unit"] == "m"
-
-
-def test_retained_rebuild_declares_complete_metadata_scope():
-    """The actual consumer requests one scope, never its individual site bodies."""
-    scope = "maintenance/catalogue/station_metadata/sources/fr_hubeau"
-    marks = test_retained_station_responses_rebuild_exact_native_capture.pytestmark
-    governing = [mark for mark in marks if mark.name == "governing"]
-    assert len(governing) == 1
-    assert scope in governing[0].args
-    assert not any(path.startswith(scope + "/") for path in governing[0].args)
-    assert governing[0].kwargs["full_verification"] == ("fr_hubeau",)
-
-
-@pytest.mark.parametrize(
-    "overlap", ["existing-output", "existing-capture", "capture-in-output", "ledger-output", "ledger-capture"]
-)
-def test_source_response_rebuild_preserves_inputs_and_existing_products(tmp_path, overlap):
-    from rivretrieve._internal.providers.fr_hubeau.rebuild_catalogue import rebuild
-    from tests.test_catalogue_build_provenance import _build
-
-    inputs = tmp_path / "inputs"
-    inputs.mkdir()
-    ledger = tmp_path / "ledger.json.xz"
-    ledger.write_bytes(b"original")
-    output = tmp_path / "output"
-    capture = tmp_path / "capture.json"
-    if overlap == "existing-output":
-        output.mkdir()
-        (output / "native.parquet").symlink_to(ledger)
-    elif overlap == "existing-capture":
-        capture.hardlink_to(ledger)
-    elif overlap == "capture-in-output":
-        capture = output / "native.parquet"
-    elif overlap == "ledger-output":
-        output = tmp_path
-    else:
-        capture = ledger
-    with pytest.raises(ValueError, match="new paths|must be separate|retained inputs"):
-        rebuild(
-            inputs,
-            ledger,
-            output,
-            capture,
-            "a" * 40,
-            build_inputs=_build(),
-            metadata_sources=StationMetadataSources({}, (), {}, {}),
-        )
-    assert ledger.read_bytes() == b"original"

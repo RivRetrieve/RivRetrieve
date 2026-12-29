@@ -586,7 +586,7 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
         supporting_inputs = {}
         supporting_declarations = (
             origins.station_metadata_supporting_inputs(provenance)
-            if provenance.provider_id in {"fr_hubeau", "usgs_nwis"}
+            if provenance.provider_id == "usgs_nwis"
             else origins.CATALOGUE_SUPPORTING_INPUTS
         )
         for fact, paths in supporting_declarations.items():
@@ -614,60 +614,9 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
             update={"inputs": tuple(item for item in receipt.inputs if item.consumer_path in consumed_paths)}
         )
         verify_retained_input_files(adopted, retained_evidence_root)
-        family, locations, verifier = _governing_support_locations(provenance, retained_evidence_root)
-        if locations:
-            from rivretrieve._internal.catalogues.inputs import select_catalogue_support
-
-            support = select_catalogue_support(
-                provenance,
-                receipt,
-                family=family,
-                locations=locations,
-                verifier_location=verifier,
-            )
-            result = type(result).model_validate({**result.model_dump(mode="python"), "support": support})
         return result
 
     return select
-
-
-def _governing_support_locations(provenance, root: Path):
-    """Resolve explicitly supplied reviewed ledger rows without opening source bodies."""
-    import csv
-    import json
-
-    provider = provenance.provider_id
-    paths = {}
-    if provider == "ba_fhmzbih":
-        ledger = json.loads(
-            (root / "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json").read_text()
-        )
-        for pair in ledger["pairs"]:
-            paths[f"workbook:{pair['station_no']}:{pair['product_id']}"] = (pair["response_file"],)
-        return provider, paths, ("verification/ba_fhmzbih/verify_evidence.py", "main")
-    if provider == "th_thaiwater":
-        with (
-            root / "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv"
-        ).open() as stream:
-            for row in csv.DictReader(stream):
-                locations = (row["evidence_body"], row["evidence_receipt"])
-                previous = paths.setdefault(row["request_id"], locations)
-                if previous != locations:
-                    pytest.fail("Public ThaiWater ledger has conflicting acquisition support locators.", pytrace=False)
-        return provider, paths, ("verification/th_thaiwater/verify_governing_evidence.py", "main")
-    if provider in {"fr_hubeau", "fr_hydroportail"}:
-        # The existing provider decoder has already selected the applicable
-        # ledger acquisitions and retained their exact material locators.
-        prefix = "availability_" if provider == "fr_hubeau" else "history_"
-        for source in provenance.source_records:
-            for acquisition in source.acquisitions:
-                if not acquisition.acquisition_id.startswith(prefix):
-                    continue
-                if acquisition.material is None:
-                    pytest.fail("French ledger acquisition has no exact source material locator.", pytrace=False)
-                paths[acquisition.acquisition_id] = (acquisition.material.filename,)
-        return "fr_hubeau", paths, ("verification/fr_hubeau/verify_governing_evidence.py", "main")
-    return "", {}, ("", "")
 
 
 @pytest.fixture

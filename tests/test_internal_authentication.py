@@ -79,10 +79,20 @@ class Scripted:
         )
 
 
+_SYNTHETIC_EXCHANGE_SPEC = ExchangeSpec(
+    exchange_url="https://www.ana.gov.br/oauth/v1",
+    token_json_path=("items", "tokenautenticacao"),
+    output_scheme="Bearer",
+    lifetime_seconds=3600,
+    refresh_after_seconds=3300,
+    allowed_data_origin="https://www.ana.gov.br",
+)
+
+
 def wrapper(actions):
     raw = Scripted(actions)
     clock = FakeClock()
-    spec = ExchangeSpec.ana()
+    spec = _SYNTHETIC_EXCHANGE_SPEC
     exchange_origin = "https://www.ana.gov.br"
     transport = CredentialExchangeTransport(
         raw,
@@ -119,10 +129,10 @@ def test_exchange_is_lazy_cached_refreshable_and_returns_only_ordered_redacted_t
     third = transport.send(data_request())
     assert len(third.prerequisite_calls) == 1
     assert [request.url for request in raw.requests] == [
-        ExchangeSpec.ana().exchange_url,
+        _SYNTHETIC_EXCHANGE_SPEC.exchange_url,
         data_request().url,
         data_request().url,
-        ExchangeSpec.ana().exchange_url,
+        _SYNTHETIC_EXCHANGE_SPEC.exchange_url,
         data_request().url,
     ]
     assert raw.requests[0].headers == {"Identificador": _IDENTIFIER, "Senha": _PASSWORD}
@@ -167,7 +177,7 @@ def test_programming_failure_is_fatal_without_secret_traceback_locals(stage, mon
         original_send = raw.send
 
         def send(request):
-            if stage == "exchange" or request.url != ExchangeSpec.ana().exchange_url:
+            if stage == "exchange" or request.url != _SYNTHETIC_EXCHANGE_SPEC.exchange_url:
                 return fail()
             return original_send(request)
 
@@ -636,7 +646,7 @@ def _shared_transport(
     password: str = _PASSWORD,
 ):
     raw = Scripted(actions)
-    spec = ExchangeSpec.ana()
+    spec = _SYNTHETIC_EXCHANGE_SPEC
     exchange_origin = "https://www.ana.gov.br"
     transport = CredentialExchangeTransport(
         raw,
@@ -670,10 +680,10 @@ def test_shared_token_cache_reuses_token_across_instances_and_isolates_credentia
     assert len(r1.prerequisite_calls) == 1
     assert r2.prerequisite_calls == ()
     assert len(r3.prerequisite_calls) == 1
-    assert [req.url for req in raw_first.requests] == [ExchangeSpec.ana().exchange_url, data_request().url]
+    assert [req.url for req in raw_first.requests] == [_SYNTHETIC_EXCHANGE_SPEC.exchange_url, data_request().url]
     assert [req.url for req in raw_second.requests] == [data_request().url]
     assert raw_second.requests[0].headers["Authorization"] == f"Bearer {_TOKEN}"
-    assert [req.url for req in raw_rotated.requests] == [ExchangeSpec.ana().exchange_url, data_request().url]
+    assert [req.url for req in raw_rotated.requests] == [_SYNTHETIC_EXCHANGE_SPEC.exchange_url, data_request().url]
     assert raw_rotated.requests[1].headers["Authorization"] == "Bearer SECOND-BEARER-TOKEN"
     for secret in (_IDENTIFIER, _PASSWORD, _TOKEN, "DIFFERENT-PASSWORD", "SECOND-BEARER-TOKEN"):
         assert secret not in repr(cache)
@@ -701,7 +711,7 @@ def test_cached_token_401_invalidates_refreshes_once_and_retries(unauthorized_mo
     assert len(retried.prerequisite_calls) == 1
     assert [req.url for req in raw_second.requests] == [
         data_request().url,
-        ExchangeSpec.ana().exchange_url,
+        _SYNTHETIC_EXCHANGE_SPEC.exchange_url,
         data_request().url,
     ]
     assert raw_second.requests[0].headers["Authorization"] == f"Bearer {_TOKEN}"
@@ -720,13 +730,13 @@ def test_fresh_token_401_evicts_cache_without_infinite_retry_or_secret_leak() ->
     first, raw_first = _shared_transport([(_AUTH_BODY, 200), (b"Unauthorized", 401, "text/plain")], cache, clock)
     response = first.send(data_request())
     assert response.status_code == 401
-    assert [req.url for req in raw_first.requests] == [ExchangeSpec.ana().exchange_url, data_request().url]
+    assert [req.url for req in raw_first.requests] == [_SYNTHETIC_EXCHANGE_SPEC.exchange_url, data_request().url]
 
     # Cache entry was evicted so the next transport performs a fresh exchange.
     second, raw_second = _shared_transport([(_AUTH_BODY, 200), (b'{"data":2}', 200)], cache, clock)
     ok = second.send(data_request())
     assert ok.status_code == 200
-    assert [req.url for req in raw_second.requests] == [ExchangeSpec.ana().exchange_url, data_request().url]
+    assert [req.url for req in raw_second.requests] == [_SYNTHETIC_EXCHANGE_SPEC.exchange_url, data_request().url]
 
 
 def test_shared_token_cache_single_flights_concurrent_cold_exchanges() -> None:
@@ -735,7 +745,7 @@ def test_shared_token_cache_single_flights_concurrent_cold_exchanges() -> None:
 
     cache = ExchangeTokenCache()
     clock = FakeClock()
-    spec = ExchangeSpec.ana()
+    spec = _SYNTHETIC_EXCHANGE_SPEC
     exchange_origin = "https://www.ana.gov.br"
     lock = threading.Lock()
     exchange_count = 0

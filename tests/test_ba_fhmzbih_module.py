@@ -2,7 +2,7 @@ import pytest
 
 import rivretrieve as rr
 from rivretrieve._internal.engine import UnknownTemporalSupport
-from rivretrieve._internal.providers.ba_fhmzbih.declaration import declaration
+from rivretrieve._internal.providers.ba_fhmzbih.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from tests._catalogue import catalogue_path, catalogue_reader, provider_info
 
@@ -10,7 +10,7 @@ from tests._catalogue import catalogue_path, catalogue_reader, provider_info
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_ba_fhmzbih_catalogue_and_live_declaration():
     assert "ba_fhmzbih" in rr.providers().get_column("provider_id").to_list()
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
     assert catalogue_reader("ba_fhmzbih").read_stations().data.height == 60
     products = catalogue_reader("ba_fhmzbih").read_products().data
     assert catalogue_reader("ba_fhmzbih").read_station_products().data.height == 180
@@ -19,7 +19,7 @@ def test_ba_fhmzbih_catalogue_and_live_declaration():
     }
     assert all(
         isinstance(product.semantics, UnknownTemporalSupport)
-        for product in declaration.observations.stages.config.products.values()
+        for product in PLUGIN.observations.stages.config.products.values()
     )
     assert set(rr.products("ba_fhmzbih")) == {
         "discharge_reported",
