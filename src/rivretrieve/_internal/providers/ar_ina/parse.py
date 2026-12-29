@@ -10,20 +10,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.ar_ina.annotations import AR_INA_SERIES_SCHEMA
-from rivretrieve._internal.providers.ar_ina.config import (
-    ArInaSeriesLookupCoordinates,
-    ArInaSourceCoordinates,
-)
-from rivretrieve._internal.providers.ar_ina.series import (
-    SPECS_BY_PRODUCT_ID,
-    SeriesProductSpec,
-    source_series,
-    validate_observation_row,
-    validate_series_record_metadata,
-)
 from rivretrieve._internal.source_annotations import (
     SERIES_STRUCTURAL_SCHEMA,
     AnnotationBundle,
@@ -43,7 +31,20 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("ar_ina")
+from .annotations import AR_INA_SERIES_SCHEMA
+from .config import (
+    ArInaSeriesLookupCoordinates,
+    ArInaSourceCoordinates,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import (
+    SPECS_BY_PRODUCT_ID,
+    SeriesProductSpec,
+    source_series,
+    validate_observation_row,
+    validate_series_record_metadata,
+)
+
 _SOURCE_ZONE = "+00:00"
 
 
@@ -176,25 +177,25 @@ def resolve_series_lookup(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one INA Alerta5 series-lookup or observation payload with bounded failure scope."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("ar_ina payload must identify exactly one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must identify exactly one station-product pair")
     station, product = payload.station_products[0]
     configured = _validated_configured_coordinates(product, provider_config)
     payload_coords = payload.source_coordinates.value
 
     if isinstance(payload_coords, ArInaSeriesLookupCoordinates):
         if (payload_coords.var_id, payload_coords.proc_id) != (configured.var_id, configured.proc_id):
-            raise FatalContractError("ar_ina lookup payload coordinates contradict configured product")
+            raise FatalContractError(f"{_PROVIDER_ID} lookup payload coordinates contradict configured product")
     elif isinstance(payload_coords, ArInaSourceCoordinates):
         if (payload_coords.var_id, payload_coords.proc_id) != (configured.var_id, configured.proc_id):
-            raise FatalContractError("ar_ina observation payload coordinates contradict configured product")
+            raise FatalContractError(f"{_PROVIDER_ID} observation payload coordinates contradict configured product")
         if payload_coords.published_series_id is None:
-            raise FatalContractError("ar_ina observation payload requires a resolved published_series_id")
+            raise FatalContractError(f"{_PROVIDER_ID} observation payload requires a resolved published_series_id")
     else:
-        raise FatalContractError(f"ar_ina payload has unsupported coordinate type: {type(payload_coords)!r}")
+        raise FatalContractError(f"{_PROVIDER_ID} payload has unsupported coordinate type: {type(payload_coords)!r}")
 
     spec = SPECS_BY_PRODUCT_ID.get(str(product))
     if spec is None:
-        raise FatalContractError(f"ar_ina product lacks series specification: {product}")
+        raise FatalContractError(f"{_PROVIDER_ID} product lacks series specification: {product}")
 
     window = SeriesWindow(
         start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
@@ -203,7 +204,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     scope = payload.scope or SeriesScope(
-        provider_ids=("ar_ina",),
+        provider_ids=(str(_PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -219,9 +220,9 @@ def _validated_configured_coordinates(product: ProductId, provider_config: Provi
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"ar_ina product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{_PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(configured, ArInaSourceCoordinates):
-        raise FatalContractError(f"ar_ina product has invalid configured coordinates: {product}")
+        raise FatalContractError(f"{_PROVIDER_ID} product has invalid configured coordinates: {product}")
     return configured
 
 
@@ -237,7 +238,7 @@ def _parse_series_lookup(
 ) -> ParsedSeries:
     evidence = f"source-call:{payload.acquisition_id}"
     unrestricted_scope = SeriesScope(
-        provider_ids=("ar_ina",),
+        provider_ids=(str(_PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )

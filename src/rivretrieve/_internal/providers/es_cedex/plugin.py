@@ -1,16 +1,17 @@
-"""provider declaration : PackagedCatalogue × BulkStore → DeclaredProvider."""
+"""Spain MITECO & CEDEX Anuario de Aforos runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
 from rivretrieve._internal.providers.registration import (
     BulkCompileRequest,
     BulkDownloadRequest,
     BulkStore,
     DownloadedBulkArtifact,
-    ProviderDeclaration,
 )
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
@@ -18,18 +19,19 @@ if TYPE_CHECKING:
     from rivretrieve._internal.engine import ProviderConfig
     from rivretrieve._internal.store import ValidatedStore
 
-_CATALOGUE_DIR = Path(__file__).with_name("catalogue")
+PROVIDER_ID: Final[ProviderId] = ProviderId("es_cedex")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.cedex_portal"
 
 
 def _load_config() -> ProviderConfig:
-    from rivretrieve._internal.providers.es_cedex.config import config
+    from .config import config
 
     return config
 
 
 def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...]:
     """Adapt the shared bulk request to Spain CEDEX's 10-basin Anuario de Aforos CSV snapshot."""
-    from rivretrieve._internal.providers.es_cedex import bulk
+    from . import bulk
 
     return bulk.download_es_cedex_history(
         request.destination,
@@ -43,7 +45,7 @@ def _download(request: BulkDownloadRequest) -> tuple[DownloadedBulkArtifact, ...
 
 def _compile(request: BulkCompileRequest) -> ValidatedStore:
     """Adapt the shared compile request to Spain CEDEX's 20-artifact compile request."""
-    from rivretrieve._internal.providers.es_cedex import bulk
+    from . import bulk
 
     if request.source_vintage is not None:
         raise ValueError("Spain CEDEX compilation does not support dated source_vintage values")
@@ -60,7 +62,7 @@ def _compile(request: BulkCompileRequest) -> ValidatedStore:
 
 
 _CEDEX_PORTAL_POLICY = PublisherServicePolicy(
-    service_id="es_cedex.cedex_portal",
+    service_id=SERVICE_ID,
     host_origins=("https://ceh.cedex.es",),
     operations=("bulk_index", "bulk_download", "catalogue_capture"),
     recommendations=OperatingRecommendation(
@@ -80,8 +82,10 @@ _CEDEX_PORTAL_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
-    catalogue=_CATALOGUE_DIR,
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("ESP",),
+    catalogue=Path(__file__).with_name("catalogue"),
     observations=BulkStore(
         config_loader=_load_config,
         download=_download,

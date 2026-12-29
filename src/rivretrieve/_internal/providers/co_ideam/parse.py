@@ -12,15 +12,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.co_ideam.annotations import CO_IDEAM_S3_SCHEMA
-from rivretrieve._internal.providers.co_ideam.config import CoIdeamS3CsvCoordinates
-from rivretrieve._internal.providers.co_ideam.series import (
-    CSV_HEADER,
-    SPECS_BY_ETIQUETA,
-    source_series,
-)
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -39,20 +32,24 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("co_ideam")
+from .annotations import CO_IDEAM_S3_SCHEMA
+from .config import CoIdeamS3CsvCoordinates
+from .plugin import PROVIDER_ID
+from .series import CSV_HEADER, SPECS_BY_ETIQUETA, source_series
+
 _TIMESTAMP_PATTERN = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$"
 
 
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one IDEAM S3 CSV payload while confining malformed publisher bytes to bounded failures."""
     if not payload.station_products:
-        raise FatalContractError("co_ideam payload requires at least one station-product pair")
+        raise FatalContractError(f"{PROVIDER_ID} payload requires at least one station-product pair")
     stations = {station for station, _ in payload.station_products}
     if len(stations) != 1:
-        raise FatalContractError("co_ideam payload must identify a single station")
+        raise FatalContractError(f"{PROVIDER_ID} payload must identify a single station")
     station_only = next(iter(stations))
     if len(station_only) != 10 or not station_only.isascii() or not station_only.isdigit():
-        raise FatalContractError(f"co_ideam station_id must be a canonical 10-digit ASCII code: {station_only!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a canonical 10-digit ASCII code: {station_only!r}")
 
     for _, product in payload.station_products:
         _validated_product_coordinates(payload.source_coordinates.value, product, provider_config)
@@ -108,7 +105,7 @@ def _parse_single_pair(payload: Payload, provider_config: ProviderConfig) -> Par
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     scope = payload.scope or SeriesScope(
-        provider_ids=("co_ideam",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -131,7 +128,7 @@ def _parse_single_pair(payload: Payload, provider_config: ProviderConfig) -> Par
             code="source.unsupported_structure",
             message=reason,
             details={"station_id": station, "product_id": str(product), "outcome_id": outcome.outcome_id},
-            provider_id=_PROVIDER_ID,
+            provider_id=PROVIDER_ID,
         )
         return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
@@ -144,13 +141,13 @@ def _validated_product_coordinates(
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"co_ideam product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(configured, CoIdeamS3CsvCoordinates):
-        raise FatalContractError(f"co_ideam configured product lacks CoIdeamS3CsvCoordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} configured product lacks CoIdeamS3CsvCoordinates: {product}")
     if not isinstance(payload_coords, CoIdeamS3CsvCoordinates):
-        raise FatalContractError(f"co_ideam payload has unsupported coordinate type: {type(payload_coords)!r}")
+        raise FatalContractError(f"{PROVIDER_ID} payload has unsupported coordinate type: {type(payload_coords)!r}")
     if payload_coords != configured:
-        raise FatalContractError("co_ideam payload coordinates contradict configured product")
+        raise FatalContractError(f"{PROVIDER_ID} payload coordinates contradict configured product")
     return configured
 
 

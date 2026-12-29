@@ -37,7 +37,7 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
-from rivretrieve._internal.providers.ar_ina.declaration import declaration as ar_ina_declaration
+from rivretrieve._internal.providers.ar_ina.plugin import PLUGIN as AR_INA_PLUGIN
 from rivretrieve._internal.providers.ar_ina.series import source_series as ar_ina_series
 from rivretrieve._internal.providers.ee_est.config import EstModelCoordinates, FHydroseireCoordinates
 from rivretrieve._internal.providers.ee_est.declaration import declaration as ee_est_declaration
@@ -343,8 +343,8 @@ def test_no_nve_retries_post_http_503_because_observations_are_replay_safe() -> 
 
 
 def test_ar_ina_optional_lookup_failure_emits_warning_while_observations_succeed() -> None:
-    assert isinstance(ar_ina_declaration.observations, LiveStages)
-    stages = ar_ina_declaration.observations.stages
+    assert isinstance(AR_INA_PLUGIN.observations, LiveStages)
+    stages = AR_INA_PLUGIN.observations.stages
     known_series = ar_ina_series(
         "8",
         "discharge_daily_mean",

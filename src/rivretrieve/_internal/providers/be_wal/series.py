@@ -39,12 +39,14 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.provider_series import SeriesMapping
 from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity, SourceSeries, stable_id
 
+from .plugin import PROVIDER_ID
+
 KIWIS_NAMESPACE = "KiWIS.ts_id"
 KIWIS_URL = "https://hydrometrie.wallonie.be/services/KiWIS/KiWIS"
-_ASSOCIATION_EVIDENCE = "catalogue:be_wal:source.station_product.kiwis_tslist"
-_FIELD_EVIDENCE = "catalogue:be_wal:source.series.fields"
-_TEMPORAL_EVIDENCE = "catalogue:be_wal:source.series.temporal_semantics"
-_VERTICAL_EVIDENCE = "catalogue:be_wal:source.series.stage_vertical_reference"
+_ASSOCIATION_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.kiwis_tslist"
+_FIELD_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.fields"
+_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.temporal_semantics"
+_VERTICAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.stage_vertical_reference"
 
 _CADENCES_FULL: tuple[
     tuple[str, str, Literal["PT1H", "P1D", "P1M", "P1Y"] | None, Literal["mean", "min", "max"] | None],
@@ -203,14 +205,14 @@ def validate_station_id(station_id: str) -> str:
         or station_id.strip() != station_id
         or any(ch in "/?#" or ch.isspace() for ch in station_id)
     ):
-        raise FatalContractError(f"be_wal station_id must be a canonical non-blank identifier: {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a canonical non-blank identifier: {station_id!r}")
     return station_id
 
 
 def validate_ts_id(ts_id: str) -> str:
     """Validate a KiWIS positive integer ``ts_id`` identifier string."""
     if not isinstance(ts_id, str) or not ts_id or not ts_id.isascii() or not ts_id.isdigit() or int(ts_id) <= 0:
-        raise FatalContractError(f"be_wal KiWIS ts_id must be a positive ASCII digit string: {ts_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} KiWIS ts_id must be a positive ASCII digit string: {ts_id!r}")
     return ts_id
 
 
@@ -219,7 +221,7 @@ def physical_facts(product_id: str) -> PhysicalFacts:
     """Return cached canonical PhysicalFacts for one Wallonia product."""
     spec = PRODUCT_BY_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported be_wal product {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
     return spec.series_mapping().physical_facts()
 
 
@@ -235,8 +237,8 @@ def source_series(
     validate_ts_id(ts_id)
     fact = physical_facts(product_id)
     return SourceSeries(
-        series_id=stable_id("be_wal", station_id, KIWIS_NAMESPACE, ts_id),
-        provider_id="be_wal",
+        series_id=stable_id(str(PROVIDER_ID), station_id, KIWIS_NAMESPACE, ts_id),
+        provider_id=str(PROVIDER_ID),
         station_id=station_id,
         product_id=product_id,
         identity=SourceIdentity(
@@ -254,7 +256,7 @@ def catalogue_product_rows() -> list[dict[str, object]]:
     """Build deterministic product catalogue rows matching `PRODUCT_CATALOG_SCHEMA`."""
     return [
         product_row(
-            provider_id="be_wal",
+            provider_id=str(PROVIDER_ID),
             product_id=spec.product_id,
             native_id=spec.native_id,
             facts=physical_facts(spec.product_id),
@@ -273,13 +275,13 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
     ).iter_rows():
         pair = (str(station_id), str(product_id))
         if pair in seen_pairs:
-            raise FatalContractError(f"Duplicate be_wal association for {pair!r}")
+            raise FatalContractError(f"Duplicate {PROVIDER_ID} association for {pair!r}")
         seen_pairs.add(pair)
         spec = PRODUCT_BY_ID.get(str(product_id))
         if spec is None:
-            raise FatalContractError(f"Unsupported be_wal product {product_id!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
         if str(ts_name) != spec.native_id:
-            raise FatalContractError(f"be_wal ts_name {ts_name!r} disagrees with {spec.native_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} ts_name {ts_name!r} disagrees with {spec.native_id!r}")
         ts_id_str = validate_ts_id(str(ts_id))
         mapping = spec.series_mapping(published_id=ts_id_str)
         descriptions.append(
@@ -297,4 +299,4 @@ def describe_associations(associations: pl.DataFrame) -> SourceDescriptions:
                 facts=(physical_facts(spec.product_id),),
             )
         )
-    return SourceDescriptions(provider_id="be_wal", descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))

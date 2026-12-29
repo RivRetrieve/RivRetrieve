@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 BG_NIMH_OPENDATA_URL = "https://info.meteo.bg/openData/river-runoff/"
 BG_NIMH_HYDRO_TABLE_URL = "https://hydro.bg/bg/t1.php?ime=&gr=data/&gn=tablRekiB2017"
 
 BG_NIMH_OBSERVATION_SCHEMA = AnnotationSchema(
-    schema_id="bg_nimh.daily_csv",
-    provider_id="bg_nimh",
+    schema_id=f"{PROVIDER_ID}.daily_csv",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(
@@ -48,8 +50,8 @@ BG_NIMH_OBSERVATION_SCHEMA = AnnotationSchema(
 )
 
 BG_NIMH_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="bg_nimh.series",
-    provider_id="bg_nimh",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(
         AnnotationField(

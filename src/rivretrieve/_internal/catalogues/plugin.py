@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -142,6 +143,7 @@ class CatalogueBuildPlugin:
     origins_declaration: tuple[str, str] | None = None
     metadata_fields_declaration: tuple[str, str] | None = None
     verify_inputs_for_publish: Callable[[PreparedCatalogueInputs, Path], None] | None = None
+    verify_metadata: Callable[[BuiltCatalogue, Mapping[str, bytes]], None] | None = None
 
     @property
     def resolved_archive_slug(self) -> str:
@@ -208,6 +210,8 @@ def validate_catalogue_build_plugin(
         )
     if not isinstance(value.evidence_scopes, EvidenceScopes):
         raise FatalContractError(f"Provider {value.provider_id} requires an EvidenceScopes declaration")
+    if value.verify_metadata is not None and not callable(value.verify_metadata):
+        raise FatalContractError(f"Provider {value.provider_id} verify_metadata hook must be callable")
     return value
 
 
@@ -233,6 +237,49 @@ def try_load_catalogue_plugin(provider_id: str) -> CatalogueBuildPlugin | None:
     if not has_catalogue_plugin(provider_id):
         return None
     return load_catalogue_plugin(provider_id)
+
+
+def selection_capture_supporting_inputs_resolver(
+    selection_path: str,
+    *,
+    require_receipt: bool = True,
+) -> Callable[[AcquisitionProvenance, Path, RetainedInputReceipt], Mapping[str, Sequence[str]]]:
+    """Build a supporting_inputs_resolver backed by capture receipts in a selected declaration."""
+
+    def _resolve(
+        provenance: AcquisitionProvenance,
+        evidence_root: Path,
+        receipt: RetainedInputReceipt,
+    ) -> Mapping[str, Sequence[str]]:
+        from rivretrieve._internal.catalogues.inputs import (
+            selected_supporting_inputs_from_captures,
+            verify_retained_input_files,
+        )
+
+        declaration = next(
+            (item for item in receipt.declaration_inputs if item.consumer_path == selection_path),
+            None,
+        )
+        if declaration is None:
+            raise FatalContractError(
+                f"{provenance.provider_id} build support requires selected declaration {selection_path!r}"
+            )
+        verify_retained_input_files(
+            receipt.model_copy(update={"inputs": (), "declaration_inputs": (declaration,), "support_inputs": ()}),
+            evidence_root,
+        )
+        selection = json.loads((evidence_root / selection_path).read_bytes())
+        if not isinstance(selection, dict) or not isinstance(selection.get("captures"), list):
+            raise FatalContractError(
+                f"{provenance.provider_id} selection declaration must be a JSON object with a captures list"
+            )
+        return selected_supporting_inputs_from_captures(
+            provenance,
+            selection["captures"],
+            require_receipt=require_receipt,
+        )
+
+    return _resolve
 
 
 def select_plugin_build_inputs(
@@ -301,6 +348,8 @@ def publish_catalogue_plugin(
             f"do not match declared extra_packaged_files {sorted(expected_extra)!r}"
         )
     metadata_fields = validated.resolve_station_metadata_fields(built.acquisition_provenance)
+    verifier = validated.verify_metadata
+    verify_metadata = (lambda metadata: verifier(built, metadata)) if verifier is not None else None
     return publish_catalogue_dir(
         Path(out_dir),
         provider_info=built.provider_info,
@@ -327,4 +376,5 @@ def publish_catalogue_plugin(
         builder_declaration=validated.builder_declaration,
         origins_declaration=validated.origins_declaration,
         metadata_fields_declaration=validated.metadata_fields_declaration,
+        verify_metadata=verify_metadata,
     )

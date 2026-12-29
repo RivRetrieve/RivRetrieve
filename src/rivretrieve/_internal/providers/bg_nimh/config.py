@@ -20,7 +20,9 @@ from rivretrieve._internal.engine import (
     ZoneValue,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.bg_nimh.series import PRODUCT_SPECS, SPECS_BY_CSV_COLUMN
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_SPECS, SPECS_BY_CSV_COLUMN
 
 _UNITS: dict[str, Unit] = {
     "m3/s": Unit.M3_S,
@@ -36,7 +38,7 @@ class BgNimhSourceCoordinates:
 
     def __post_init__(self) -> None:
         if self.csv_column not in SPECS_BY_CSV_COLUMN:
-            raise ValueError(f"Unsupported bg_nimh csv_column: {self.csv_column!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} csv_column: {self.csv_column!r}")
 
 
 @dataclass(frozen=True, slots=True)

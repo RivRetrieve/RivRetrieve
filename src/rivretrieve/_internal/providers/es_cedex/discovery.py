@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Final, Literal
 
+from .plugin import PROVIDER_ID
+
 CANONICAL_ORIGIN: Final[str] = "https://ceh.cedex.es"
 LEGACY_REDIRECT_ORIGIN: Final[str] = "https://ceh-flumen64.cedex.es"
 ANUARIO_BASE_PATH: Final[str] = "/anuarioaforos"
@@ -101,7 +103,7 @@ class _AnchorHrefExtractor(HTMLParser):
 
 def _extract_hrefs(content: bytes, label: str) -> list[str]:
     if not content or not content.strip():
-        raise ValueError(f"es_cedex {label} HTML body is empty")
+        raise ValueError(f"{PROVIDER_ID} {label} HTML body is empty")
     text = content.decode("iso-8859-1")
     parser = _AnchorHrefExtractor()
     parser.feed(text)
@@ -118,7 +120,7 @@ def _percent_decode_utf8(segment: str) -> str:
         if segment[pos] == "%":
             match = _HEX_RE.match(segment, pos)
             if match is None:
-                raise ValueError(f"es_cedex URL segment has malformed percent-encoding: {segment!r}")
+                raise ValueError(f"{PROVIDER_ID} URL segment has malformed percent-encoding: {segment!r}")
             raw.append(int(match.group(1), 16))
             pos += 3
         else:
@@ -127,7 +129,7 @@ def _percent_decode_utf8(segment: str) -> str:
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise ValueError(f"es_cedex URL segment is not valid UTF-8 percent-encoding: {segment!r}") from error
+        raise ValueError(f"{PROVIDER_ID} URL segment is not valid UTF-8 percent-encoding: {segment!r}") from error
 
 
 def _percent_encode_segment(segment: str) -> str:
@@ -158,19 +160,19 @@ def parse_demarcaciones_html(content: bytes) -> tuple[BasinIndexLink, ...]:
         if matched is not None:
             canonical_page, slug = matched
             if slug in found:
-                raise ValueError(f"es_cedex demarcaciones.asp contains duplicate link for basin {slug!r}")
+                raise ValueError(f"{PROVIDER_ID} demarcaciones.asp contains duplicate link for basin {slug!r}")
             encoded_page = _percent_encode_segment(canonical_page)
             found[slug] = BasinIndexLink(
                 basin_slug=slug,
                 url=f"{CANONICAL_ORIGIN}{ANUARIO_BASE_PATH}/{encoded_page}",
             )
         elif decoded.casefold().endswith("_csv.asp"):
-            raise ValueError(f"es_cedex demarcaciones.asp contains unexpected basin CSV page: {decoded!r}")
+            raise ValueError(f"{PROVIDER_ID} demarcaciones.asp contains unexpected basin CSV page: {decoded!r}")
 
     expected_slugs = set(EXPECTED_BASIN_INDEX_PAGES.values())
     missing = sorted(expected_slugs - set(found))
     if missing:
-        raise ValueError(f"es_cedex demarcaciones.asp is missing expected basin index pages: {missing!r}")
+        raise ValueError(f"{PROVIDER_ID} demarcaciones.asp is missing expected basin index pages: {missing!r}")
     return tuple(found[slug] for slug in sorted(found))
 
 
@@ -189,9 +191,9 @@ def normalize_cedex_csv_url(
     """
     cleaned = raw_href.strip().replace("\\", "/")
     if not cleaned:
-        raise ValueError("es_cedex CSV URL is empty")
+        raise ValueError(f"{PROVIDER_ID} CSV URL is empty")
     if "?" in cleaned or "#" in cleaned:
-        raise ValueError(f"es_cedex CSV URL must not contain query or fragment: {raw_href!r}")
+        raise ValueError(f"{PROVIDER_ID} CSV URL must not contain query or fragment: {raw_href!r}")
 
     lowered = cleaned.casefold()
     if lowered.startswith(f"{CANONICAL_ORIGIN}/"):
@@ -199,28 +201,30 @@ def normalize_cedex_csv_url(
     elif lowered.startswith(f"{LEGACY_REDIRECT_ORIGIN}/"):
         remainder = cleaned[len(LEGACY_REDIRECT_ORIGIN) :]
     else:
-        raise ValueError(f"es_cedex CSV URL has unsupported scheme or host: {raw_href!r}")
+        raise ValueError(f"{PROVIDER_ID} CSV URL has unsupported scheme or host: {raw_href!r}")
 
     segments = remainder.split("/")
     # Expect ['', 'anuarioaforos', 'anuario-YYYY-YYYY', '<BASIN>', '(estaf|afliq).csv']
     if len(segments) != 5 or segments[0] != "" or segments[1].casefold() != "anuarioaforos":
-        raise ValueError(f"es_cedex CSV URL has unexpected path structure: {raw_href!r}")
+        raise ValueError(f"{PROVIDER_ID} CSV URL has unexpected path structure: {raw_href!r}")
 
     edition_seg, basin_seg, filename_seg = segments[2], segments[3], segments[4]
     if any(seg in {"", ".", ".."} for seg in (edition_seg, basin_seg, filename_seg)):
-        raise ValueError(f"es_cedex CSV URL contains unsafe path segment: {raw_href!r}")
+        raise ValueError(f"{PROVIDER_ID} CSV URL contains unsafe path segment: {raw_href!r}")
 
     edition_match = _EDITION_SEGMENT_RE.fullmatch(edition_seg)
     if edition_match is None:
-        raise ValueError(f"es_cedex CSV URL has invalid edition segment {edition_seg!r}: {raw_href!r}")
+        raise ValueError(f"{PROVIDER_ID} CSV URL has invalid edition segment {edition_seg!r}: {raw_href!r}")
     start_year, end_year = int(edition_match.group(1)), int(edition_match.group(2))
     if end_year != start_year + 1:
-        raise ValueError(f"es_cedex CSV URL edition years are not consecutive ({start_year}-{end_year}): {raw_href!r}")
+        raise ValueError(
+            f"{PROVIDER_ID} CSV URL edition years are not consecutive ({start_year}-{end_year}): {raw_href!r}"
+        )
     edition = f"{start_year}-{end_year}"
 
     decoded_filename = _percent_decode_utf8(filename_seg)
     if decoded_filename not in _TARGET_TABLES:
-        raise ValueError(f"es_cedex CSV URL does not target estaf.csv or afliq.csv: {raw_href!r}")
+        raise ValueError(f"{PROVIDER_ID} CSV URL does not target estaf.csv or afliq.csv: {raw_href!r}")
     table: Literal["afliq", "estaf"] = "afliq" if decoded_filename == "afliq.csv" else "estaf"
 
     decoded_basin = _percent_decode_utf8(basin_seg).strip()
@@ -231,15 +235,15 @@ def normalize_cedex_csv_url(
         or "\\" in decoded_basin
         or any(ord(ch) < 32 or ord(ch) == 127 for ch in decoded_basin)
     ):
-        raise ValueError(f"es_cedex CSV URL has invalid basin segment {basin_seg!r}: {raw_href!r}")
+        raise ValueError(f"{PROVIDER_ID} CSV URL has invalid basin segment {basin_seg!r}: {raw_href!r}")
 
     if expected_basin_slug is not None:
         expected_folder = EXPECTED_BASIN_URL_FOLDERS.get(expected_basin_slug)
         if expected_folder is None:
-            raise ValueError(f"Unsupported es_cedex basin_slug: {expected_basin_slug!r}")
+            raise ValueError(f"Unsupported {PROVIDER_ID} basin_slug: {expected_basin_slug!r}")
         if decoded_basin.casefold() != expected_folder.casefold():
             raise ValueError(
-                f"es_cedex CSV URL basin folder {decoded_basin!r} does not match expected basin "
+                f"{PROVIDER_ID} CSV URL basin folder {decoded_basin!r} does not match expected basin "
                 f"{expected_basin_slug!r} ({expected_folder!r}): {raw_href!r}"
             )
 
@@ -251,7 +255,7 @@ def normalize_cedex_csv_url(
 def parse_basin_index_html(content: bytes, basin_slug: str) -> tuple[CedexArtifactPlan, CedexArtifactPlan]:
     """Extract and validate ``afliq.csv`` and ``estaf.csv`` artifact plans from one basin ASP page."""
     if basin_slug not in set(EXPECTED_BASIN_INDEX_PAGES.values()):
-        raise ValueError(f"Unsupported es_cedex basin_slug: {basin_slug!r}")
+        raise ValueError(f"Unsupported {PROVIDER_ID} basin_slug: {basin_slug!r}")
     hrefs = _extract_hrefs(content, f"{basin_slug} basin index")
     found: dict[Literal["afliq", "estaf"], CedexArtifactPlan] = {}
     for raw_href in hrefs:
@@ -261,7 +265,7 @@ def parse_basin_index_html(content: bytes, basin_slug: str) -> tuple[CedexArtifa
             continue
         url, edition, table = normalize_cedex_csv_url(raw_href, expected_basin_slug=basin_slug)
         if table in found:
-            raise ValueError(f"es_cedex basin {basin_slug!r} contains duplicate {table}.csv link")
+            raise ValueError(f"{PROVIDER_ID} basin {basin_slug!r} contains duplicate {table}.csv link")
         found[table] = CedexArtifactPlan(
             basin_slug=basin_slug,
             table=table,
@@ -272,13 +276,13 @@ def parse_basin_index_html(content: bytes, basin_slug: str) -> tuple[CedexArtifa
 
     for required in ("afliq", "estaf"):
         if required not in found:
-            raise ValueError(f"es_cedex basin {basin_slug!r} index page is missing {required}.csv")
+            raise ValueError(f"{PROVIDER_ID} basin {basin_slug!r} index page is missing {required}.csv")
 
     afliq_plan = found["afliq"]
     estaf_plan = found["estaf"]
     if afliq_plan.edition != estaf_plan.edition:
         raise ValueError(
-            f"es_cedex basin {basin_slug!r} edition mismatch between afliq.csv ({afliq_plan.edition!r}) "
+            f"{PROVIDER_ID} basin {basin_slug!r} edition mismatch between afliq.csv ({afliq_plan.edition!r}) "
             f"and estaf.csv ({estaf_plan.edition!r})"
         )
     return afliq_plan, estaf_plan
@@ -313,9 +317,9 @@ def discover_cedex_artifacts(
     )
     editions = sorted({item.edition for item in artifacts})
     if len(editions) != 1:
-        raise ValueError(f"es_cedex discovered conflicting yearbook editions across basins: {editions!r}")
+        raise ValueError(f"{PROVIDER_ID} discovered conflicting yearbook editions across basins: {editions!r}")
     if len({item.url for item in artifacts}) != len(artifacts):
-        raise ValueError("es_cedex discovered duplicate CSV URLs across basins")
+        raise ValueError(f"{PROVIDER_ID} discovered duplicate CSV URLs across basins")
     return CedexDiscoveryResult(edition=editions[0], artifacts=artifacts)
 
 

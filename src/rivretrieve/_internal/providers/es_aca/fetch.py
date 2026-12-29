@@ -19,33 +19,8 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.page_acquisition import PageAcquisition
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.es_aca.config import (
-    DAILY_VIEW_ID,
-    FIVE_MIN_EARLY_END_DATE,
-    FIVE_MIN_EARLY_VIEW_ID,
-    FIVE_MIN_LATE_VIEW_ID,
-    FIVE_MIN_MAX_DATE,
-    FIVE_MIN_MIN_DATE,
-    FIVE_MIN_SPLIT_DATE,
-    EsAcaDailyCoordinates,
-    EsAcaFiveMinCoordinates,
-    EsAcaRequestCoordinates,
-)
-from rivretrieve._internal.providers.es_aca.parse import (
-    build_consumer_settlement,
-    decode_socrata_rows_payload,
-    empty_rows_frame,
-    partition_socrata_rows,
-    retrieved_at_from_payload,
-    window_from_payload,
-)
-from rivretrieve._internal.providers.es_aca.series import (
-    PROVIDER_ID,
-    parse_socrata_rows,
-    product_spec,
-)
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -64,8 +39,35 @@ from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries, Ret
 from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
+from .config import (
+    DAILY_VIEW_ID,
+    FIVE_MIN_EARLY_END_DATE,
+    FIVE_MIN_EARLY_VIEW_ID,
+    FIVE_MIN_LATE_VIEW_ID,
+    FIVE_MIN_MAX_DATE,
+    FIVE_MIN_MIN_DATE,
+    FIVE_MIN_SPLIT_DATE,
+    EsAcaDailyCoordinates,
+    EsAcaFiveMinCoordinates,
+    EsAcaRequestCoordinates,
+)
+from .parse import (
+    build_consumer_settlement,
+    decode_socrata_rows_payload,
+    empty_rows_frame,
+    partition_socrata_rows,
+    retrieved_at_from_payload,
+    window_from_payload,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .plugin import SOCRATA_SERVICE_ID
+from .series import (
+    parse_socrata_rows,
+    product_spec,
+)
+
 SOCRATA_BASE_URL = "https://analisi.transparenciacatalunya.cat/resource"
-SERVICE_ID = "es_aca.socrata"
+SERVICE_ID = SOCRATA_SERVICE_ID
 
 DAILY_MAX_STATIONS = 10
 DAILY_MAX_URL_LENGTH = 2000
@@ -78,7 +80,6 @@ FIVE_MIN_SELECT_COLUMNS = (
     ":id,dia,hora,codi_estacio,tipus_variable,codi_variable,descripcio_variable,nivell_qualitat,valor,unitat_mesura"
 )
 
-_PROVIDER_ID = ProviderId(PROVIDER_ID)
 _EARLY_START_EP = WindowEndpoint(FIVE_MIN_MIN_DATE.year, FIVE_MIN_MIN_DATE.month, FIVE_MIN_MIN_DATE.day, 0, 0, 0, 0)
 _EARLY_END_EP = WindowEndpoint(
     FIVE_MIN_EARLY_END_DATE.year, FIVE_MIN_EARLY_END_DATE.month, FIVE_MIN_EARLY_END_DATE.day, 23, 59, 59, 999999
@@ -96,7 +97,7 @@ _POST_START_EP = WindowEndpoint(2020, 1, 1, 0, 0, 0, 0)
 def _validate_station_id(station_id: str) -> str:
     clean = station_id.strip()
     if not clean or clean != station_id or "'" in clean or "\n" in clean or "\r" in clean:
-        raise FatalContractError(f"Unsupported es_aca station identifier {station_id!r}")
+        raise FatalContractError(f"Unsupported {_PROVIDER_ID} station identifier {station_id!r}")
     return clean
 
 
@@ -162,7 +163,7 @@ def _ordered_tipus_variables(products: set[ProductId]) -> tuple[Literal["Cabal r
         if any(product_spec(str(pid)).tipus_variable == candidate for pid in products):
             ordered.append(candidate)
     if not ordered:
-        raise FatalContractError(f"es_aca request has no valid tipus_variable for products {products!r}")
+        raise FatalContractError(f"{_PROVIDER_ID} request has no valid tipus_variable for products {products!r}")
     return tuple(ordered)
 
 
@@ -203,10 +204,12 @@ def _init_chain(consumers: tuple[ConsumerNeed, ...], config: ProviderConfig) -> 
 def _extract_request_param(payload: Payload, key: str) -> str:
     params = payload.origin.request_parameters
     if isinstance(params, UnknownOriginFact):
-        raise FatalContractError(f"es_aca Socrata payload origin is missing request_parameters[{key!r}]")
+        raise FatalContractError(f"{_PROVIDER_ID} Socrata payload origin is missing request_parameters[{key!r}]")
     raw = params.get(key)
     if not isinstance(raw, str) or not raw:
-        raise FatalContractError(f"es_aca Socrata request parameter {key!r} must be a non-empty string, got {raw!r}")
+        raise FatalContractError(
+            f"{_PROVIDER_ID} Socrata request parameter {key!r} must be a non-empty string, got {raw!r}"
+        )
     return raw
 
 
@@ -218,11 +221,11 @@ def _step_chain(
 ) -> BatchPageStep:
     del config
     if not isinstance(state_obj, _EsAcaChainState):
-        raise FatalContractError("es_aca pagination chain state has unexpected type")
+        raise FatalContractError(f"{_PROVIDER_ID} pagination chain state has unexpected type")
 
     coords = payload.source_coordinates.value
     if not isinstance(coords, EsAcaRequestCoordinates):
-        raise FatalContractError(f"es_aca paginated payload has invalid source coordinates: {coords!r}")
+        raise FatalContractError(f"{_PROVIDER_ID} paginated payload has invalid source coordinates: {coords!r}")
 
     if state_obj.base_where is None:
         state_obj.base_where = _extract_request_param(payload, "$where")
@@ -232,9 +235,9 @@ def _step_chain(
         try:
             state_obj.page_limit = int(raw_limit)
         except ValueError as exc:
-            raise FatalContractError(f"es_aca Socrata $limit must be an integer, got {raw_limit!r}") from exc
+            raise FatalContractError(f"{_PROVIDER_ID} Socrata $limit must be an integer, got {raw_limit!r}") from exc
         if state_obj.page_limit < 1:
-            raise FatalContractError(f"es_aca Socrata $limit must be positive, got {state_obj.page_limit!r}")
+            raise FatalContractError(f"{_PROVIDER_ID} Socrata $limit must be positive, got {state_obj.page_limit!r}")
 
     expected_pairs: dict[tuple[str, str], tuple[str, ProductId]] = {
         (need.station, product_spec(str(need.product)).tipus_variable): (need.station, need.product)
@@ -306,7 +309,7 @@ def _step_chain(
                 or any(ch in raw_last_id for ch in ("'", "\r", "\n"))
             ):
                 raise UnsupportedSourceStructureError(
-                    f"es_aca Socrata full page has missing or unsafe :id cursor {raw_last_id!r}"
+                    f"{_PROVIDER_ID} Socrata full page has missing or unsafe :id cursor {raw_last_id!r}"
                 )
             assert state_obj.view_id is not None and state_obj.cadence is not None
             next_request = _build_socrata_request(
@@ -353,7 +356,7 @@ def _finalize_chain(
 ) -> ChainFinalization:
     del config
     if not isinstance(state_obj, _EsAcaChainState):
-        raise FatalContractError("es_aca pagination chain state has unexpected type")
+        raise FatalContractError(f"{_PROVIDER_ID} pagination chain state has unexpected type")
     if page_acq.stop_reason is not None or not page_acq.payloads:
         return ChainFinalization()
 
@@ -395,7 +398,7 @@ def _finalize_chain(
 
 
 def _on_cycle(consumers: tuple[ConsumerNeed, ...]) -> tuple[str, tuple[Issue, ...]]:
-    reason = "es_aca Socrata :id keyset cursor repeated without advancing"
+    reason = f"{_PROVIDER_ID} Socrata :id keyset cursor repeated without advancing"
     issue = Issue(
         severity="error",
         code="source.acquisition_incomplete",
@@ -448,22 +451,30 @@ class EsAcaRequestPlanner:
             try:
                 configured = config.products[need.product]
             except KeyError as exc:
-                raise FatalContractError(f"es_aca product is absent from provider config: {need.product}") from exc
+                raise FatalContractError(
+                    f"{_PROVIDER_ID} product is absent from provider config: {need.product}"
+                ) from exc
             if not need.rendered:
-                raise FatalContractError(f"es_aca observation request requires rendered windows: {need.product}")
+                raise FatalContractError(
+                    f"{_PROVIDER_ID} observation request requires rendered windows: {need.product}"
+                )
 
             coords = configured.coordinates.value
             if isinstance(coords, EsAcaDailyCoordinates):
                 for rendered in need.rendered:
                     if rendered.stop is None:
-                        raise FatalContractError("es_aca daily rendered window requires an inclusive stop date")
+                        raise FatalContractError(
+                            f"{_PROVIDER_ID} daily rendered window requires an inclusive stop date"
+                        )
                     bounds = _rendered_bounds(rendered, need.fetch_window)
                     bucket = daily_buckets.setdefault((rendered.start, rendered.stop), {})
                     bucket.setdefault(clean_station, []).append((need, bounds))
             elif isinstance(coords, EsAcaFiveMinCoordinates):
                 for rendered in need.rendered:
                     if rendered.stop is None:
-                        raise FatalContractError("es_aca 5-minute rendered window requires an inclusive stop date")
+                        raise FatalContractError(
+                            f"{_PROVIDER_ID} 5-minute rendered window requires an inclusive stop date"
+                        )
                     bounds = _rendered_bounds(rendered, need.fetch_window)
 
                     pre = _clamp_window(bounds, None, _PRE_END_EP)
@@ -484,7 +495,7 @@ class EsAcaRequestPlanner:
                         entry = five_min_tails.setdefault((clean_station, need.product, "post"), (need, []))
                         entry[1].append(post)
             else:
-                raise FatalContractError(f"es_aca unsupported product coordinates: {coords!r}")
+                raise FatalContractError(f"{_PROVIDER_ID} unsupported product coordinates: {coords!r}")
 
         requests: list[PlannedObservationRequest] = []
         batch_selector = BatchSelector(max_items=DAILY_MAX_STATIONS, max_url_length=DAILY_MAX_URL_LENGTH)

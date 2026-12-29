@@ -41,13 +41,15 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = "de_pegelonline"
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+
+PROVIDER_ID = str(_PROVIDER_ID)
 
 # Shared by every product: PEGELONLINE identifies a series by (station uuid,
 # timeseries shortname) within one uniform `timeseries` list structure, not by
 # distinct per-product access routes the way at_ehyd's owf/pegel_bgis/pegel_longterm
 # subsystems do.
-NAMESPACE = "de_pegelonline.timeseries"
+NAMESPACE = f"{PROVIDER_ID}.timeseries"
 
 # Native PEGELONLINE `timeseries.shortname` -> source_series.py's dimensional
 # admission vocabulary ("stage"/"discharge"/"temperature"). This is distinct
@@ -83,9 +85,9 @@ _SIMPLE_NORMALIZED_UNITS: dict[str, dict[str, str]] = {
     "TRM_WT": {"°C": "degC"},
 }
 
-TIMESERIES_EVIDENCE = "catalogue:de_pegelonline:source.station.timeseries_entry"
-GAUGE_ZERO_EVIDENCE = "catalogue:de_pegelonline:source.station.gauge_zero"
-EQUIDISTANCE_EVIDENCE = "catalogue:de_pegelonline:source.station.timeseries_equidistance"
+TIMESERIES_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.timeseries_entry"
+GAUGE_ZERO_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.gauge_zero"
+EQUIDISTANCE_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.timeseries_equidistance"
 
 
 def _stage_vertical_facts(unit: str, gauge_zero_unit: str | None) -> tuple[str, EvidenceFact, EvidenceFact]:
@@ -115,13 +117,13 @@ def _stage_vertical_facts(unit: str, gauge_zero_unit: str | None) -> tuple[str, 
             else EvidenceFact(state=EvidenceState.SOURCE_SILENT, evidence=(GAUGE_ZERO_EVIDENCE,))
         )
         return normalized_unit, vertical_reference, vertical_datum
-    raise FatalContractError(f"Unsupported de_pegelonline stage unit: {unit!r}")
+    raise FatalContractError(f"Unsupported {PROVIDER_ID} stage unit: {unit!r}")
 
 
 def _normalized_simple_unit(product_id: str, unit: str) -> str:
     normalized = _SIMPLE_NORMALIZED_UNITS[product_id].get(unit)
     if normalized is None:
-        raise FatalContractError(f"Unsupported de_pegelonline {product_id} unit: {unit!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} {product_id} unit: {unit!r}")
     return normalized
 
 
@@ -129,10 +131,10 @@ def _frequency_fact(product_id: str, equidistance: int | None) -> EvidenceFact:
     if product_id in _SCHEDULED_PRODUCTS:
         return EvidenceFact()
     if equidistance is None:
-        raise FatalContractError(f"de_pegelonline {product_id!r} requires its station's published 'equidistance'")
+        raise FatalContractError(f"{PROVIDER_ID} {product_id!r} requires its station's published 'equidistance'")
     if isinstance(equidistance, bool) or not isinstance(equidistance, int) or equidistance <= 0:
         raise FatalContractError(
-            f"de_pegelonline equidistance must be a positive integer minute count, got {equidistance!r}"
+            f"{PROVIDER_ID} equidistance must be a positive integer minute count, got {equidistance!r}"
         )
     canonical = canonicalize_frequency(f"PT{equidistance}M")
     return known(canonical, EQUIDISTANCE_EVIDENCE)
@@ -213,9 +215,9 @@ def source_series(
         a regular (non-scheduled) product is missing its `equidistance`.
     """
     if not station_id.strip():
-        raise FatalContractError("de_pegelonline source series requires a nonblank station identifier")
+        raise FatalContractError(f"{PROVIDER_ID} source series requires a nonblank station identifier")
     if product_id not in QUANTITIES:
-        raise FatalContractError(f"Unsupported de_pegelonline product: {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product: {product_id!r}")
 
     identity = SourceIdentity(
         namespace=NAMESPACE,

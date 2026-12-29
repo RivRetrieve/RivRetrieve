@@ -14,6 +14,8 @@ from rivretrieve._internal.source_annotations import (
     ObservationAnnotationTable,
 )
 
+from .plugin import PROVIDER_ID
+
 NIWIS_FAQ_URL = "https://niwis-online.de/api/redaktion/227"
 
 FLAG_FIELD = AnnotationField(
@@ -30,8 +32,8 @@ FLAG_FIELD = AnnotationField(
 )
 
 DE_NIWIS_OBSERVATION_SCHEMA = AnnotationSchema(
-    schema_id="de_niwis.daily_observations",
-    provider_id="de_niwis",
+    schema_id=f"{PROVIDER_ID}.daily_observations",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(FLAG_FIELD,),
 )

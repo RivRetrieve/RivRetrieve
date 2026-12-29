@@ -20,6 +20,8 @@ from rivretrieve._internal.source_annotations import (
     SeriesAnnotationTable,
 )
 
+from .plugin import PROVIDER_ID
+
 ANUARIO_MEMORIA_URL = "https://ceh.cedex.es/anuarioaforos/AnuarioMemoria_2021_2022.pdf"
 DESCRIPCION_TABLAS_URL = (
     "https://ceh.cedex.es/anuarioaforos/anuario-2021-2022/CANTABRICO/Descripci%C3%B3n_Tablas_Mto.pdf"
@@ -58,8 +60,8 @@ COMENTARIO_FIELD = AnnotationField(
 )
 
 ES_CEDEX_SERIES_SCHEMA = AnnotationSchema(
-    schema_id="es_cedex.series",
-    provider_id="es_cedex",
+    schema_id=f"{PROVIDER_ID}.series",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.SERIES,
     fields=(ANUARIO_EDITION_FIELD, OBSERV1_FIELD, COMENTARIO_FIELD),
 )

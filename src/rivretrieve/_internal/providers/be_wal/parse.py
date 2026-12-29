@@ -13,19 +13,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.be_wal.annotations import BE_WAL_QUALITY_SCHEMA
-from rivretrieve._internal.providers.be_wal.config import (
-    BeWalTimeseriesListCoordinates,
-    BeWalTimeseriesValuesCoordinates,
-)
-from rivretrieve._internal.providers.be_wal.series import (
-    PRODUCT_BY_ID,
-    ProductSpec,
-    source_series,
-    validate_ts_id,
-)
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -44,7 +33,19 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("be_wal")
+from .annotations import BE_WAL_QUALITY_SCHEMA
+from .config import (
+    BeWalTimeseriesListCoordinates,
+    BeWalTimeseriesValuesCoordinates,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import (
+    PRODUCT_BY_ID,
+    ProductSpec,
+    source_series,
+    validate_ts_id,
+)
+
 _FIXED_CET_OFFSET = timedelta(hours=1)
 _SOURCE_ZONE = "+01:00"
 _EXPECTED_COLUMNS = ["Timestamp", "Value", "Quality Code", "Quality Code Name"]
@@ -59,18 +60,18 @@ def _validated_coordinates(
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"be_wal product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{_PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(configured, BeWalTimeseriesValuesCoordinates):
-        raise FatalContractError(f"be_wal configured coordinates have invalid type: {product}")
+        raise FatalContractError(f"{_PROVIDER_ID} configured coordinates have invalid type: {product}")
     if isinstance(payload_coords, BeWalTimeseriesListCoordinates):
         if payload_coords.product_id != str(product) or payload_coords.native_id != spec.native_id:
-            raise FatalContractError("be_wal lookup payload coordinates contradict requested product")
+            raise FatalContractError(f"{_PROVIDER_ID} lookup payload coordinates contradict requested product")
         return payload_coords
     if isinstance(payload_coords, BeWalTimeseriesValuesCoordinates):
         if payload_coords.product_id != str(product) or payload_coords.product_id != configured.product_id:
-            raise FatalContractError("be_wal payload coordinates contradict requested product")
+            raise FatalContractError(f"{_PROVIDER_ID} payload coordinates contradict requested product")
         return payload_coords
-    raise FatalContractError(f"be_wal payload coordinates have invalid type: {type(payload_coords)!r}")
+    raise FatalContractError(f"{_PROVIDER_ID} payload coordinates have invalid type: {type(payload_coords)!r}")
 
 
 def _parse_columns(raw_columns: object) -> list[str]:
@@ -351,7 +352,7 @@ def _interpret_timeseries_list(
 ) -> TimeseriesListInterpretation:
     evidence = f"source-call:{payload.acquisition_id}"
     unrestricted_scope = SeriesScope(
-        provider_ids=("be_wal",),
+        provider_ids=(str(_PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -493,11 +494,11 @@ def _payload_context(
     SeriesScope,
 ]:
     if len(payload.station_products) != 1:
-        raise FatalContractError("be_wal payload requires exactly one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} payload requires exactly one station-product pair")
     station, product = payload.station_products[0]
     spec = PRODUCT_BY_ID.get(str(product))
     if spec is None:
-        raise FatalContractError(f"be_wal product lacks series specification: {product}")
+        raise FatalContractError(f"{_PROVIDER_ID} product lacks series specification: {product}")
     coords = _validated_coordinates(payload.source_coordinates.value, product, provider_config, spec)
     window = SeriesWindow(
         start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
@@ -506,7 +507,7 @@ def _payload_context(
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
     scope = payload.scope or SeriesScope(
-        provider_ids=("be_wal",),
+        provider_ids=(str(_PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -520,7 +521,7 @@ def interpret_timeseries_list_payload(
     """Validate and interpret one KiWIS ``getTimeseriesList`` payload once for ``fetch`` and ``parse``."""
     station, product, spec, coords, window, retrieved, scope = _payload_context(payload, provider_config)
     if not isinstance(coords, BeWalTimeseriesListCoordinates):
-        raise FatalContractError("be_wal getTimeseriesList interpretation requires lookup coordinates")
+        raise FatalContractError(f"{_PROVIDER_ID} getTimeseriesList interpretation requires lookup coordinates")
     return _interpret_timeseries_list(payload, station, product, spec, window, retrieved, scope)
 
 

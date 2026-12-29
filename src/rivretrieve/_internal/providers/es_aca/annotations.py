@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 ES_ACA_QUALITY_REFERENCE_URL = "https://analisi.transparenciacatalunya.cat/api/views/hprm-xuw7.json"
 
 ES_ACA_QUALITY_CODES: dict[str, str] = {
@@ -14,8 +16,8 @@ ES_ACA_QUALITY_CODES: dict[str, str] = {
 }
 
 ES_ACA_QUALITY_SCHEMA = AnnotationSchema(
-    schema_id="es_aca.quality",
-    provider_id="es_aca",
+    schema_id=f"{PROVIDER_ID}.quality",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(

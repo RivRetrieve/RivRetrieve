@@ -14,23 +14,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.be_wal.config import (
-    BeWalTimeseriesListCoordinates,
-    BeWalTimeseriesValuesCoordinates,
-)
-from rivretrieve._internal.providers.be_wal.parse import (
-    interpret_timeseries_list_payload,
-    resolve_timeseries_list,
-)
-from rivretrieve._internal.providers.be_wal.series import (
-    KIWIS_NAMESPACE,
-    KIWIS_URL,
-    PRODUCT_BY_ID,
-    ProductSpec,
-    source_series,
-    validate_station_id,
-    validate_ts_id,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupFailureResult,
@@ -53,6 +36,25 @@ from rivretrieve._internal.source_series import (
 )
 from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import (
+    BeWalTimeseriesListCoordinates,
+    BeWalTimeseriesValuesCoordinates,
+)
+from .parse import (
+    interpret_timeseries_list_payload,
+    resolve_timeseries_list,
+)
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import (
+    KIWIS_NAMESPACE,
+    KIWIS_URL,
+    PRODUCT_BY_ID,
+    ProductSpec,
+    source_series,
+    validate_station_id,
+    validate_ts_id,
+)
 
 _JSON_HEADERS = {"Accept": "application/json"}
 _LIST_RETURNFIELDS = "ts_id,ts_name,station_no,stationparameter_name,parametertype_name,ts_unitsymbol"
@@ -80,7 +82,7 @@ def _resolve_from_known(
         return None
     if len(matched) != 1:
         raise FatalContractError(
-            f"be_wal known_series has multiple matching identities for ({station!r}, {str(product)!r})"
+            f"{PROVIDER_ID} known_series has multiple matching identities for ({station!r}, {str(product)!r})"
         )
     published_id = matched[0].identity.published_id
     assert published_id is not None
@@ -90,7 +92,7 @@ def _resolve_from_known(
 def _pair_scope(need: ConsumerNeed) -> SeriesScope:
     return need.scope.model_copy(
         update={
-            "provider_ids": ("be_wal",),
+            "provider_ids": (str(PROVIDER_ID),),
             "station_ids": (need.station,),
             "product_ids": (str(need.product),),
         }
@@ -102,25 +104,27 @@ def _validate_needs(
     config: ProviderConfig,
 ) -> list[tuple[ConsumerNeed, SeriesScope, ProductSpec]]:
     if not needs:
-        raise FatalContractError("be_wal fetch requires at least one station and product")
+        raise FatalContractError(f"{PROVIDER_ID} fetch requires at least one station and product")
     validated: list[tuple[ConsumerNeed, SeriesScope, ProductSpec]] = []
     for need in needs:
         validate_station_id(need.station)
         try:
             product_config = config.products[need.product]
         except KeyError as error:
-            raise FatalContractError(f"be_wal product is absent from provider config: {need.product}") from error
+            raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {need.product}") from error
         coords = product_config.coordinates.value
         if not isinstance(coords, BeWalTimeseriesValuesCoordinates) or coords.product_id != str(need.product):
-            raise FatalContractError(f"be_wal product has invalid source coordinates: {need.product}")
+            raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
         spec = PRODUCT_BY_ID.get(str(need.product))
         if spec is None:
-            raise FatalContractError(f"be_wal product lacks series specification: {need.product}")
+            raise FatalContractError(f"{PROVIDER_ID} product lacks series specification: {need.product}")
         if not need.rendered:
-            raise FatalContractError(f"be_wal product requires at least one rendered window: {need.product}")
+            raise FatalContractError(f"{PROVIDER_ID} product requires at least one rendered window: {need.product}")
         for window in need.rendered:
             if window.bounds is None or window.stop is None:
-                raise FatalContractError(f"be_wal rendered window requires closed bounds and stop: {need.product}")
+                raise FatalContractError(
+                    f"{PROVIDER_ID} rendered window requires closed bounds and stop: {need.product}"
+                )
         pair_scope = _pair_scope(need)
         validated.append((replace(need, scope=pair_scope), pair_scope, spec))
     return validated
@@ -187,7 +191,7 @@ def _finalize_acquisition(
         inventories.append(
             InventorySnapshot(
                 snapshot_id=stable_id(
-                    "be_wal",
+                    str(PROVIDER_ID),
                     "kiwis-pair-inventory",
                     station,
                     product,
@@ -226,7 +230,7 @@ class BeWalRequestPlanner:
                 continue
             lookups.append(
                 PlannedLookup(
-                    key=("be_wal_tslist", need.station, need.product),
+                    key=(f"{PROVIDER_ID}_tslist", need.station, need.product),
                     consumers=(need,),
                     request=TransportRequest(
                         method=HttpMethod.GET,
@@ -250,7 +254,7 @@ class BeWalRequestPlanner:
                     axis=TimeAxis.UTC,
                     window_in_identity=False,
                     emit_payload=True,
-                    service_id="be_wal.kiwis",
+                    service_id=SERVICE_ID,
                     resolve_payload=_resolve_timeseries_list_payload,
                 )
             )
@@ -271,7 +275,9 @@ class BeWalRequestPlanner:
             resolved_series: SourceSeries | None = None
 
             if ts_id is None:
-                resolution = lookups.get((("be_wal_tslist", need.station, need.product), need.station, need.product))
+                resolution = lookups.get(
+                    ((f"{PROVIDER_ID}_tslist", need.station, need.product), need.station, need.product)
+                )
                 if resolution is None or isinstance(resolution, LookupFailureResult):
                     continue
                 if not isinstance(resolution, ResolvedLookup) or not isinstance(resolution.value, str):
@@ -321,7 +327,7 @@ class BeWalRequestPlanner:
                         acquisition_axis=TimeAxis.UTC,
                         prerequisite_acquisition_ids=prereq_ids,
                         failure_targets=(target,),
-                        service_id="be_wal.kiwis",
+                        service_id=SERVICE_ID,
                     )
                 )
 
@@ -337,7 +343,7 @@ class BeWalRequestPlanner:
                 prereq_ids=prereq_ids,
                 expected_requests=len(need.rendered),
                 unrestricted_scope=SeriesScope(
-                    provider_ids=("be_wal",),
+                    provider_ids=(str(PROVIDER_ID),),
                     station_ids=(need.station,),
                     product_ids=(str(need.product),),
                 ),

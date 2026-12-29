@@ -29,10 +29,10 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.au_bom.series import PRODUCT_DEFINITIONS
 
-PROVIDER_ID = ProviderId("au_bom")
+from .plugin import PROVIDER_ID as PROVIDER_ID
+from .series import PRODUCT_DEFINITIONS
+
 PROVIDER_NAME = "Bureau of Meteorology (BoM) Water Data Online"
 
 NATIVE_SOURCE_SCHEMA = pl.Schema(
@@ -53,9 +53,6 @@ NATIVE_SOURCE_SCHEMA = pl.Schema(
 NATIVE_SCHEMA = pl.Schema({**NATIVE_SOURCE_SCHEMA, "retrieved_at": pl.Datetime(time_unit="us", time_zone="UTC")})
 
 ASSOCIATION_SCHEMA = pl.Schema({"station_no": pl.String, "product_id": pl.String})
-
-
-STATION_LIST_KINDS = ("station_list_discharge", "station_list_stage", "station_list_temperature")
 
 
 @dataclass(frozen=True)
@@ -111,7 +108,7 @@ def station_native_table(
             elif existing != row:
                 ambiguous.add(station_no)
     if not rows_by_station:
-        raise FatalContractError("au_bom station lists produced no stations")
+        raise FatalContractError(f"{PROVIDER_ID} station lists produced no stations")
     source = pl.DataFrame(
         sorted(rows_by_station.values(), key=lambda row: row["station_no"]),
         schema=NATIVE_SOURCE_SCHEMA,
@@ -132,7 +129,7 @@ def river_gauge_native_table(all_stations: NativeTable, witnessed_station_ids: s
     """
     filtered = all_stations.data.filter(pl.col("station_no").is_in(witnessed_station_ids))
     if filtered.height != len(witnessed_station_ids):
-        raise FatalContractError("au_bom: a witnessed station_no is absent from the retained station lists")
+        raise FatalContractError(f"{PROVIDER_ID}: a witnessed station_no is absent from the retained station lists")
     return NativeTable(filtered)
 
 
@@ -144,7 +141,7 @@ def timeseries_list_associations(doc: list, *, product_id: str, station_ids: set
     unexpected = witnessed - station_ids
     if unexpected:
         raise FatalContractError(
-            f"au_bom timeseries list for {product_id} witnesses stations outside the native table: "
+            f"{PROVIDER_ID} timeseries list for {product_id} witnesses stations outside the native table: "
             f"{sorted(unexpected)[:5]!r}"
         )
     return pl.DataFrame(
@@ -172,7 +169,7 @@ def build_products() -> ProductCatalog:
 
 
 def build_stations(native_table: NativeTable) -> StationCatalog:
-    from rivretrieve._internal.providers.au_bom.origins import _epsg_for_georefsystem
+    from .origins import _epsg_for_georefsystem
 
     rows = [
         {
@@ -255,16 +252,16 @@ def build_catalogue(
     provenance: AcquisitionProvenance,
 ) -> GeneratedAuBomCatalogue:
     """Assemble the official Australia BoM offline station and product catalogue."""
-    from rivretrieve._internal.providers.au_bom.catalogue_series import describe_catalogue
+    from .catalogue_series import describe_catalogue
 
     if native_table.data.schema != NATIVE_SCHEMA:
-        raise FatalContractError("au_bom native table does not have the exact required schema")
+        raise FatalContractError(f"{PROVIDER_ID} native table does not have the exact required schema")
     if native_table.data.is_empty():
-        raise FatalContractError("au_bom native table must not be empty")
+        raise FatalContractError(f"{PROVIDER_ID} native table must not be empty")
     products, stations, station_products = catalogue_tables(native_table, associations, checked_on=checked_on)
     enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
-    if provenance is None or provenance.provider_id != "au_bom":
-        raise FatalContractError("Official au_bom catalogue requires its selected acquisition provenance")
+    if provenance is None or provenance.provider_id != str(PROVIDER_ID):
+        raise FatalContractError(f"Official {PROVIDER_ID} catalogue requires its selected acquisition provenance")
     statements = {
         statement.kind: statement.exact_text for source in provenance.source_records for statement in source.statements
     }
@@ -290,7 +287,8 @@ def write_catalogue(
 ) -> None:
     """Publish candidate runtime tables through the shared evidence-aware publication path."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.au_bom.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -323,7 +321,7 @@ class CatalogueSources:
 def read_catalogue_sources(
     evidence_root: Path,
     *,
-    selection_path: str = "maintenance/catalogue/au_bom/official/catalogue.json",
+    selection_path: str = f"maintenance/catalogue/{PROVIDER_ID}/official/catalogue.json",
     input_receipt: RetainedInputReceipt,
 ) -> CatalogueSources:
     """Read an explicitly selected offline build after exact member verification.
@@ -350,10 +348,11 @@ def read_catalogue_sources(
         verify_retained_input_files,
     )
     from rivretrieve._internal.catalogues.native import read_native_table
-    from rivretrieve._internal.providers.au_bom import origins
+
+    from . import origins
 
     if selection_path not in {item.consumer_path for item in input_receipt.declaration_inputs}:
-        raise FatalContractError("au_bom selection requires a selected authored declaration")
+        raise FatalContractError(f"{PROVIDER_ID} selection requires a selected authored declaration")
     verify_retained_input_files(input_receipt, evidence_root)
     selection = json.loads((evidence_root / selection_path).read_bytes())
     selected = {item.consumer_path: item for item in input_receipt.inputs}
@@ -363,10 +362,10 @@ def read_catalogue_sources(
         capture = captures[kind]
         reference = RecordingReference.model_validate(capture["recording"])
         if reference.repository_path != capture["body"]:
-            raise FatalContractError("au_bom selected body disagrees with recording identity")
+            raise FatalContractError(f"{PROVIDER_ID} selected body disagrees with recording identity")
         member = selected.get(capture["body"])
         if member is None or member.sha256 != reference.sha256:
-            raise FatalContractError("au_bom original is absent from selected retained inputs")
+            raise FatalContractError(f"{PROVIDER_ID} original is absent from selected retained inputs")
         return (evidence_root / capture["body"]).read_bytes()
 
     station_docs = {
@@ -394,17 +393,17 @@ def read_catalogue_sources(
     native = river_gauge_native_table(all_stations, witnessed)
 
     native_path = selection["native_table"]
-    native_revision = require_selection_native_revision(selection, provider="au_bom")
+    native_revision = require_selection_native_revision(selection, provider=str(PROVIDER_ID))
     native_member = selected.get(native_path)
     if native_member is None:
-        raise FatalContractError("au_bom native table is absent from selected inputs")
+        raise FatalContractError(f"{PROVIDER_ID} native table is absent from selected inputs")
     retained_native = read_native_table(
         evidence_root / native_path,
         expected_sha256=native_member.sha256,
         expected_byte_size=native_member.byte_size,
     )
     if not native.data.equals(retained_native.data):
-        raise FatalContractError("au_bom recomputed native table differs from its separately retained identity")
+        raise FatalContractError(f"{PROVIDER_ID} recomputed native table differs from its separately retained identity")
 
     provenance = origins.build_acquisition_provenance(
         NativeTableIdentity(
@@ -425,37 +424,11 @@ def read_catalogue_sources(
 
 def main(argv: list[str] | None = None) -> int:
     """Compose a selected, offline official au_bom catalogue candidate outside source checkouts."""
-    import argparse
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt
-    from rivretrieve._internal.catalogues.inputs import guard_catalogue_output_dir
-    from rivretrieve._internal.providers.au_bom.origins import STATION_CATALOGUE_ORIGINS
+    from .catalogue_build import CATALOGUE_PLUGIN
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-root", type=Path, required=True)
-    parser.add_argument("--selection", default="maintenance/catalogue/au_bom/official/catalogue.json")
-    parser.add_argument("--input-receipt", type=Path, required=True)
-    parser.add_argument("--build-inputs", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    output = guard_catalogue_output_dir(args.out, args.evidence_root)
-    evidence_root = args.evidence_root.resolve(strict=True)
-    receipt = RetainedInputReceipt.model_validate_json(args.input_receipt.read_bytes())
-    sources = read_catalogue_sources(evidence_root, selection_path=args.selection, input_receipt=receipt)
-    catalogue = build_catalogue(
-        sources.native_table,
-        STATION_CATALOGUE_ORIGINS,
-        associations=sources.associations,
-        checked_on=sources.checked_on,
-        provenance=sources.provenance,
-    )
-    write_catalogue(
-        catalogue,
-        output,
-        build_inputs=CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes()),
-        native_table=sources.native_table,
-    )
-    return 0
+    return run_catalogue_cli(CATALOGUE_PLUGIN, argv)
 
 
 if __name__ == "__main__":

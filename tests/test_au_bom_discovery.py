@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 import rivretrieve as rr
-from rivretrieve._internal.providers.au_bom.declaration import declaration
+from rivretrieve._internal.providers.au_bom.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 
 
@@ -17,9 +17,9 @@ def _deny_network(*args: object, **kwargs: object) -> None:
 
 
 def test_declaration_is_live_stages_with_no_credentials() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert declaration.required_credentials == ()
-    assert declaration.optional_credentials == ()
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert PLUGIN.required_credentials == ()
+    assert PLUGIN.optional_credentials == ()
 
 
 def test_au_bom_is_registered_and_discoverable(monkeypatch: pytest.MonkeyPatch) -> None:

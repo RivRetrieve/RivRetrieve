@@ -223,20 +223,12 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
     else:
         private_declarations = {
             f"maintenance/catalogue/{provider}/station_metadata.json": f"declarations/{provider}/station_metadata.json",
-            "maintenance/catalogue/au_bom/official/catalogue.json": "maintenance/catalogue/au_bom/official/catalogue.json",
             "maintenance/catalogue/usgs_nwis/retention.json": "declarations/usgs_nwis/retention.json",
-            "maintenance/catalogue/ar_ina/official/selection.json": "declarations/ar_ina/catalogue.json",
             "maintenance/catalogue/ar_snih/official/selection.json": "declarations/ar_snih/catalogue.json",
             "maintenance/catalogue/at_ehyd/official/selection.json": "declarations/at_ehyd/catalogue.json",
-            "maintenance/catalogue/be_wal/official/selection.json": "declarations/be_wal/catalogue.json",
-            "maintenance/catalogue/bg_nimh/official/selection.json": "declarations/bg_nimh/catalogue.json",
             "maintenance/catalogue/ch_foen/official/selection.json": "declarations/ch_foen/official_catalogue.json",
-            "maintenance/catalogue/co_ideam/official/selection.json": "declarations/co_ideam/catalogue.json",
             "maintenance/catalogue/de_bayern/official/selection.json": "declarations/de_bayern/catalogue.json",
-            "maintenance/catalogue/de_rlp/official/selection.json": "declarations/de_rlp/catalogue.json",
             "maintenance/catalogue/ee_est/official/selection.json": "declarations/ee_est/catalogue.json",
-            "maintenance/catalogue/es_aca/official/selection.json": "declarations/es_aca/catalogue.json",
-            "maintenance/catalogue/es_cedex/official/selection.json": "declarations/es_cedex/catalogue.json",
             "maintenance/catalogue/ie_opw/official/selection.json": "declarations/ie_opw/catalogue.json",
             "maintenance/catalogue/il_iwa/official/selection.json": "declarations/il_iwa/catalogue.json",
             "maintenance/catalogue/is_imo/official/selection.json": "declarations/is_imo/catalogue.json",
@@ -253,7 +245,6 @@ def historical_source_provenance(provenance, metadata, field_catalog, *, declara
             "maintenance/catalogue/ba_fhmzbih/inventory/baseline_workbook_access.json": "declarations/ba_fhmzbih/baseline_workbook_access.json",
             "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz": "declarations/fr_hubeau/governing_evidence.json.xz",
             "maintenance/catalogue/fr_hubeau/inventory/native_capture.json": "declarations/fr_hubeau/native_capture.json",
-            "maintenance/catalogue/de_niwis/official/selection.json": "declarations/de_niwis/catalogue.json",
             "maintenance/catalogue/th_thaiwater/inventory/governing_station_product_evidence.csv": "declarations/th_thaiwater/governing_station_product_evidence.csv",
             "maintenance/catalogue/fi_syke/official/catalogue.json": "maintenance/catalogue/fi_syke/official/catalogue.json",
         }

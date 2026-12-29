@@ -26,16 +26,17 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = "de_niwis"
-SOURCE_NAMESPACE = "de_niwis.daten"
+from .plugin import PROVIDER_ID
+
+SOURCE_NAMESPACE = f"{PROVIDER_ID}.daten"
 MISSING_SENTINEL = -777.0
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _STATION_ID_RE = re.compile(r"^DESM_[A-Za-z0-9._-]+$")
 
-_ROUTES_EVIDENCE = "catalogue:de_niwis:source.product.niwis_daily_routes"
-_SERIES_MEANING_EVIDENCE = "catalogue:de_niwis:source.product.series_meaning_witnesses"
-_VERTICAL_DATUM_EVIDENCE = "catalogue:de_niwis:source.station.pegelnullpunkt_unit_and_datum"
+_ROUTES_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.niwis_daily_routes"
+_SERIES_MEANING_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.series_meaning_witnesses"
+_VERTICAL_DATUM_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station.pegelnullpunkt_unit_and_datum"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,13 +92,13 @@ def physical_facts(product_id: str, *, vertical_datum: str | None = None) -> Phy
     """Build verified Step 3 ``PhysicalFacts`` for one NIWIS product (and stage vertical datum)."""
     spec = PRODUCT_SPECS.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported de_niwis product_id: {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {product_id!r}")
 
     silent_temporal = EvidenceFact(state=EvidenceState.SOURCE_SILENT, evidence=(_SERIES_MEANING_EVIDENCE,))
     if spec.quantity == "stage":
         if not isinstance(vertical_datum, str) or not vertical_datum.strip():
             raise FatalContractError(
-                f"de_niwis stage product {product_id!r} requires non-blank station hoehensystem datum"
+                f"{PROVIDER_ID} stage product {product_id!r} requires non-blank station hoehensystem datum"
             )
         vertical_reference = EvidenceFact(
             value="gauge_zero",
@@ -107,7 +108,7 @@ def physical_facts(product_id: str, *, vertical_datum: str | None = None) -> Phy
         datum_fact = known(vertical_datum, _VERTICAL_DATUM_EVIDENCE)
     else:
         if vertical_datum is not None:
-            raise FatalContractError(f"de_niwis discharge product {product_id!r} does not accept vertical_datum")
+            raise FatalContractError(f"{PROVIDER_ID} discharge product {product_id!r} does not accept vertical_datum")
         vertical_reference = EvidenceFact()
         datum_fact = EvidenceFact()
 
@@ -143,7 +144,7 @@ def validate_station_id(station_id: str) -> str:
         or ".." in station_id
         or _STATION_ID_RE.fullmatch(station_id) is None
     ):
-        raise FatalContractError(f"Invalid de_niwis station_id: {station_id!r}")
+        raise FatalContractError(f"Invalid {PROVIDER_ID} station_id: {station_id!r}")
     return station_id
 
 
@@ -151,7 +152,7 @@ def series_identity(product_id: str, *, origin: Literal["catalogue", "response"]
     """Build the published ``SourceIdentity`` for one NIWIS daily product route."""
     spec = PRODUCT_SPECS.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported de_niwis product_id: {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {product_id!r}")
     return SourceIdentity(
         namespace=SOURCE_NAMESPACE,
         published_id=spec.native_id,
@@ -171,8 +172,8 @@ def source_series(
     identity = series_identity(product_id, origin=origin)
     facts = physical_facts(product_id, vertical_datum=vertical_datum if product_id == "wasserstand" else None)
     return SourceSeries(
-        series_id=stable_id(PROVIDER_ID, station_id, identity.namespace, identity.published_id),
-        provider_id=PROVIDER_ID,
+        series_id=stable_id(str(PROVIDER_ID), station_id, identity.namespace, identity.published_id),
+        provider_id=str(PROVIDER_ID),
         station_id=station_id,
         product_id=product_id,
         identity=identity,
@@ -188,14 +189,14 @@ def catalogue_product_rows() -> list[dict[str, object]]:
         spec = PRODUCT_SPECS[product_id]
         # Representative facts for products.parquet (unit/frequency/statistic are identical across datums).
         rep_facts = physical_facts(product_id, vertical_datum="DHHN2016" if product_id == "wasserstand" else None)
-        rows.append(product_row(PROVIDER_ID, spec.product_id, spec.native_id, rep_facts))
+        rows.append(product_row(str(PROVIDER_ID), spec.product_id, spec.native_id, rep_facts))
     return rows
 
 
 def describe_associations(station_datums: Mapping[str, str | None]) -> SourceDescriptions:
     """Build compact ``SourceDescriptions``: 1 product-wide ``abfluss`` + per-``hoehensystem`` ``wasserstand`` groups."""
     if not station_datums:
-        raise FatalContractError("de_niwis describe_associations requires at least one surface-water station")
+        raise FatalContractError(f"{PROVIDER_ID} describe_associations requires at least one surface-water station")
 
     descriptions: list[SourceDescription] = [
         SourceDescription(
@@ -211,7 +212,7 @@ def describe_associations(station_datums: Mapping[str, str | None]) -> SourceDes
         datum = station_datums[station_id]
         if not isinstance(datum, str) or not datum.strip():
             raise FatalContractError(
-                f"de_niwis station {station_id!r} requires non-blank hoehensystem for wasserstand vertical_datum"
+                f"{PROVIDER_ID} station {station_id!r} requires non-blank hoehensystem for wasserstand vertical_datum"
             )
         by_datum[datum].append(station_id)
 
@@ -227,45 +228,45 @@ def describe_associations(station_datums: Mapping[str, str | None]) -> SourceDes
             )
         )
 
-    return SourceDescriptions(provider_id=PROVIDER_ID, descriptions=tuple(descriptions))
+    return SourceDescriptions(provider_id=str(PROVIDER_ID), descriptions=tuple(descriptions))
 
 
 def classify_observation_row(row: Mapping[str, object], *, product_id: str) -> ClassifiedObservationRow:
     """Validate one NIWIS observation JSON object and classify ``-777.0`` / ``null`` sentinel slots."""
     spec = PRODUCT_SPECS.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported de_niwis product_id: {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {product_id!r}")
     if not isinstance(row, Mapping):
-        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row must be a JSON object")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} row must be a JSON object")
 
     raw_date = row.get("datum")
     if not isinstance(raw_date, str) or _DATE_RE.fullmatch(raw_date) is None:
-        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row has invalid datum: {raw_date!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} row has invalid datum: {raw_date!r}")
     try:
         obs_date = datetime.strptime(raw_date, "%Y-%m-%d")
     except ValueError as exc:
         raise UnsupportedSourceStructureError(
-            f"de_niwis {product_id} row has invalid calendar datum: {raw_date!r}"
+            f"{PROVIDER_ID} {product_id} row has invalid calendar datum: {raw_date!r}"
         ) from exc
 
     raw_unit = row.get("einheit")
     if raw_unit != spec.source_unit:
         raise UnsupportedSourceStructureError(
-            f"de_niwis {product_id} row has unexpected einheit {raw_unit!r}, expected {spec.source_unit!r}"
+            f"{PROVIDER_ID} {product_id} row has unexpected einheit {raw_unit!r}, expected {spec.source_unit!r}"
         )
 
     raw_flag = row.get("flag")
     if raw_flag is not None and not isinstance(raw_flag, str):
-        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row has non-string flag: {raw_flag!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} row has non-string flag: {raw_flag!r}")
 
     raw_val = row.get("messwert")
     if raw_val is None:
         return ClassifiedObservationRow(observation_date=obs_date, measured=False, value=None, flag=raw_flag)
     if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)):
-        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row has non-numeric messwert: {raw_val!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} row has non-numeric messwert: {raw_val!r}")
     fval = float(raw_val)
     if not math.isfinite(fval):
-        raise UnsupportedSourceStructureError(f"de_niwis {product_id} row has non-finite messwert: {raw_val!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} row has non-finite messwert: {raw_val!r}")
     if fval == MISSING_SENTINEL:
         return ClassifiedObservationRow(observation_date=obs_date, measured=False, value=None, flag=raw_flag)
     return ClassifiedObservationRow(observation_date=obs_date, measured=True, value=fval, flag=raw_flag)

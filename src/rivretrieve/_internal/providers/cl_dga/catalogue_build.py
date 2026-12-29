@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance, RetainedInputReceipt
+from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt
 from rivretrieve._internal.catalogue_origins import OriginDeclarations
 from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.plugin import (
@@ -15,6 +14,7 @@ from rivretrieve._internal.catalogues.plugin import (
     CatalogueBuildPlugin,
     EvidenceScopes,
     PreparedCatalogueInputs,
+    selection_capture_supporting_inputs_resolver,
 )
 from rivretrieve._internal.issues import FatalContractError
 
@@ -22,7 +22,6 @@ from .generate_catalogue import (
     build_catalogue,
     read_catalogue_sources,
     read_native_sources,
-    selected_supporting_inputs,
 )
 from .origins import (
     CATALOGUE_BUILD_DECLARATIONS,
@@ -100,17 +99,6 @@ def _build(
     )
 
 
-def _resolve_supporting_inputs(
-    provenance: AcquisitionProvenance,
-    evidence_root: Path,
-    receipt: RetainedInputReceipt,
-) -> Mapping[str, Sequence[str]]:
-    if _SELECTION_PATH not in {item.consumer_path for item in receipt.declaration_inputs}:
-        raise ValueError(f"{PROVIDER_ID} build support requires the selected authored declaration")
-    selection = json.loads((evidence_root / _SELECTION_PATH).read_bytes())
-    return selected_supporting_inputs(provenance, selection)
-
-
 CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     provider_id=str(PROVIDER_ID),
     origins={"stations": STATION_CATALOGUE_ORIGINS},
@@ -123,7 +111,7 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     },
     native_acquisition_ids=NATIVE_TABLE_ACQUISITION_IDS,
     supporting_inputs=CATALOGUE_SUPPORTING_INPUTS,
-    supporting_inputs_resolver=_resolve_supporting_inputs,
+    supporting_inputs_resolver=selection_capture_supporting_inputs_resolver(_SELECTION_PATH),
     metadata_implementation=(
         f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py",
         "project_station_metadata",

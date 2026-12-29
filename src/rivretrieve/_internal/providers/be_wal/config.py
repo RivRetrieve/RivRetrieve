@@ -24,7 +24,9 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.be_wal.series import PRODUCT_BY_ID, PRODUCT_SPECS, ProductSpec, validate_ts_id
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_BY_ID, PRODUCT_SPECS, ProductSpec, validate_ts_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +40,7 @@ class BeWalTimeseriesListCoordinates:
         spec = PRODUCT_BY_ID.get(self.product_id)
         if spec is None or spec.native_id != self.native_id:
             raise FatalContractError(
-                f"Invalid be_wal getTimeseriesList coordinates: product_id={self.product_id!r}, native_id={self.native_id!r}"
+                f"Invalid {PROVIDER_ID} getTimeseriesList coordinates: product_id={self.product_id!r}, native_id={self.native_id!r}"
             )
 
 
@@ -51,7 +53,7 @@ class BeWalTimeseriesValuesCoordinates:
 
     def __post_init__(self) -> None:
         if self.product_id not in PRODUCT_BY_ID:
-            raise FatalContractError(f"Unsupported be_wal product_id: {self.product_id!r}")
+            raise FatalContractError(f"Unsupported {PROVIDER_ID} product_id: {self.product_id!r}")
         if self.ts_id is not None:
             validate_ts_id(self.ts_id)
 

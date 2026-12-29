@@ -20,9 +20,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.de_pegelonline.annotations import DE_PEGELONLINE_TRM_SCHEMA
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -40,6 +39,9 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .annotations import DE_PEGELONLINE_TRM_SCHEMA
+from .plugin import PROVIDER_ID
+
 # TRM and TRM_WT (and only these two) additionally publish a per-observation
 # "difference" field (change from the previous day's scheduled reading),
 # matching step 3's DE_PEGELONLINE_TRM_SCHEMA annotation (live-verified for TRM).
@@ -55,26 +57,26 @@ def _numeric_or_none(entry: dict[str, object], key: str, *, required: bool = Tru
     if key not in entry:
         if not required:
             return None
-        raise UnsupportedSourceStructureError(f"de_pegelonline observation is missing required field {key!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation is missing required field {key!r}")
     value = entry.get(key)
     if value is None:
         return None
     if not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise UnsupportedSourceStructureError(f"de_pegelonline observation field {key!r} must be numeric or null")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation field {key!r} must be numeric or null")
     try:
         numeric = float(value)
     except OverflowError as error:
         raise UnsupportedSourceStructureError(
-            f"de_pegelonline observation field {key!r} must be numeric or null"
+            f"{PROVIDER_ID} observation field {key!r} must be numeric or null"
         ) from error
     if not isfinite(numeric):
-        raise UnsupportedSourceStructureError(f"de_pegelonline observation field {key!r} must be numeric or null")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation field {key!r} must be numeric or null")
     return numeric
 
 
 def _default_scope(payload: Payload, station: str, product: ProductId) -> SeriesScope:
     return payload.scope or SeriesScope(
-        provider_ids=("de_pegelonline",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -95,20 +97,20 @@ def _extract_columns(
 
     for item in records:
         if not isinstance(item, dict):
-            raise UnsupportedSourceStructureError("de_pegelonline observation must be an object")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation must be an object")
         entry = cast("dict[str, object]", item)
         label = entry.get("timestamp")
         if not isinstance(label, str):
-            raise UnsupportedSourceStructureError("de_pegelonline observation requires a string timestamp")
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation requires a string timestamp")
         try:
             timestamp = datetime.fromisoformat(label)
         except ValueError as error:
-            raise UnsupportedSourceStructureError("de_pegelonline observation timestamp is invalid") from error
+            raise UnsupportedSourceStructureError(f"{PROVIDER_ID} observation timestamp is invalid") from error
         offset = timestamp.utcoffset() if timestamp.tzinfo is not None else None
         time_zone = _VALID_OFFSETS.get(offset) if offset is not None else None
         if time_zone is None:
             raise UnsupportedSourceStructureError(
-                "de_pegelonline observation timestamp must carry the Europe/Berlin +01:00 or +02:00 offset"
+                f"{PROVIDER_ID} observation timestamp must carry the Europe/Berlin +01:00 or +02:00 offset"
             )
         times.append(timestamp.replace(tzinfo=None))
         values.append(_numeric_or_none(entry, "value"))
@@ -245,9 +247,9 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
     try:
         document = json.loads(payload.content)
     except (ValueError, UnicodeDecodeError) as error:
-        raise UnsupportedSourceStructureError("de_pegelonline response is not valid JSON") from error
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response is not valid JSON") from error
     if not isinstance(document, list):
-        raise UnsupportedSourceStructureError("de_pegelonline response is not a JSON array")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response is not a JSON array")
     records = cast("list[object]", document)
     del document
 
@@ -255,7 +257,7 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
         item for item in payload.known_series if item.station_id == station and item.product_id == str(product)
     )
     if len(matches) > 1:
-        raise FatalContractError("de_pegelonline payload matches more than one known source series")
+        raise FatalContractError(f"{PROVIDER_ID} payload matches more than one known source series")
 
     window = SeriesWindow(
         start=datetime.fromisoformat(payload.fetch_window.start.isoformat()),
@@ -278,7 +280,7 @@ def _parse_records(payload: Payload, station: str, product: ProductId) -> Parsed
 
     definition = matches[0]
     if len(definition.facts) != 1:
-        raise FatalContractError("de_pegelonline source series requires exactly one physical-fact segment")
+        raise FatalContractError(f"{PROVIDER_ID} source series requires exactly one physical-fact segment")
     fact = definition.facts[0]
     decision = admission(fact)
     scope = _default_scope(payload, station, product)
@@ -455,7 +457,7 @@ def _failed_parsed(payload: Payload, station: str, product: ProductId, reason: s
             "product_id": str(product),
             "outcome_id": outcome_id,
         },
-        provider_id=ProviderId("de_pegelonline"),
+        provider_id=PROVIDER_ID,
     )
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), (outcome,), (issue,))
 
@@ -471,11 +473,11 @@ def parse_records(payload: Payload, station: str, product: ProductId) -> ParsedS
 def _validated_station_product(payload: Payload, config: ProviderConfig) -> tuple[str, ProductId]:
     """Derive and validate `(station, product)` for a single-pair payload."""
     if len(payload.station_products) != 1:
-        raise FatalContractError("de_pegelonline payload requires exactly one station and product")
+        raise FatalContractError(f"{PROVIDER_ID} payload requires exactly one station and product")
     station, product = payload.station_products[0]
     coordinates = payload.source_coordinates.value
     if product not in config.products or config.products[product].coordinates.value != coordinates:
-        raise FatalContractError("de_pegelonline payload contradicts configured product coordinates")
+        raise FatalContractError(f"{PROVIDER_ID} payload contradicts configured product coordinates")
     return station, product
 
 

@@ -24,10 +24,12 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 CRS_EVIDENCE_URL = "https://alerta.ina.gob.ar/a5/secciones/mapa/puntual"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("ar_ina")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("id")),
     "latitude": Field(NativeColumn("latitude")),
     "longitude": Field(NativeColumn("longitude")),
@@ -137,7 +139,7 @@ _CATALOGUE_SOURCE_FACTS = {
 
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="ar_ina",
+    provider_id=str(PROVIDER_ID),
     issuer="Instituto Nacional del Agua (INA)",
     operator="Sistema de Información Hidrológica (Alerta5)",
     evidence_description="Selected official INA Alerta5 catalogue source",
@@ -177,12 +179,12 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/ar_ina/official/selection.json", None),
-    ("maintenance/catalogue/ar_ina/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/ar_ina/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/ar_ina/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/ar_ina/generate_catalogue.py", "read_catalogue_sources"),
-    ("src/rivretrieve/_internal/providers/ar_ina/series.py", "source_series"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_series"),
 )

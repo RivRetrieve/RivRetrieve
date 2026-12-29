@@ -9,8 +9,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.co_ideam.config import CoIdeamS3CsvCoordinates
-from rivretrieve._internal.providers.co_ideam.series import association_product
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -21,12 +19,16 @@ from rivretrieve._internal.request_planning import (
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
 
+from .config import CoIdeamS3CsvCoordinates
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import association_product
+
 S3_HISTORICOS_CSV_BASE_URL = "https://datos.ideam.gov.co/s3-estacionesideam/observaciones/historicos/csv"
 
 
 def _validate_station_id(station: str) -> None:
     if len(station) != 10 or not station.isascii() or not station.isdigit():
-        raise FatalContractError(f"co_ideam station_id must be a canonical 10-digit ASCII code: {station!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a canonical 10-digit ASCII code: {station!r}")
 
 
 def s3_observation_csv_url(station: str, etiqueta: str) -> str:
@@ -58,14 +60,14 @@ class CoIdeamRequestPlanner:
         for need in needs:
             _validate_station_id(need.station)
             if need.product not in config.products:
-                raise FatalContractError(f"co_ideam product is absent from provider config: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {need.product}")
             if need.rendered != ():
                 raise FatalContractError(
-                    f"co_ideam source-fixed product received unexpected rendered windows: {need.product}"
+                    f"{PROVIDER_ID} source-fixed product received unexpected rendered windows: {need.product}"
                 )
             coords = config.products[need.product].coordinates.value
             if not isinstance(coords, CoIdeamS3CsvCoordinates):
-                raise FatalContractError(f"co_ideam product has invalid source coordinates: {need.product}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product}")
             requests.append(
                 PlannedObservationRequest(
                     consumers=(need,),
@@ -76,7 +78,7 @@ class CoIdeamRequestPlanner:
                     source_coordinates=config.products[need.product].coordinates,
                     fetch_window=need.fetch_window,
                     failure_targets=failure_targets_for_consumers((need,)),
-                    service_id="co_ideam.s3_csv",
+                    service_id=SERVICE_ID,
                 )
             )
         return ObservationPlan(requests=tuple(requests))

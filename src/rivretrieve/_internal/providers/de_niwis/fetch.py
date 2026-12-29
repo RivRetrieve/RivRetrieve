@@ -17,8 +17,6 @@ from dataclasses import dataclass
 from rivretrieve._internal.engine import Payload, ProviderConfig, SourceCoordinates
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.de_niwis.config import DeNiwisRoute
-from rivretrieve._internal.providers.de_niwis.series import validate_station_id
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -30,8 +28,11 @@ from rivretrieve._internal.request_planning import (
 from rivretrieve._internal.source_series import ParsedSeries
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
+from .config import DeNiwisRoute
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import validate_station_id
+
 BASE_URL = "https://niwis-online.de/api/daten"
-SERVICE_ID = "de_niwis.api"
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,13 +61,13 @@ class DeNiwisRequestPlanner:
             station_id = validate_station_id(need.station)
             product_cfg = config.products.get(need.product)
             if product_cfg is None:
-                raise FatalContractError(f"Unsupported de_niwis product in request plan: {need.product!r}")
+                raise FatalContractError(f"Unsupported {PROVIDER_ID} product in request plan: {need.product!r}")
             coordinates = product_cfg.coordinates.value
             if not isinstance(coordinates, DeNiwisRoute):
-                raise FatalContractError(f"de_niwis product has invalid source coordinates: {need.product!r}")
+                raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {need.product!r}")
             for window in need.rendered:
                 if window.bounds is None or window.stop is None:
-                    raise FatalContractError("de_niwis acquisition requires engine-rendered bounds and stop")
+                    raise FatalContractError(f"{PROVIDER_ID} acquisition requires engine-rendered bounds and stop")
                 request = TransportRequest(
                     HttpMethod.GET,
                     f"{BASE_URL}/{coordinates.route}",

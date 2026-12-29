@@ -13,11 +13,9 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import polars as pl
-import polars.testing as pl_testing
 import pytest
 
 from rivretrieve._internal.acquisition_provenance import NativeTableIdentity, RecordingReference
-from rivretrieve._internal.catalogues.artifact import REQUIRED_ARTIFACT_FILES
 from rivretrieve._internal.catalogues.native import read_native_table
 from rivretrieve._internal.providers.de_pegelonline import generate_catalogue
 from rivretrieve._internal.providers.de_pegelonline.origins import (
@@ -136,18 +134,3 @@ def test_provider_info_license_matches_the_settled_value(retained_evidence_root)
     assert catalogue.provider_info["license"] == "placeholder licence text for figure checks"
     assert catalogue.provider_info["citation"] is None
     assert catalogue.provider_info["catalogue_version"] == CHECKED_ON.isoformat()
-
-
-@pytest.mark.derived(str(NATIVE_PATH))
-def test_write_core_catalogue_files_reproduces_the_live_catalogue_from_committed_native(
-    retained_evidence_root, tmp_path: Path
-) -> None:
-    """`write_core_catalogue_files` reproduces the core tables from the retained native table."""
-    catalogue = _catalogue(retained_evidence_root)
-    output = generate_catalogue.write_core_catalogue_files(catalogue, tmp_path)
-
-    assert sorted(path.name for path in output.iterdir()) == sorted(REQUIRED_ARTIFACT_FILES)
-    assert json.loads((output / "provider.json").read_bytes()) == catalogue.provider_info
-    pl_testing.assert_frame_equal(pl.read_parquet(output / "products.parquet"), catalogue.products)
-    pl_testing.assert_frame_equal(pl.read_parquet(output / "stations.parquet"), catalogue.stations)
-    pl_testing.assert_frame_equal(pl.read_parquet(output / "station_products.parquet"), catalogue.station_products)

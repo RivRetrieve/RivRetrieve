@@ -484,13 +484,213 @@ def test_catalogue_build_plugin_end_to_end_cli_build_inputs_and_historical_prove
     assert projected.build_inputs is None
 
 
-@pytest.mark.parametrize("provider_id", ["lt_lhmt", "dk_vanda", "cl_dga"])
-def test_migrated_pilot_catalogue_plugins_validate_against_committed_catalogues(provider_id: str) -> None:
+def test_catalogue_build_plugin_forwards_verify_metadata_hook(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
+    from rivretrieve._internal.catalogues.plugin import select_plugin_build_inputs, validate_catalogue_build_plugin
+
+    plugin, evidence_root, receipt, _ = _build_mock_archive_plugin_fixture(tmp_path, extra_packaged_files=())
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+
+    receipt_path = tmp_path / "receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "build-inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    seen: list[tuple[str, set[str]]] = []
+
+    def _record_and_pass(built, metadata) -> None:
+        seen.append((built.provider_info["provider_id"], set(metadata)))
+
+    ok_plugin = replace(plugin, verify_metadata=_record_and_pass)
+    ok_out = tmp_path / "verify_ok_out"
+    assert (
+        run_catalogue_cli(
+            ok_plugin,
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(ok_out),
+            ],
+        )
+        == 0
+    )
+    assert len(seen) == 1
+    assert seen[0][0] == plugin.provider_id
+    assert {"physical_facts.parquet", "source_series.parquet", "croissant.json"} <= seen[0][1]
+    assert (ok_out / "croissant.json").is_file()
+
+    def _reject(_built, _metadata) -> None:
+        raise FatalContractError("metadata verification failed")
+
+    failing_plugin = replace(plugin, verify_metadata=_reject)
+    fail_out = tmp_path / "verify_fail_out"
+    with pytest.raises(FatalContractError, match="metadata verification failed"):
+        run_catalogue_cli(
+            failing_plugin,
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(fail_out),
+            ],
+        )
+    assert not fail_out.exists()
+
+    with pytest.raises(FatalContractError, match="verify_metadata"):
+        validate_catalogue_build_plugin(replace(plugin, verify_metadata="not-callable"))  # type: ignore[arg-type]
+
+
+def test_selection_capture_supporting_inputs_resolver_validates_selection_and_maps_receipts(tmp_path: Path) -> None:
+    from rivretrieve._internal.acquisition_provenance import EvidenceReference, RecordingReference
+    from rivretrieve._internal.catalogues.plugin import selection_capture_supporting_inputs_resolver
+
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    rev = "1" * 40
+    archive_rev = "2" * 40
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+    ts = datetime(2026, 2, 1, tzinfo=UTC)
+
+    body_rel = "maintenance/catalogue/zz_cap/official/stations.body"
+    receipt_rel = "maintenance/catalogue/zz_cap/official/stations.receipt.json"
+    extra_body_rel = "maintenance/catalogue/zz_cap/official/notes.body"
+    selection_rel = "maintenance/catalogue/zz_cap/official/selection.json"
+
+    selection_doc = {
+        "captures": [
+            {"kind": "stations", "body": body_rel, "receipt": receipt_rel},
+            {"kind": "notes", "body": extra_body_rel},
+        ]
+    }
+    selection_path = evidence_root / selection_rel
+    selection_path.parent.mkdir(parents=True, exist_ok=True)
+    selection_bytes = (json.dumps(selection_doc) + "\n").encode("utf-8")
+    selection_path.write_bytes(selection_bytes)
+    selection_sha = hashlib.sha256(selection_bytes).hexdigest()
+
+    provenance = AcquisitionProvenance(
+        schema_version=2,
+        provider_id="zz_cap",
+        source_records=(
+            {
+                "source_id": "zz_cap",
+                "issuer": "Synthetic Agency",
+                "acquisitions": (
+                    AcquisitionRecord(
+                        acquisition_id="stations_cap",
+                        method="http_request",
+                        instant_type="retrieval",
+                        description="Stations capture",
+                        requested_from=("https://example.test/stations",),
+                        retrieved_at_start=ts,
+                        recording_ids=("rec-stations", "rec-notes"),
+                    ),
+                ),
+                "evidence": (
+                    EvidenceReference(
+                        evidence_id="ev-stations",
+                        description="Stations body",
+                        recording=RecordingReference(
+                            recording_id="rec-stations",
+                            repository_path=body_rel,
+                            source_url="https://example.test/stations",
+                            retrieved_at=ts,
+                            media_type="application/json",
+                            sha256="a" * 64,
+                        ),
+                    ),
+                    EvidenceReference(
+                        evidence_id="ev-notes",
+                        description="Notes body",
+                        recording=RecordingReference(
+                            recording_id="rec-notes",
+                            repository_path=extra_body_rel,
+                            source_url="https://example.test/notes",
+                            retrieved_at=ts,
+                            media_type="text/plain",
+                            sha256="b" * 64,
+                        ),
+                    ),
+                ),
+            },
+        ),
+        fact_bindings=(
+            FactBinding(
+                fact_group="stations_source",
+                facts=("source.station.registry",),
+                source_id="zz_cap",
+                acquisition_id="stations_cap",
+            ),
+        ),
+        fact_universe=("source.station.registry",),
+    )
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=(),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=selection_rel,
+                sha256=selection_sha,
+                byte_size=len(selection_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/zz_cap/catalogue.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    optional_resolver = selection_capture_supporting_inputs_resolver(selection_rel, require_receipt=False)
+    assert optional_resolver(provenance, evidence_root, receipt) == {receipt_rel: ("source.station.registry",)}
+
+    strict_resolver = selection_capture_supporting_inputs_resolver(selection_rel, require_receipt=True)
+    with pytest.raises(KeyError, match="receipt"):
+        strict_resolver(provenance, evidence_root, receipt)
+
+    empty_decl_receipt = receipt.model_copy(update={"declaration_inputs": ()})
+    with pytest.raises(FatalContractError, match="selected declaration"):
+        optional_resolver(provenance, evidence_root, empty_decl_receipt)
+
+    selection_path.write_bytes(b'{"captures": []}\n')
+    with pytest.raises(FatalContractError, match="differs"):
+        optional_resolver(provenance, evidence_root, receipt)
+
+
+def _migrated_plugin_ids() -> tuple[str, ...]:
+    from rivretrieve._internal.providers.plugin import discover_providers
+
+    return tuple(item.provider_id for item in discover_providers() if item.kind == "plugin")
+
+
+@pytest.mark.parametrize("provider_id", _migrated_plugin_ids())
+def test_migrated_catalogue_plugins_validate_against_committed_catalogues(provider_id: str) -> None:
     from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
     from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
-    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin
+    from rivretrieve._internal.catalogues.plugin import has_catalogue_plugin, load_catalogue_plugin
     from rivretrieve._internal.providers.plugin import load_native_plugin
     from tests._provenance import historical_source_provenance
+
+    assert has_catalogue_plugin(provider_id)
+    provider_dir = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers" / provider_id
+    assert not (provider_dir / "declaration.py").exists()
 
     runtime_plugin = load_native_plugin(provider_id)
     cat_plugin = load_catalogue_plugin(provider_id)
@@ -1033,3 +1233,1177 @@ def test_pilot_dk_vanda_mock_archive_cli_roundtrip(tmp_path: Path) -> None:
         json.loads((cat_out / "metadata_fields.json").read_bytes()),
     )
     assert projected.provider_id == "dk_vanda"
+
+
+def test_batch_a_ar_ina_mock_archive_cli_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+    from rivretrieve._internal.providers.ar_ina import catalogue_build as ar_ina_cat_build
+    from rivretrieve._internal.providers.ar_ina import generate_catalogue as ar_ina_gen
+    from tests._provenance import historical_source_provenance
+    from tests.test_ar_ina_catalogue import _estacion, _serie
+
+    evidence_root = tmp_path / "evidence"
+    web_dir = evidence_root / "maintenance/catalogue/ar_ina/official/web"
+    web_dir.mkdir(parents=True)
+    rev = "d" * 40
+    archive_rev = "a" * 40
+    manifest_sha = "b" * 64
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+    ts = datetime(2026, 11, 6, 12, 0, tzinfo=UTC)
+
+    gauge = _estacion(29)
+    bodies: dict[str, tuple[bytes, str, str, int | None]] = {
+        "estaciones": (json.dumps([gauge]).encode(), "application/json", "estaciones", None),
+        "a5-variables": (
+            json.dumps(
+                [
+                    {
+                        "id": spec.var_id,
+                        "var": spec.var_code,
+                        "datatype": spec.expected_datatype,
+                        "timeSupport": spec.expected_time_support,
+                        "def_unit_id": str(spec.expected_unit_id),
+                        "SampleMedium": "Surface Water",
+                        "GeneralCategory": "Hydrology",
+                    }
+                    for spec in ar_ina_gen.IN_SCOPE_SERIES_SPECS
+                ]
+            ).encode(),
+            "application/json",
+            "reference_table",
+            None,
+        ),
+        "a5-unidades": (
+            json.dumps(
+                [
+                    {"id": 10, "abrev": "m^3/s", "UnitsType": "Flow"},
+                    {"id": 11, "abrev": "m", "UnitsType": "Length"},
+                ]
+            ).encode(),
+            "application/json",
+            "reference_table",
+            None,
+        ),
+        "a5-procedimientos": (
+            json.dumps(
+                [
+                    {"id": 1, "abrev": "medicion"},
+                    {"id": 2, "abrev": "curva"},
+                    *({"id": pid, "abrev": f"p{pid}"} for pid in (3, 4, 5, 6, 7, 8, 9)),
+                ]
+            ).encode(),
+            "application/json",
+            "reference_table",
+            None,
+        ),
+        "obs-1040": (
+            json.dumps(
+                [
+                    {
+                        "series_id": 1040,
+                        "timestart": "2024-01-01T03:00:00.000Z",
+                        "timeend": "2024-01-02T03:00:00.000Z",
+                        "unit_id": None,
+                        "valor": 120.5,
+                    }
+                ]
+            ).encode(),
+            "application/json",
+            "observation_sample",
+            40,
+        ),
+        "portal": (b"<html>projection: 'EPSG:4326' y cero de escala</html>", "text/html", "portal_map", None),
+        "openapi": (
+            b"components:\n  schemas:\n    Estacion:\n      enum: [Point]\n",
+            "text/yaml",
+            "openapi_spec",
+            None,
+        ),
+        "terms": ("Licencia Creative Commons Atribución 4.0 Internacional".encode(), "text/html", "terms_html", None),
+    }
+    for spec in ar_ina_gen.IN_SCOPE_SERIES_SPECS:
+        rows = [_serie(1000 + spec.var_id, gauge, var_id=spec.var_id)] if spec.var_id in {39, 40} else []
+        bodies[f"var-{spec.var_id}"] = (
+            json.dumps({"rows": rows}).encode(),
+            "application/json",
+            "series_var",
+            spec.var_id,
+        )
+
+    captures = []
+    input_refs: list[RetainedInputReference] = []
+    for key, (payload, media_type, kind, var_id) in bodies.items():
+        rel_body = f"maintenance/catalogue/ar_ina/official/web/{key}.body"
+        rel_receipt = f"maintenance/catalogue/ar_ina/official/web/{key}.receipt.json"
+        (evidence_root / rel_body).write_bytes(payload)
+        receipt_bytes = json.dumps({"sha256": hashlib.sha256(payload).hexdigest()}).encode()
+        (evidence_root / rel_receipt).write_bytes(receipt_bytes)
+        body_sha = hashlib.sha256(payload).hexdigest()
+        entry: dict[str, object] = {
+            "kind": kind,
+            "body": rel_body,
+            "receipt": rel_receipt,
+            "recording": {
+                "recording_id": f"rec-{key}",
+                "repository_path": rel_body,
+                "source_url": f"https://alerta.ina.gob.ar/a5/{key}",
+                "retrieved_at": ts.isoformat(),
+                "media_type": media_type,
+                "sha256": body_sha,
+            },
+        }
+        if var_id is not None:
+            entry["var_id"] = var_id
+        if kind == "observation_sample":
+            entry["series_id"] = 1040
+        captures.append(entry)
+        for rel_path, raw_bytes, role, suffix in (
+            (rel_body, payload, "publisher_original", "body"),
+            (rel_receipt, receipt_bytes, "acquisition_receipt", "receipt"),
+        ):
+            input_refs.append(
+                RetainedInputReference(
+                    archive_repository=archive_url,
+                    archive_revision=archive_rev,
+                    collection_id="ar_ina-access",
+                    manifest_sha256=manifest_sha,
+                    artifact_id=f"{key}-{suffix}",
+                    role=role,
+                    consumer_path=rel_path,
+                    sha256=hashlib.sha256(raw_bytes).hexdigest(),
+                    byte_size=len(raw_bytes),
+                )
+            )
+
+    native, _ = ar_ina_gen.station_native_table_and_associations(
+        [gauge],
+        {spec.var_id: json.loads(bodies[f"var-{spec.var_id}"][0]) for spec in ar_ina_gen.IN_SCOPE_SERIES_SPECS},
+        retrieved_at=RetrievedAt(ts),
+    )
+    native_rel = "maintenance/catalogue/ar_ina/official/native.parquet"
+    write_native_table(native, evidence_root / native_rel)
+    native_bytes = (evidence_root / native_rel).read_bytes()
+    input_refs.append(
+        RetainedInputReference(
+            archive_repository=archive_url,
+            archive_revision=archive_rev,
+            collection_id="ar_ina-native",
+            manifest_sha256=manifest_sha,
+            artifact_id="native.parquet",
+            role="derived_input",
+            consumer_path=native_rel,
+            sha256=hashlib.sha256(native_bytes).hexdigest(),
+            byte_size=len(native_bytes),
+        )
+    )
+
+    series_rec_ids = [f"rec-var-{spec.var_id}" for spec in ar_ina_gen.IN_SCOPE_SERIES_SPECS]
+    other_rec_ids = [
+        c["recording"]["recording_id"]
+        for c in captures
+        if c["recording"]["recording_id"] not in {"rec-terms", *series_rec_ids}
+    ]
+    selection_doc = {
+        "checked_on": "2026-11-06",
+        "native_table": native_rel,
+        "native_revision": rev,
+        "captures": captures,
+        "publication_acquisitions": [
+            {
+                "acquisition_id": "ar-ina-estaciones-snapshot",
+                "description": "Mock estaciones campaign",
+                "method": "http_campaign",
+                "requested_from": ["https://alerta.ina.gob.ar/a5"],
+                "instant_type": "retrieval_interval",
+                "retrieved_at_start": ts.isoformat(),
+                "retrieved_at_end": ts.isoformat(),
+                "recording_ids": other_rec_ids,
+            },
+            {
+                "acquisition_id": "ar-ina-series-catalogue",
+                "description": "Mock series catalogue campaign",
+                "method": "http_campaign",
+                "requested_from": ["https://alerta.ina.gob.ar/a5/series"],
+                "instant_type": "retrieval_interval",
+                "retrieved_at_start": ts.isoformat(),
+                "retrieved_at_end": ts.isoformat(),
+                "recording_ids": series_rec_ids,
+            },
+            {
+                "acquisition_id": "ar-ina-argentina-gob-terminos",
+                "description": "Mock terms capture",
+                "method": "http_request",
+                "requested_from": ["https://alerta.ina.gob.ar/a5/terms"],
+                "instant_type": "retrieval",
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": ["rec-terms"],
+            },
+        ],
+        "source_bindings": [
+            {
+                "fact_group": "estaciones_facts",
+                "facts": [
+                    "source.station.estaciones_registry",
+                    "source.station.openapi_estacion_schema",
+                    "source.station.documented_crs",
+                    "source.product.variables_unidades_procedimientos",
+                    "source.product.observation_temporal_semantics",
+                    "source.product.series_meaning_witnesses",
+                    "source.station.cero_ign_definition",
+                ],
+                "source_id": "ar_ina",
+                "acquisition_id": "ar-ina-estaciones-snapshot",
+            },
+            {
+                "fact_group": "series_facts",
+                "facts": [
+                    "source.station.series_embedded_estacion",
+                    "source.station_product.series_associations",
+                ],
+                "source_id": "ar_ina",
+                "acquisition_id": "ar-ina-series-catalogue",
+            },
+            {
+                "fact_group": "license_fact",
+                "facts": ["source.provider.license"],
+                "source_id": "ar_ina",
+                "acquisition_id": "ar-ina-argentina-gob-terminos",
+            },
+        ],
+        "statements": [
+            {
+                "kind": "license",
+                "exact_text": "Creative Commons Atribución 4.0 Internacional",
+                "recording_id": "rec-terms",
+                "fact": "source.provider.license",
+            }
+        ],
+    }
+    selection_rel = "maintenance/catalogue/ar_ina/official/selection.json"
+    selection_bytes = (json.dumps(selection_doc) + "\n").encode("utf-8")
+    (evidence_root / selection_rel).write_bytes(selection_bytes)
+    meta_decl_rel = "maintenance/catalogue/ar_ina/station_metadata.json"
+    meta_decl_bytes = b'{"reviewed": true}\n'
+    (evidence_root / meta_decl_rel).write_bytes(meta_decl_bytes)
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=tuple(input_refs),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=selection_rel,
+                sha256=hashlib.sha256(selection_bytes).hexdigest(),
+                byte_size=len(selection_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/ar_ina/catalogue.json",
+                    symbol=None,
+                ),
+            ),
+            AuthoredDeclarationInput(
+                consumer_path=meta_decl_rel,
+                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
+                byte_size=len(meta_decl_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/ar_ina/station_metadata.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    plugin = load_catalogue_plugin("ar_ina")
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+    reviewed_support_paths = {item.reference.artifact_id for item in adopted.inputs if item.usage == "reviewed_support"}
+    assert "estaciones-receipt" in reviewed_support_paths
+    assert "terms-receipt" in reviewed_support_paths
+
+    receipt_path = tmp_path / "ar_ina_receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "ar_ina_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    native_out = tmp_path / "ar_ina_native_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "ar_ina",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(native_out),
+            ]
+        )
+        == 0
+    )
+    assert (native_out / "native.parquet").is_file()
+
+    cat_out = tmp_path / "ar_ina_cat_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "ar_ina",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(cat_out),
+            ]
+        )
+        == 0
+    )
+
+    artifact = load_packaged_catalogue_artifact(cat_out, on_issue="raise")
+    assert artifact.stations["station_id"].to_list() == ["29"]
+    assert artifact.acquisition_provenance is not None
+    all_files = {p.name: p.read_bytes() for p in cat_out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(plugin.origins.values()),
+        all_files,
+        station_metadata_notice=plugin.station_metadata_notice,
+        extra_file_names=plugin.extra_packaged_files,
+    ) == json.loads((cat_out / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        pl.read_parquet(cat_out / "station_metadata.parquet"),
+        json.loads((cat_out / "metadata_fields.json").read_bytes()),
+    )
+    assert projected.provider_id == "ar_ina"
+
+    monkeypatch.setattr(
+        ar_ina_cat_build,
+        "decode_source_descriptions_parquet",
+        lambda *_args, **_kwargs: SourceDescriptions(provider_id="ar_ina", descriptions=()),
+    )
+    failed_out = tmp_path / "ar_ina_verify_failed_out"
+    with pytest.raises(FatalContractError, match="source-description encoding changed"):
+        catalogue_cli.main(
+            [
+                "ar_ina",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(failed_out),
+            ]
+        )
+    assert not failed_out.exists()
+
+
+def test_batch_a_au_bom_mock_archive_cli_roundtrip(tmp_path: Path) -> None:
+    from rivretrieve._internal.acquisition_provenance import RecordingReference
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+    from rivretrieve._internal.providers.au_bom import generate_catalogue as au_bom_gen
+    from rivretrieve._internal.providers.au_bom.series import PRODUCT_DEFINITIONS
+    from tests._provenance import historical_source_provenance
+    from tests.test_au_bom_catalogue import _station_doc
+
+    evidence_root = tmp_path / "evidence"
+    official_dir = evidence_root / "maintenance/catalogue/au_bom/official"
+    official_dir.mkdir(parents=True)
+    rev = "1" * 40
+    archive_rev = "2" * 40
+    manifest_sha = "3" * 64
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+    checked_on = date(2026, 11, 2)
+    ts = datetime(2026, 11, 2, tzinfo=UTC)
+
+    station_rows = _station_doc(
+        [["410730", "Cotter R.", "Cotter River at Gingera", "-35.588", "148.822", "WGS84 (3D)"]]
+    )
+    captures = []
+    input_refs: list[RetainedInputReference] = []
+
+    def _add_capture(kind: str, filename: str, payload: bytes, media_type: str, url: str) -> str:
+        rel = f"maintenance/catalogue/au_bom/official/{filename}"
+        (evidence_root / rel).write_bytes(payload)
+        digest = hashlib.sha256(payload).hexdigest()
+        rec_id = f"rec-{kind}"
+        captures.append(
+            {
+                "kind": kind,
+                "body": rel,
+                "recording": RecordingReference(
+                    recording_id=rec_id,
+                    repository_path=rel,
+                    source_url=url,
+                    retrieved_at=ts,
+                    media_type=media_type,
+                    sha256=digest,
+                ).model_dump(mode="json"),
+            }
+        )
+        input_refs.append(
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id="au_bom-official-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id=kind,
+                role="response_recording",
+                consumer_path=rel,
+                sha256=digest,
+                byte_size=len(payload),
+            )
+        )
+        return rec_id
+
+    station_rec_ids = []
+    for kind in ("station_list_discharge", "station_list_stage", "station_list_temperature"):
+        station_rec_ids.append(
+            _add_capture(
+                kind,
+                f"{kind}.json",
+                json.dumps(station_rows).encode("utf-8"),
+                "application/json",
+                f"https://www.bom.gov.au/waterdata/services?kind={kind}",
+            )
+        )
+
+    ts_rec_ids = []
+    for index, definition in enumerate(PRODUCT_DEFINITIONS):
+        rows = [["ts_id", "station_no"], [f"{1573010 + index}", "410730"]] if index == 0 else [["ts_id", "station_no"]]
+        ts_rec_ids.append(
+            _add_capture(
+                definition.timeseries_list_kind,
+                f"{definition.timeseries_list_kind}.json",
+                json.dumps(rows).encode("utf-8"),
+                "application/json",
+                f"https://www.bom.gov.au/waterdata/services?kind={definition.timeseries_list_kind}",
+            )
+        )
+
+    license_text = "Creative Commons Attribution Australia Licence"
+    citation_text = "Bureau of Meteorology, Commonwealth of Australia."
+    terms_rec_id = _add_capture(
+        "terms_html",
+        "terms.html",
+        f"<html><body>{license_text} {citation_text}</body></html>".encode(),
+        "text/html",
+        "https://www.bom.gov.au/other/copyright.shtml",
+    )
+
+    all_stations, _ = au_bom_gen.station_native_table(
+        {
+            "station_list_discharge": station_rows,
+            "station_list_stage": station_rows,
+            "station_list_temperature": station_rows,
+        },
+        retrieved_at=RetrievedAt(ts),
+    )
+    native = au_bom_gen.river_gauge_native_table(all_stations, {"410730"})
+    native_rel = "maintenance/catalogue/au_bom/official/native.parquet"
+    write_native_table(native, evidence_root / native_rel)
+    native_bytes = (evidence_root / native_rel).read_bytes()
+    input_refs.append(
+        RetainedInputReference(
+            archive_repository=archive_url,
+            archive_revision=archive_rev,
+            collection_id="au_bom-native-v1",
+            manifest_sha256=manifest_sha,
+            artifact_id="native.parquet",
+            role="derived_input",
+            consumer_path=native_rel,
+            sha256=hashlib.sha256(native_bytes).hexdigest(),
+            byte_size=len(native_bytes),
+        )
+    )
+
+    selection_rel = "maintenance/catalogue/au_bom/official/catalogue.json"
+    selection_doc = {
+        "checked_on": checked_on.isoformat(),
+        "native_table": native_rel,
+        "native_revision": rev,
+        "captures": captures,
+        "publication_acquisitions": [
+            {
+                "acquisition_id": "station_lists",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Mock BoM station lists",
+                "requested_from": ["https://www.bom.gov.au/waterdata/services"],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": station_rec_ids,
+            },
+            {
+                "acquisition_id": "timeseries_lists",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Mock BoM timeseries lists",
+                "requested_from": ["https://www.bom.gov.au/waterdata/services"],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": ts_rec_ids,
+            },
+            {
+                "acquisition_id": "terms_pages",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Mock BoM copyright page",
+                "requested_from": ["https://www.bom.gov.au/other/copyright.shtml"],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": [terms_rec_id],
+            },
+        ],
+        "source_bindings": [
+            {
+                "fact_group": "stations_source",
+                "facts": [
+                    "source.station.station_list",
+                    "source.station.georefsystem_documented",
+                ],
+                "source_id": "au_bom",
+                "acquisition_id": "station_lists",
+            },
+            {
+                "fact_group": "products_source",
+                "facts": [
+                    "source.product.timeseries_list_units",
+                    "source.product.parameter_type_list",
+                    "source.station_product.timeseries_list_witnessed",
+                ],
+                "source_id": "au_bom",
+                "acquisition_id": "timeseries_lists",
+            },
+            {
+                "fact_group": "terms_source",
+                "facts": [
+                    "source.provider.license",
+                    "source.provider.citation",
+                ],
+                "source_id": "au_bom",
+                "acquisition_id": "terms_pages",
+            },
+        ],
+        "statements": [
+            {
+                "kind": "license",
+                "exact_text": license_text,
+                "recording_id": terms_rec_id,
+                "fact": "source.provider.license",
+            },
+            {
+                "kind": "citation",
+                "exact_text": citation_text,
+                "recording_id": terms_rec_id,
+                "fact": "source.provider.citation",
+            },
+        ],
+    }
+    selection_bytes = (json.dumps(selection_doc) + "\n").encode("utf-8")
+    (evidence_root / selection_rel).write_bytes(selection_bytes)
+    meta_decl_rel = "maintenance/catalogue/au_bom/station_metadata.json"
+    meta_decl_bytes = b'{"reviewed": true}\n'
+    (evidence_root / meta_decl_rel).write_bytes(meta_decl_bytes)
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=tuple(input_refs),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=selection_rel,
+                sha256=hashlib.sha256(selection_bytes).hexdigest(),
+                byte_size=len(selection_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path=selection_rel,
+                    symbol=None,
+                ),
+            ),
+            AuthoredDeclarationInput(
+                consumer_path=meta_decl_rel,
+                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
+                byte_size=len(meta_decl_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/au_bom/station_metadata.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    plugin = load_catalogue_plugin("au_bom")
+    assert plugin.native_only is None
+    assert plugin.selection_path == selection_rel
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+
+    receipt_path = tmp_path / "au_bom_receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "au_bom_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    with pytest.raises(FatalContractError, match="does not support --native-only"):
+        catalogue_cli.main(
+            [
+                "au_bom",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(tmp_path / "au_bom_native_rejected"),
+            ]
+        )
+
+    cat_out = tmp_path / "au_bom_cat_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "au_bom",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(cat_out),
+            ]
+        )
+        == 0
+    )
+
+    artifact = load_packaged_catalogue_artifact(cat_out, on_issue="raise")
+    assert artifact.stations["station_id"].to_list() == ["410730"]
+    facts_frame = pl.read_parquet(cat_out / "physical_facts.parquet")
+    assert "discharge_daily_mean_24hr" in facts_frame["facts_id"].to_list()
+    assert artifact.acquisition_provenance is not None
+    all_files = {p.name: p.read_bytes() for p in cat_out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(plugin.origins.values()),
+        all_files,
+        station_metadata_notice=plugin.station_metadata_notice,
+        extra_file_names=plugin.extra_packaged_files,
+    ) == json.loads((cat_out / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        pl.read_parquet(cat_out / "station_metadata.parquet"),
+        json.loads((cat_out / "metadata_fields.json").read_bytes()),
+    )
+    assert projected.provider_id == "au_bom"
+
+
+def test_batch_a_de_pegelonline_mock_archive_cli_roundtrip(tmp_path: Path) -> None:
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+    from rivretrieve._internal.providers.de_pegelonline import generate_catalogue as de_pegel_gen
+    from tests._provenance import historical_source_provenance
+    from tests.test_de_pegelonline_catalogue_publication import SYNTHETIC_PAYLOAD
+
+    assert not hasattr(de_pegel_gen, "write_core_catalogue_files")
+
+    evidence_root = tmp_path / "evidence"
+    official_dir = evidence_root / "maintenance/catalogue/de_pegelonline/official"
+    official_dir.mkdir(parents=True)
+    rev = "d" * 40
+    archive_rev = "e" * 40
+    manifest_sha = "f" * 64
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+
+    stations_rel = "maintenance/catalogue/de_pegelonline/official/stations.json"
+    stations_bytes = (json.dumps(SYNTHETIC_PAYLOAD) + "\n").encode("utf-8")
+    (evidence_root / stations_rel).write_bytes(stations_bytes)
+
+    refreshed_native_path = tmp_path / "refreshed_native.parquet"
+    assert (
+        de_pegel_gen.main(
+            [
+                "--fixture",
+                str(evidence_root / stations_rel),
+                "--native-out",
+                str(refreshed_native_path),
+                "--retrieved-at",
+                de_pegel_gen.ATTESTED_STATIONS_RETRIEVED_AT.isoformat(),
+            ]
+        )
+        == 0
+    )
+    assert refreshed_native_path.is_file()
+
+    native_rel = "maintenance/catalogue/de_pegelonline/official/native.parquet"
+    native = de_pegel_gen.station_native_table(
+        SYNTHETIC_PAYLOAD,
+        retrieved_at=RetrievedAt(de_pegel_gen.ATTESTED_STATIONS_RETRIEVED_AT),
+    )
+    write_native_table(native, evidence_root / native_rel)
+    native_bytes = (evidence_root / native_rel).read_bytes()
+    assert read_native_table(refreshed_native_path).data.equals(native.data)
+
+    terms_rel = "maintenance/catalogue/de_pegelonline/official/terms.html"
+    terms_bytes = f"<html><body><p>{de_pegel_gen.ATTESTED_LICENSE_TEXT}</p></body></html>".encode()
+    (evidence_root / terms_rel).write_bytes(terms_bytes)
+
+    meta_decl_rel = "maintenance/catalogue/de_pegelonline/station_metadata.json"
+    meta_decl_bytes = b'{"reviewed": true}\n'
+    (evidence_root / meta_decl_rel).write_bytes(meta_decl_bytes)
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=(
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id="de_pegelonline-official-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id="stations-json",
+                role="response_recording",
+                consumer_path=stations_rel,
+                sha256=hashlib.sha256(stations_bytes).hexdigest(),
+                byte_size=len(stations_bytes),
+            ),
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id="de_pegelonline-official-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id="terms-html",
+                role="response_recording",
+                consumer_path=terms_rel,
+                sha256=hashlib.sha256(terms_bytes).hexdigest(),
+                byte_size=len(terms_bytes),
+            ),
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id="de_pegelonline-official-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id="native-parquet",
+                role="derived_input",
+                consumer_path=native_rel,
+                sha256=hashlib.sha256(native_bytes).hexdigest(),
+                byte_size=len(native_bytes),
+            ),
+        ),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=meta_decl_rel,
+                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
+                byte_size=len(meta_decl_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/de_pegelonline/station_metadata.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    plugin = load_catalogue_plugin("de_pegelonline")
+    assert plugin.selection_path is None
+    assert plugin.native_only is None
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+
+    receipt_path = tmp_path / "de_pegel_receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "de_pegel_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    shared_out = tmp_path / "de_pegel_shared_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "de_pegelonline",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(shared_out),
+            ]
+        )
+        == 0
+    )
+
+    wrapper_out = tmp_path / "de_pegel_wrapper_out"
+    assert (
+        de_pegel_gen.main(
+            [
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(wrapper_out),
+            ]
+        )
+        == 0
+    )
+
+    artifact = load_packaged_catalogue_artifact(wrapper_out, on_issue="raise")
+    assert artifact.stations.height == 3
+    assert artifact.acquisition_provenance is not None
+    all_files = {p.name: p.read_bytes() for p in wrapper_out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(plugin.origins.values()),
+        all_files,
+        station_metadata_notice=plugin.station_metadata_notice,
+        extra_file_names=plugin.extra_packaged_files,
+    ) == json.loads((wrapper_out / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        pl.read_parquet(wrapper_out / "station_metadata.parquet"),
+        json.loads((wrapper_out / "metadata_fields.json").read_bytes()),
+    )
+    assert projected.provider_id == "de_pegelonline"
+
+
+def test_batch_a_es_cedex_mock_archive_cli_roundtrip(tmp_path: Path) -> None:
+    from rivretrieve._internal.acquisition_provenance import RecordingReference
+    from rivretrieve._internal.catalogues import cli as catalogue_cli
+    from rivretrieve._internal.catalogues.descriptor import build_catalogue_descriptor
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.catalogues.native import write_native_table
+    from rivretrieve._internal.catalogues.plugin import load_catalogue_plugin, select_plugin_build_inputs
+    from rivretrieve._internal.providers.es_cedex import generate_catalogue as es_cedex_gen
+    from rivretrieve._internal.providers.es_cedex.origins import MITECO_CITATION_TEXT, MITECO_TERMS_TEXT
+    from tests._provenance import historical_source_provenance
+    from tests.test_es_cedex_catalogue import _sample_afliq_csvs, _sample_basin_csvs
+
+    evidence_root = tmp_path / "evidence"
+    rev = "a" * 40
+    archive_rev = "b" * 40
+    manifest_sha = "c" * 64
+    archive_url = "https://github.com/RivRetrieve/verification-evidence"
+    ts = datetime(2026, 12, 20, 20, 8, 25, tzinfo=UTC)
+
+    input_refs: list[RetainedInputReference] = []
+
+    def _write_input(rel: str, raw: bytes, role: str, artifact_id: str) -> str:
+        target = evidence_root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        input_refs.append(
+            RetainedInputReference(
+                archive_repository=archive_url,
+                archive_revision=archive_rev,
+                collection_id="es_cedex-official-v1",
+                manifest_sha256=manifest_sha,
+                artifact_id=artifact_id,
+                role=role,
+                consumer_path=rel,
+                sha256=digest,
+                byte_size=len(raw),
+            )
+        )
+        return digest
+
+    empty_csvs = {
+        "estaf": (
+            "indroea;lugar;comentario;serv;suprest;suprcnc;hoja_id;alti;altimax;naa;naam;naai;"
+            "num_cuenca;muni_id;xutm;yutm;xutm30;yutm30;long;lat;longwgs84;latwgs84;"
+            "observ1;observ2;observ3;observ4;observ5;xetrs89;yetrs89;cod_saih\r\n"
+        ).encode("iso-8859-1"),
+        "cdr": b"num_cuenca;corriente;tipo_corr_id;cdr1;cdr2;desde;hasta;comentario;longitud;suprcnc;ambito_id\r\n",
+        "gr_cuenca": b"gr_cuenca_id;gr_cuenca\r\n",
+        "muni": b"muni_id;prov_id;munombre\r\n",
+        "prov": b"prov_id;prov_nombre;auton_id\r\n",
+    }
+    empty_afliq = b"indroea;fecha;altura;caudal\r\n"
+    sample_basins = _sample_basin_csvs()
+    sample_afliq = _sample_afliq_csvs()
+
+    basin_csv_paths: dict[str, dict[str, str]] = {}
+    basin_csv_bytes: dict[str, dict[str, bytes]] = {}
+    afliq_paths: dict[str, str] = {}
+    afliq_bytes: dict[str, bytes] = {}
+    for slug in es_cedex_gen.BASIN_SLUGS:
+        tables = sample_basins.get(
+            slug,
+            {
+                **empty_csvs,
+                "gr_cuenca": f"gr_cuenca_id;gr_cuenca\r\n1;{slug.upper()}\r\n".encode("iso-8859-1"),
+            },
+        )
+        basin_csv_bytes[slug] = tables
+        basin_csv_paths[slug] = {}
+        for table_name, raw in tables.items():
+            rel = f"maintenance/catalogue/es_cedex/official/basins/{slug}/{table_name}.csv"
+            _write_input(rel, raw, "publisher_original", f"{slug}-{table_name}")
+            basin_csv_paths[slug][table_name] = rel
+        afliq_raw = sample_afliq.get(slug, empty_afliq)
+        afliq_bytes[slug] = afliq_raw
+        afliq_rel = f"maintenance/catalogue/es_cedex/official/basins/{slug}/afliq.csv"
+        _write_input(afliq_rel, afliq_raw, "publisher_original", f"{slug}-afliq")
+        afliq_paths[slug] = afliq_rel
+
+    availability, orphans = es_cedex_gen.parse_afliq_availability(
+        {slug: evidence_root / rel for slug, rel in afliq_paths.items()},
+        {"galicia-costa": {"1510", "5913"}, **{s: set() for s in es_cedex_gen.BASIN_SLUGS if s != "galicia-costa"}},
+    )
+    assert orphans == ()
+    native = es_cedex_gen.station_native_table(basin_csv_bytes, availability, retrieved_at=RetrievedAt(ts))
+    native_rel = "maintenance/catalogue/es_cedex/official/native.parquet"
+    write_native_table(native, evidence_root / native_rel)
+    native_bytes = (evidence_root / native_rel).read_bytes()
+    _write_input(native_rel, native_bytes, "derived_input", "native-parquet")
+
+    miteco_body_rel = "maintenance/catalogue/es_cedex/official/access_web/miteco.body"
+    miteco_receipt_rel = "maintenance/catalogue/es_cedex/official/access_web/miteco.receipt.json"
+    miteco_body = f"<html><body>{MITECO_TERMS_TEXT} {MITECO_CITATION_TEXT}</body></html>".encode()
+    miteco_sha = _write_input(miteco_body_rel, miteco_body, "response_recording", "miteco-body")
+    _write_input(miteco_receipt_rel, b'{"status": 200}\n', "acquisition_receipt", "miteco-receipt")
+
+    docs_body_rel = "maintenance/catalogue/es_cedex/official/access_web/docs.body"
+    docs_body = b"Mock CEDEX table description without a separate receipt entry"
+    docs_sha = _write_input(docs_body_rel, docs_body, "response_recording", "docs-body")
+
+    selection_rel = "maintenance/catalogue/es_cedex/official/selection.json"
+    selection_doc = {
+        "checked_on": "2026-12-20",
+        "retrieved_at": ts.isoformat(),
+        "native_table": native_rel,
+        "native_revision": rev,
+        "basin_csvs": basin_csv_paths,
+        "afliq_csvs": afliq_paths,
+        "captures": [
+            {
+                "kind": "miteco_terms",
+                "body": miteco_body_rel,
+                "receipt": miteco_receipt_rel,
+                "recording": RecordingReference(
+                    recording_id="rec-miteco",
+                    repository_path=miteco_body_rel,
+                    source_url="https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/anuario-de-aforos.html",
+                    retrieved_at=ts,
+                    media_type="text/html",
+                    sha256=miteco_sha,
+                ).model_dump(mode="json"),
+            },
+            {
+                "kind": "cedex_docs",
+                "body": docs_body_rel,
+                "recording": RecordingReference(
+                    recording_id="rec-docs",
+                    repository_path=docs_body_rel,
+                    source_url="https://ceh.cedex.es/anuarioaforos/AnuarioMemoria_2021_2022.pdf",
+                    retrieved_at=ts,
+                    media_type="application/pdf",
+                    sha256=docs_sha,
+                ).model_dump(mode="json"),
+            },
+        ],
+        "publication_acquisitions": [
+            {
+                "acquisition_id": "es-cedex-catalogue-2026-12-20",
+                "method": "http_campaign",
+                "instant_type": "retrieval",
+                "description": "Mock 10-basin estaf/lookups",
+                "requested_from": ["https://ceh.cedex.es/anuarioaforos/demarcaciones.asp"],
+                "retrieved_at_start": ts.isoformat(),
+            },
+            {
+                "acquisition_id": "es-cedex-afliq-2026-12-20",
+                "method": "http_campaign",
+                "instant_type": "retrieval",
+                "description": "Mock 10-basin afliq",
+                "requested_from": ["https://ceh.cedex.es/anuarioaforos/demarcaciones.asp"],
+                "retrieved_at_start": ts.isoformat(),
+            },
+            {
+                "acquisition_id": "es-cedex-docs-2026-12-20",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Mock MITECO/CEDEX docs",
+                "requested_from": [
+                    "https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/anuario-de-aforos.html"
+                ],
+                "retrieved_at_start": ts.isoformat(),
+                "recording_ids": ["rec-miteco", "rec-docs"],
+            },
+        ],
+        "source_bindings": [
+            {
+                "fact_group": "estaf_facts",
+                "facts": ["source.station.estaf_and_lookups"],
+                "source_id": "es_cedex",
+                "acquisition_id": "es-cedex-catalogue-2026-12-20",
+            },
+            {
+                "fact_group": "afliq_facts",
+                "facts": [
+                    "source.product.afliq_daily_columns",
+                    "source.station_product.afliq_membership",
+                ],
+                "source_id": "es_cedex",
+                "acquisition_id": "es-cedex-afliq-2026-12-20",
+            },
+            {
+                "fact_group": "docs_facts",
+                "facts": [
+                    "source.station.crs_etrs89_utm30",
+                    "source.station.metadata_units",
+                    "source.provider.terms_miteco_ide",
+                    "source.provider.citation_miteco_ide",
+                ],
+                "source_id": "es_cedex",
+                "acquisition_id": "es-cedex-docs-2026-12-20",
+            },
+        ],
+        "statements": [
+            {
+                "kind": "terms",
+                "exact_text": MITECO_TERMS_TEXT,
+                "recording_id": "rec-miteco",
+                "fact": "source.provider.terms_miteco_ide",
+            },
+            {
+                "kind": "citation",
+                "exact_text": MITECO_CITATION_TEXT,
+                "recording_id": "rec-miteco",
+                "fact": "source.provider.citation_miteco_ide",
+            },
+        ],
+    }
+    selection_bytes = (json.dumps(selection_doc) + "\n").encode("utf-8")
+    (evidence_root / selection_rel).write_bytes(selection_bytes)
+    meta_decl_rel = "maintenance/catalogue/es_cedex/station_metadata.json"
+    meta_decl_bytes = b'{"reviewed": true}\n'
+    (evidence_root / meta_decl_rel).write_bytes(meta_decl_bytes)
+
+    receipt = RetainedInputReceipt(
+        schema_version=3,
+        code_revision=rev,
+        declaration_revision=rev,
+        archive_code_revision=archive_rev,
+        inputs=tuple(input_refs),
+        declaration_inputs=(
+            AuthoredDeclarationInput(
+                consumer_path=selection_rel,
+                sha256=hashlib.sha256(selection_bytes).hexdigest(),
+                byte_size=len(selection_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/es_cedex/catalogue.json",
+                    symbol=None,
+                ),
+            ),
+            AuthoredDeclarationInput(
+                consumer_path=meta_decl_rel,
+                sha256=hashlib.sha256(meta_decl_bytes).hexdigest(),
+                byte_size=len(meta_decl_bytes),
+                declaration=CodeReference(
+                    repository=archive_url,
+                    revision=archive_rev,
+                    repository_path="declarations/es_cedex/station_metadata.json",
+                    symbol=None,
+                ),
+            ),
+        ),
+        support_inputs=(),
+    )
+
+    plugin = load_catalogue_plugin("es_cedex")
+    prepared = plugin.prepare_inputs(evidence_root, receipt, None)
+    adopted = select_plugin_build_inputs(plugin, prepared.provenance, receipt, evidence_root)
+    reviewed_support_ids = {item.reference.artifact_id for item in adopted.inputs if item.usage == "reviewed_support"}
+    assert reviewed_support_ids == {"miteco-receipt"}
+
+    receipt_path = tmp_path / "es_cedex_receipt.json"
+    receipt_path.write_text(receipt.model_dump_json(), encoding="utf-8")
+    build_inputs_path = tmp_path / "es_cedex_build_inputs.json"
+    build_inputs_path.write_text(adopted.model_dump_json(), encoding="utf-8")
+
+    native_out = tmp_path / "es_cedex_native_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "es_cedex",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--native-only",
+                "--out",
+                str(native_out),
+            ]
+        )
+        == 0
+    )
+    assert (native_out / "native.parquet").is_file()
+
+    cat_out = tmp_path / "es_cedex_cat_out"
+    assert (
+        catalogue_cli.main(
+            [
+                "es_cedex",
+                "--evidence-root",
+                str(evidence_root),
+                "--input-receipt",
+                str(receipt_path),
+                "--build-inputs",
+                str(build_inputs_path),
+                "--out",
+                str(cat_out),
+            ]
+        )
+        == 0
+    )
+
+    artifact = load_packaged_catalogue_artifact(cat_out, on_issue="raise")
+    assert sorted(artifact.stations["station_id"].to_list()) == ["1510", "5913"]
+    assert artifact.acquisition_provenance is not None
+    all_files = {p.name: p.read_bytes() for p in cat_out.iterdir() if p.is_file() and p.name != "croissant.json"}
+    assert build_catalogue_descriptor(
+        artifact.acquisition_provenance,
+        tuple(plugin.origins.values()),
+        all_files,
+        station_metadata_notice=plugin.station_metadata_notice,
+        extra_file_names=plugin.extra_packaged_files,
+    ) == json.loads((cat_out / "croissant.json").read_text(encoding="utf-8"))
+    projected = historical_source_provenance(
+        reconstruct_provenance(artifact.acquisition_provenance),
+        pl.read_parquet(cat_out / "station_metadata.parquet"),
+        json.loads((cat_out / "metadata_fields.json").read_bytes()),
+    )
+    assert projected.provider_id == "es_cedex"

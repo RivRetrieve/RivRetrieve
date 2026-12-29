@@ -24,15 +24,6 @@ from typing import Final, Literal
 
 import polars as pl
 
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.es_cedex.annotations import build_series_annotations
-from rivretrieve._internal.providers.es_cedex.config import AFLIQ_HEADER
-from rivretrieve._internal.providers.es_cedex.discovery import (
-    EXPECTED_BASIN_INDEX_PAGES,
-    discover_cedex_artifacts,
-    normalize_cedex_csv_url,
-)
-from rivretrieve._internal.providers.es_cedex.series import physical_facts, source_series
 from rivretrieve._internal.providers.registration import (
     BulkProbe,
     BulkTransfer,
@@ -72,7 +63,16 @@ from rivretrieve._internal.store.resources import (
     compiled_store_growth,
 )
 
-PROVIDER_ID: Final[ProviderId] = ProviderId("es_cedex")
+from .annotations import build_series_annotations
+from .config import AFLIQ_HEADER
+from .discovery import (
+    EXPECTED_BASIN_INDEX_PAGES,
+    discover_cedex_artifacts,
+    normalize_cedex_csv_url,
+)
+from .plugin import PROVIDER_ID
+from .series import physical_facts, source_series
+
 ES_CEDEX_ROWS_PER_BATCH: Final[int] = 65_536
 ES_CEDEX_SORT_ROWS_PER_FETCH: Final[int] = 16_384
 ES_CEDEX_MAX_OPEN_SPILLS: Final[int] = 64
@@ -161,7 +161,7 @@ def download_es_cedex_history(
         try:
             transfer(url, target)
             if target.is_symlink() or not target.is_file() or target.stat().st_size <= 0:
-                raise OSError(f"es_cedex transfer did not produce a non-empty file at {target.name}")
+                raise OSError(f"{PROVIDER_ID} transfer did not produce a non-empty file at {target.name}")
         except BaseException:
             target.unlink(missing_ok=True)
             raise
@@ -179,10 +179,10 @@ def _classify_artifact_spec(
     artifact: DownloadedBulkArtifact,
 ) -> tuple[str, Literal["afliq", "estaf"], str]:
     if artifact.source_vintage is not None:
-        raise ValueError("es_cedex source_vintage must remain None (annual hydrological-year edition is undated)")
+        raise ValueError(f"{PROVIDER_ID} source_vintage must remain None (annual hydrological-year edition is undated)")
     normalized_url, edition, table = normalize_cedex_csv_url(artifact.url)
     if normalized_url != artifact.url:
-        raise ValueError(f"es_cedex artifact URL must be canonicalized: {artifact.url!r}")
+        raise ValueError(f"{PROVIDER_ID} artifact URL must be canonicalized: {artifact.url!r}")
     name = artifact.path.name
     matched_slug: str | None = None
     for slug in _EXPECTED_BASIN_SLUGS:
@@ -190,7 +190,7 @@ def _classify_artifact_spec(
             matched_slug = slug
             break
     if matched_slug is None:
-        raise ValueError(f"es_cedex artifact filename {name!r} does not match <basin>-{table}.csv")
+        raise ValueError(f"{PROVIDER_ID} artifact filename {name!r} does not match <basin>-{table}.csv")
     normalize_cedex_csv_url(artifact.url, expected_basin_slug=matched_slug)
     return matched_slug, table, edition
 
@@ -209,7 +209,7 @@ class EsCedexCompileRequest:
     def __post_init__(self) -> None:
         if len(self.publisher_artifacts) != 20:
             raise ValueError(
-                f"es_cedex compilation requires exactly 20 publisher artifacts (10 estaf + 10 afliq), "
+                f"{PROVIDER_ID} compilation requires exactly 20 publisher artifacts (10 estaf + 10 afliq), "
                 f"got {len(self.publisher_artifacts)}"
             )
         seen_keys: set[tuple[str, Literal["afliq", "estaf"]]] = set()
@@ -219,18 +219,20 @@ class EsCedexCompileRequest:
             slug, table, edition = _classify_artifact_spec(artifact)
             key = (slug, table)
             if key in seen_keys:
-                raise ValueError(f"Duplicate es_cedex artifact for basin={slug!r} table={table!r}")
+                raise ValueError(f"Duplicate {PROVIDER_ID} artifact for basin={slug!r} table={table!r}")
             seen_keys.add(key)
             resolved = artifact.path.resolve()
             if resolved in seen_paths:
-                raise ValueError(f"Duplicate es_cedex publisher artifact path: {artifact.path.name!r}")
+                raise ValueError(f"Duplicate {PROVIDER_ID} publisher artifact path: {artifact.path.name!r}")
             seen_paths.add(resolved)
             editions.add(edition)
         if seen_keys != set(_EXPECTED_ARTIFACT_KEYS):
             missing = sorted(set(_EXPECTED_ARTIFACT_KEYS) - seen_keys)
-            raise ValueError(f"es_cedex compilation is missing required artifacts: {missing!r}")
+            raise ValueError(f"{PROVIDER_ID} compilation is missing required artifacts: {missing!r}")
         if len(editions) != 1:
-            raise ValueError(f"es_cedex compilation found conflicting editions across artifacts: {sorted(editions)!r}")
+            raise ValueError(
+                f"{PROVIDER_ID} compilation found conflicting editions across artifacts: {sorted(editions)!r}"
+            )
 
 
 def compile_es_cedex(request: EsCedexCompileRequest) -> ValidatedStore:
@@ -293,29 +295,29 @@ def _parse_estaf_files(
         path = estaf_by_basin[slug]
         raw_bytes = path.read_bytes()
         if b"\x00" in raw_bytes:
-            raise ValueError(f"NUL byte is not permitted in es_cedex {slug}/estaf.csv")
+            raise ValueError(f"NUL byte is not permitted in {PROVIDER_ID} {slug}/estaf.csv")
         text = raw_bytes.decode("iso-8859-1")
         reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=";")
         if not reader.fieldnames:
-            raise ValueError(f"Empty es_cedex {slug}/estaf.csv")
+            raise ValueError(f"Empty {PROVIDER_ID} {slug}/estaf.csv")
         required = {"indroea", "observ1", "comentario"}
         missing_cols = sorted(required - set(reader.fieldnames))
         if missing_cols:
-            raise ValueError(f"es_cedex {slug}/estaf.csv is missing required columns {missing_cols!r}")
+            raise ValueError(f"{PROVIDER_ID} {slug}/estaf.csv is missing required columns {missing_cols!r}")
         basin_ids: set[str] = set()
         for row in reader:
             sid = (row.get("indroea") or "").strip()
             if not sid or not (sid.isascii() and sid.isdigit()):
-                raise ValueError(f"Invalid indroea {row.get('indroea')!r} in es_cedex {slug}/estaf.csv")
+                raise ValueError(f"Invalid indroea {row.get('indroea')!r} in {PROVIDER_ID} {slug}/estaf.csv")
             if sid in notes_by_station:
-                raise ValueError(f"Duplicate indroea {sid!r} in es_cedex estaf.csv (basin {slug!r})")
+                raise ValueError(f"Duplicate indroea {sid!r} in {PROVIDER_ID} estaf.csv (basin {slug!r})")
             basin_ids.add(sid)
             notes_by_station[sid] = (
                 _clean_optional_text(row.get("observ1")),
                 _clean_optional_text(row.get("comentario")),
             )
         if not basin_ids:
-            raise ValueError(f"Header-only es_cedex {slug}/estaf.csv has zero station rows")
+            raise ValueError(f"Header-only {PROVIDER_ID} {slug}/estaf.csv has zero station rows")
         estaf_ids_by_basin[slug] = basin_ids
 
     return estaf_ids_by_basin, notes_by_station
@@ -323,12 +325,12 @@ def _parse_estaf_files(
 
 def _parse_afliq_line(line: str, label: str) -> list[str]:
     if "\x00" in line:
-        raise ValueError(f"NUL byte is not permitted in es_cedex {label}")
+        raise ValueError(f"NUL byte is not permitted in {PROVIDER_ID} {label}")
     if '"' in line:
         try:
             return next(csv.reader([line], delimiter=";", strict=True))
         except csv.Error as error:
-            raise ValueError(f"Malformed CSV quoting in es_cedex {label}: {error}") from error
+            raise ValueError(f"Malformed CSV quoting in {PROVIDER_ID} {label}: {error}") from error
     return line.split(";")
 
 
@@ -343,7 +345,7 @@ def _parse_afliq_date(
         return cached
     cleaned = raw.strip()
     if len(cleaned) != 10 or cleaned[2] != "/" or cleaned[5] != "/":
-        raise ValueError(f"Invalid es_cedex fecha {raw!r} in {label}")
+        raise ValueError(f"Invalid {PROVIDER_ID} fecha {raw!r} in {label}")
     day_s, month_s, year_s = cleaned[:2], cleaned[3:5], cleaned[6:10]
     if not (
         day_s.isascii()
@@ -353,7 +355,7 @@ def _parse_afliq_date(
         and year_s.isascii()
         and year_s.isdigit()
     ):
-        raise ValueError(f"Invalid es_cedex fecha {raw!r} in {label}")
+        raise ValueError(f"Invalid {PROVIDER_ID} fecha {raw!r} in {label}")
     year_i, month_i, day_i = int(year_s), int(month_s), int(day_s)
     dt_val = datetime(year_i, month_i, day_i)
     parsed = (year_i, dt_val.toordinal(), dt_val)
@@ -367,10 +369,10 @@ def _parse_afliq_value(raw: str, column: str, label: str) -> tuple[float | None,
     if not token:
         return None, ValueState.PUBLISHED_BLANK.value
     if _NUM_RE.match(token) is None:
-        raise ValueError(f"Non-standard es_cedex {column} value {raw!r} in {label}")
+        raise ValueError(f"Non-standard {PROVIDER_ID} {column} value {raw!r} in {label}")
     value = float(token)
     if not math.isfinite(value):
-        raise ValueError(f"Non-finite es_cedex {column} value {raw!r} in {label}")
+        raise ValueError(f"Non-finite {PROVIDER_ID} {column} value {raw!r} in {label}")
     return value, ValueState.PUBLISHED_VALUE.value
 
 
@@ -406,7 +408,7 @@ def decode_es_cedex_batches(
     """Stream-validate and decode the 20 CEDEX CSV artifacts into sorted revision-12 batches."""
     ordered = paths if isinstance(paths, tuple) else (paths,)
     if len(ordered) != 20:
-        raise ValueError(f"es_cedex decode requires 20 ordered artifact paths, got {len(ordered)}")
+        raise ValueError(f"{PROVIDER_ID} decode requires 20 ordered artifact paths, got {len(ordered)}")
 
     afliq_by_basin: dict[str, Path] = {}
     estaf_by_basin: dict[str, Path] = {}
@@ -440,32 +442,36 @@ def decode_es_cedex_batches(
             with afliq_by_basin[slug].open("rb") as raw_handle:
                 header_bytes = raw_handle.readline()
                 if not header_bytes:
-                    raise ValueError(f"Empty es_cedex {label}")
+                    raise ValueError(f"Empty {PROVIDER_ID} {label}")
                 if b"\x00" in header_bytes:
-                    raise ValueError(f"NUL byte is not permitted in es_cedex {label}")
+                    raise ValueError(f"NUL byte is not permitted in {PROVIDER_ID} {label}")
                 header_line = header_bytes.rstrip(b"\r\n").decode("iso-8859-1")
                 header = tuple(_parse_afliq_line(header_line, label))
                 if header != AFLIQ_HEADER:
-                    raise ValueError(f"Unexpected header in es_cedex {label}: {header!r}")
+                    raise ValueError(f"Unexpected header in {PROVIDER_ID} {label}: {header!r}")
 
                 for raw_line in raw_handle:
                     if b"\x00" in raw_line:
-                        raise ValueError(f"NUL byte is not permitted in es_cedex {label}")
+                        raise ValueError(f"NUL byte is not permitted in {PROVIDER_ID} {label}")
                     line = raw_line.rstrip(b"\r\n").decode("iso-8859-1")
                     fields = _parse_afliq_line(line, label)
                     if len(fields) != 4:
-                        raise ValueError(f"Malformed row in es_cedex {label}: expected 4 columns, got {len(fields)}")
+                        raise ValueError(
+                            f"Malformed row in {PROVIDER_ID} {label}: expected 4 columns, got {len(fields)}"
+                        )
 
                     sid = fields[0].strip()
                     if not sid or not (sid.isascii() and sid.isdigit()):
-                        raise ValueError(f"Invalid indroea {fields[0]!r} in es_cedex {label}")
+                        raise ValueError(f"Invalid indroea {fields[0]!r} in {PROVIDER_ID} {label}")
                     if sid not in allowed_ids:
-                        raise ValueError(f"Orphan indroea {sid!r} in es_cedex {label} absent from {slug}/estaf.csv")
+                        raise ValueError(
+                            f"Orphan indroea {sid!r} in {PROVIDER_ID} {label} absent from {slug}/estaf.csv"
+                        )
 
                     year, d_ord, _ = _parse_afliq_date(fields[1], date_cache, label=label)
                     prev_ord = prev_ord_by_sid.get(sid)
                     if prev_ord is not None and d_ord == prev_ord:
-                        raise ValueError(f"Duplicate (indroea={sid!r}, fecha={fields[1]!r}) in es_cedex {label}")
+                        raise ValueError(f"Duplicate (indroea={sid!r}, fecha={fields[1]!r}) in {PROVIDER_ID} {label}")
                     if prev_ord is None or d_ord > prev_ord:
                         prev_ord_by_sid[sid] = d_ord
 
@@ -493,7 +499,7 @@ def decode_es_cedex_batches(
                     pool.append_line(state.path, normalized_line)
 
             if basin_rows == 0:
-                raise ValueError(f"Header-only es_cedex {label} has zero observation rows")
+                raise ValueError(f"Header-only {PROVIDER_ID} {label} has zero observation rows")
     except BaseException:
         pool.close_all()
         spill_dir.cleanup()
@@ -598,7 +604,7 @@ def decode_es_cedex_batches(
                                 seen_ordinals_for_station = {d_ord}
                             elif d_ord in seen_ordinals_for_station:
                                 raise ValueError(
-                                    f"Duplicate (indroea={sid!r}, fecha={fields[1]!r}) in es_cedex year {year:04d}"
+                                    f"Duplicate (indroea={sid!r}, fecha={fields[1]!r}) in {PROVIDER_ID} year {year:04d}"
                                 )
                             else:
                                 seen_ordinals_for_station.add(d_ord)

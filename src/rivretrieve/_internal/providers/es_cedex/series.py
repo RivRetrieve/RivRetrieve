@@ -29,7 +29,6 @@ from typing import Literal
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
 from rivretrieve._internal.source_series import (
     ClippingAxis,
@@ -41,14 +40,15 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = ProviderId("es_cedex")
-SOURCE_NAMESPACE = "es_cedex.anuarioaforos.afliq"
+from .plugin import PROVIDER_ID
+
+SOURCE_NAMESPACE = f"{PROVIDER_ID}.anuarioaforos.afliq"
 AFLIQ_HEADER: tuple[str, ...] = ("indroea", "fecha", "altura", "caudal")
 
-_COLUMN_EVIDENCE: tuple[str, ...] = ("catalogue:es_cedex:source.product.afliq_daily_columns",)
+_COLUMN_EVIDENCE: tuple[str, ...] = (f"catalogue:{PROVIDER_ID}:source.product.afliq_daily_columns",)
 _IDENTITY_EVIDENCE: tuple[str, ...] = (
-    "catalogue:es_cedex:source.product.afliq_daily_columns",
-    "catalogue:es_cedex:source.station_product.afliq_membership",
+    f"catalogue:{PROVIDER_ID}:source.product.afliq_daily_columns",
+    f"catalogue:{PROVIDER_ID}:source.station_product.afliq_membership",
 )
 
 _DATE_RE = re.compile(r"^(?P<day>[0-9]{2})/(?P<month>[0-9]{2})/(?P<year>[0-9]{4})$")
@@ -129,7 +129,7 @@ class ClassifiedAfliqRow:
 def _spec_for_product(product_id: str) -> ProductSpec:
     spec = PRODUCT_BY_ID.get(product_id)
     if spec is None:
-        raise FatalContractError(f"Unsupported es_cedex product {product_id!r}")
+        raise FatalContractError(f"Unsupported {PROVIDER_ID} product {product_id!r}")
     return spec
 
 
@@ -182,7 +182,7 @@ def source_series(
     """Construct the deterministic ``SourceSeries`` matching packaged catalogue entries."""
     clean_station = station_id.strip()
     if not clean_station or not (clean_station.isascii() and clean_station.isdigit()):
-        raise FatalContractError(f"es_cedex station_id must be a numeric indroea code, got {station_id!r}")
+        raise FatalContractError(f"{PROVIDER_ID} station_id must be a numeric indroea code, got {station_id!r}")
     spec = _spec_for_product(product_id)
     identity = series_identity(spec.product_id, origin=origin)
     return SourceSeries(
@@ -230,12 +230,12 @@ def _parse_optional_measurement(raw: str, column: str, station_id: str, fecha: s
         return None
     if _NUM_RE.match(token) is None:
         raise UnsupportedSourceStructureError(
-            f"es_cedex afliq.csv non-standard {column} value {raw!r} for indroea={station_id!r} fecha={fecha!r}"
+            f"{PROVIDER_ID} afliq.csv non-standard {column} value {raw!r} for indroea={station_id!r} fecha={fecha!r}"
         )
     value = float(token)
     if not math.isfinite(value):
         raise UnsupportedSourceStructureError(
-            f"es_cedex afliq.csv non-finite {column} value {raw!r} for indroea={station_id!r} fecha={fecha!r}"
+            f"{PROVIDER_ID} afliq.csv non-finite {column} value {raw!r} for indroea={station_id!r} fecha={fecha!r}"
         )
     return value
 
@@ -250,22 +250,24 @@ def classify_afliq_row(row: Sequence[str]) -> ClassifiedAfliqRow:
     ``UnsupportedSourceStructureError``.
     """
     if len(row) != 4:
-        raise UnsupportedSourceStructureError(f"es_cedex afliq.csv row must have exactly 4 columns, got {len(row)}")
+        raise UnsupportedSourceStructureError(
+            f"{PROVIDER_ID} afliq.csv row must have exactly 4 columns, got {len(row)}"
+        )
     station_id = row[0].strip()
     if not station_id or not (station_id.isascii() and station_id.isdigit()):
-        raise UnsupportedSourceStructureError(f"es_cedex afliq.csv invalid indroea value {row[0]!r}")
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} afliq.csv invalid indroea value {row[0]!r}")
 
     fecha_raw = row[1].strip()
     match = _DATE_RE.match(fecha_raw)
     if match is None:
         raise UnsupportedSourceStructureError(
-            f"es_cedex afliq.csv invalid fecha format {row[1]!r} for indroea={station_id!r}"
+            f"{PROVIDER_ID} afliq.csv invalid fecha format {row[1]!r} for indroea={station_id!r}"
         )
     try:
         obs_date = date(int(match.group("year")), int(match.group("month")), int(match.group("day")))
     except ValueError as error:
         raise UnsupportedSourceStructureError(
-            f"es_cedex afliq.csv invalid calendar fecha {row[1]!r} for indroea={station_id!r}"
+            f"{PROVIDER_ID} afliq.csv invalid calendar fecha {row[1]!r} for indroea={station_id!r}"
         ) from error
 
     altura = _parse_optional_measurement(row[2], "altura", station_id, fecha_raw)

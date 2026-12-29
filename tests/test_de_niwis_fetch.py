@@ -37,12 +37,12 @@ from rivretrieve._internal.providers.de_niwis.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.de_niwis.declaration import declaration
 from rivretrieve._internal.providers.de_niwis.fetch import (
     BASE_URL,
     SERVICE_ID,
     DeNiwisRequestPlanner,
 )
+from rivretrieve._internal.providers.de_niwis.plugin import PLUGIN
 from rivretrieve._internal.providers.de_niwis.series import validate_station_id
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_planning import ConsumerNeed
@@ -386,9 +386,9 @@ def test_execute_planner_fetch_propagates_http_failures_without_masking(status_c
 
 
 def test_declaration_wires_live_stages_and_verified_policy() -> None:
-    assert isinstance(declaration.observations, LiveStages)
-    assert [p.service_id for p in declaration.service_policies] == [SERVICE_ID]
-    policy = declaration.service_policies[0]
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert [p.service_id for p in PLUGIN.service_policies] == [SERVICE_ID]
+    policy = PLUGIN.service_policies[0]
     assert policy.operations == ("observations", "catalogue_capture")
     assert policy.recommendations.minimum_interval_seconds == 0.5
     assert policy.recommendations.max_in_flight == 2

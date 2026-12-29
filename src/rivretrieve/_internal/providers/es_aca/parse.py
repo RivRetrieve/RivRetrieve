@@ -11,13 +11,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema, UnknownOriginFact
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.es_aca.series import (
-    PROVIDER_ID,
-    parse_socrata_rows,
-    product_spec,
-)
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
     InventorySnapshot,
@@ -32,7 +27,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId(PROVIDER_ID)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import parse_socrata_rows, product_spec
 
 
 def empty_rows_frame() -> pl.DataFrame:
@@ -60,16 +56,16 @@ def decode_socrata_rows_payload(content: bytes) -> list[Mapping[str, object]]:
     try:
         decoded = json.loads(content.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise UnsupportedSourceStructureError(f"es_aca Socrata payload is not valid UTF-8 JSON: {exc}") from exc
+        raise UnsupportedSourceStructureError(f"{_PROVIDER_ID} Socrata payload is not valid UTF-8 JSON: {exc}") from exc
     if not isinstance(decoded, list):
         raise UnsupportedSourceStructureError(
-            f"es_aca Socrata payload must be a JSON array, got {type(decoded).__name__}"
+            f"{_PROVIDER_ID} Socrata payload must be a JSON array, got {type(decoded).__name__}"
         )
     rows: list[Mapping[str, object]] = []
     for index, item in enumerate(decoded):
         if not isinstance(item, Mapping):
             raise UnsupportedSourceStructureError(
-                f"es_aca Socrata payload row {index} must be a JSON object, got {type(item).__name__}"
+                f"{_PROVIDER_ID} Socrata payload row {index} must be a JSON object, got {type(item).__name__}"
             )
         rows.append(cast("Mapping[str, object]", item))
     return rows
@@ -84,15 +80,19 @@ def partition_socrata_rows(
     for row in raw_rows:
         raw_station = row.get("codi_estacio")
         if not isinstance(raw_station, str) or not raw_station.strip():
-            raise UnsupportedSourceStructureError(f"es_aca Socrata row missing or blank codi_estacio: {raw_station!r}")
+            raise UnsupportedSourceStructureError(
+                f"{_PROVIDER_ID} Socrata row missing or blank codi_estacio: {raw_station!r}"
+            )
         raw_var = row.get("tipus_variable")
         if not isinstance(raw_var, str) or not raw_var.strip():
-            raise UnsupportedSourceStructureError(f"es_aca Socrata row missing or blank tipus_variable: {raw_var!r}")
+            raise UnsupportedSourceStructureError(
+                f"{_PROVIDER_ID} Socrata row missing or blank tipus_variable: {raw_var!r}"
+            )
         key = (raw_station.strip(), raw_var.strip())
         pair = expected_pairs.get(key)
         if pair is None:
             raise UnsupportedSourceStructureError(
-                f"es_aca Socrata row ({key[0]!r}, {key[1]!r}) falls outside requested batch"
+                f"{_PROVIDER_ID} Socrata row ({key[0]!r}, {key[1]!r}) falls outside requested batch"
             )
         partitioned.setdefault(pair, []).append(row)
     return partitioned
@@ -299,7 +299,7 @@ def parse_group(
     """Decode a shared ACA Socrata response once into independent per-pair ``ParsedSeries``."""
     del config
     if not pair_payloads:
-        raise FatalContractError("es_aca parse_group() requires at least one (station, product) pair")
+        raise FatalContractError(f"{_PROVIDER_ID} parse_group() requires at least one (station, product) pair")
 
     expected_pairs: dict[tuple[str, str], tuple[str, ProductId]] = {
         (station, product_spec(str(product)).tipus_variable): (station, product) for station, product in pair_payloads
@@ -361,7 +361,7 @@ def parse(payload: Payload, config: ProviderConfig) -> ParsedSeries:
     """Parse one single-pair ACA Socrata response payload."""
     if len(payload.station_products) != 1:
         raise FatalContractError(
-            "es_aca parse() expects a single (station, product) pair; use parse_group() for shared payloads"
+            f"{_PROVIDER_ID} parse() expects a single (station, product) pair; use parse_group() for shared payloads"
         )
     pair = payload.station_products[0]
     return parse_group(payload, {pair: payload}, config)[pair]

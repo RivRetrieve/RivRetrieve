@@ -36,12 +36,14 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 )
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 API_DOCS_URL = "https://niwis-online.de/api/redaktion/215"
 GLOSSAR_URL = "https://niwis-online.de/api/redaktion/203"
 DATENQUELLEN_URL = "https://niwis-online.de/api/redaktion/seitenlink/DATENQUELLEN_UND_LIZENZEN"
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("de_niwis")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
     "latitude": Field(NativeColumn("breite"), NullableFloatConversion()),
     "longitude": Field(NativeColumn("laenge"), NullableFloatConversion()),
@@ -189,7 +191,7 @@ _CATALOGUE_SOURCE_FACTS = {
 }
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
-    provider_id="de_niwis",
+    provider_id=str(PROVIDER_ID),
     issuer="Bundesanstalt für Gewässerkunde (BfG) / Bund/Länder-Arbeitsgemeinschaft Wasser (LAWA)",
     evidence_description="Selected official BfG/LAWA NIWIS recording from {source_url}",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
@@ -209,7 +211,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
         "BfG/LAWA NIWIS source facts to canonical {carrier}; unestablished temporal facts remain source-silent"
     ),
     terms_transformation_name="Selected BfG/LAWA NIWIS multi-licence terms and attribution notice",
-    provider_transformation_name="RivRetrieve de_niwis identity and offline catalogue capabilities",
+    provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",
 )
 
 
@@ -234,16 +236,16 @@ def build_acquisition_provenance(
 
 CATALOGUE_SUPPORTING_INPUTS: dict[str, tuple[str, ...]] = {}
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/de_niwis/official/selection.json", None),
-    ("maintenance/catalogue/de_niwis/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/de_niwis/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/de_niwis/annotations.py", "DE_NIWIS_OBSERVATION_SCHEMA"),
-    ("src/rivretrieve/_internal/providers/de_niwis/series.py", "PRODUCT_SPECS"),
-    ("src/rivretrieve/_internal/providers/de_niwis/series.py", "physical_facts"),
-    ("src/rivretrieve/_internal/providers/de_niwis/series.py", "catalogue_product_rows"),
-    ("src/rivretrieve/_internal/providers/de_niwis/series.py", "describe_associations"),
-    ("src/rivretrieve/_internal/providers/de_niwis/generate_catalogue.py", "build_catalogue"),
-    ("src/rivretrieve/_internal/providers/de_niwis/generate_catalogue.py", "read_catalogue_sources"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "DE_NIWIS_OBSERVATION_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "catalogue_product_rows"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "describe_associations"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
 )

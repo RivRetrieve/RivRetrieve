@@ -12,7 +12,7 @@ import pytest
 import rivretrieve as rr
 from rivretrieve._internal import discovery
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.de_rlp.declaration import declaration
+from rivretrieve._internal.providers.de_rlp.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import (
@@ -67,7 +67,7 @@ def test_public_providers_and_live_declaration() -> None:
         "optional_credentials": [],
         "access": "open",
     }
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
 
 
 def test_public_fetch_all_four_products_conversion_nulls_negatives_datums_and_cache_reuse(

@@ -13,20 +13,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
-from rivretrieve._internal.providers.au_bom.annotations import AU_BOM_QUALITY_SCHEMA
-from rivretrieve._internal.providers.au_bom.config import (
-    NATIVE_UNIT_SYMBOLS,
-    AuBomTimeseriesListCoordinates,
-    AuBomTimeseriesValuesBatchCoordinates,
-    AuBomTimeseriesValuesCoordinates,
-)
-from rivretrieve._internal.providers.au_bom.series import (
-    PRODUCT_DEFINITIONS,
-    allowed_label_times,
-    describe_series,
-)
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -44,7 +32,20 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("au_bom")
+from .annotations import AU_BOM_QUALITY_SCHEMA
+from .config import (
+    NATIVE_UNIT_SYMBOLS,
+    AuBomTimeseriesListCoordinates,
+    AuBomTimeseriesValuesBatchCoordinates,
+    AuBomTimeseriesValuesCoordinates,
+)
+from .plugin import PROVIDER_ID as _PROVIDER_ID
+from .series import (
+    PRODUCT_DEFINITIONS,
+    allowed_label_times,
+    describe_series,
+)
+
 _QUANTITY_BY_PRODUCT_ID = {d.product_id: d.quantity for d in PRODUCT_DEFINITIONS}
 _PLUS_TEN_HOURS = timedelta(hours=10)
 
@@ -157,7 +158,7 @@ def resolve_timeseries_list_group(
         station, product = pair_key
         coords = provider_config.products[product].coordinates.value
         if not isinstance(coords, AuBomTimeseriesValuesCoordinates):
-            raise FatalContractError(f"au_bom product has invalid source coordinates: {product}")
+            raise FatalContractError(f"{_PROVIDER_ID} product has invalid source coordinates: {product}")
         station_ts_map = multi_map.get(station, {})
         expected_unit = NATIVE_UNIT_SYMBOLS[_QUANTITY_BY_PRODUCT_ID[str(product)]]
         pairs = station_ts_map.get((coords.native_id, coords.parametertype_name), ())
@@ -171,20 +172,20 @@ def resolve_timeseries_list_group(
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one au_bom payload: a shared ts_id lookup or one product's observation values."""
     if not payload.station_products:
-        raise FatalContractError("au_bom payload requires at least one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} payload requires at least one station-product pair")
     stations = {station for station, _ in payload.station_products}
     if len(stations) != 1:
-        raise FatalContractError("au_bom payload must identify a single station")
+        raise FatalContractError(f"{_PROVIDER_ID} payload must identify a single station")
 
     if isinstance(payload.source_coordinates.value, AuBomTimeseriesListCoordinates):
         return _parse_list_prerequisite(payload, provider_config)
 
     if len(payload.station_products) != 1:
-        raise FatalContractError("au_bom values payload must identify exactly one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} values payload must identify exactly one station-product pair")
     station, product = payload.station_products[0]
     coords = provider_config.products[product].coordinates.value
     if not isinstance(coords, AuBomTimeseriesValuesCoordinates):
-        raise FatalContractError(f"au_bom product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{_PROVIDER_ID} product has invalid source coordinates: {product}")
     try:
         return _parse_values(payload, station, product)
     except UnsupportedSourceStructureError as error:
@@ -263,7 +264,7 @@ def interpret_timeseries_list(
     for _, product in payload.station_products:
         coords = provider_config.products[product].coordinates.value
         if not isinstance(coords, AuBomTimeseriesValuesCoordinates):
-            raise FatalContractError(f"au_bom product has invalid source coordinates: {product}")
+            raise FatalContractError(f"{_PROVIDER_ID} product has invalid source coordinates: {product}")
         pairs = ts_id_map.get((coords.native_id, coords.parametertype_name), ())
         # fetch.py applies this exact same unit filter before deciding whether to issue a
         # values call; a series excluded there never reaches _parse_values at all, so this
@@ -342,7 +343,9 @@ def interpret_timeseries_list(
         inventories.append(
             InventorySnapshot(
                 snapshot_id=stable_id(payload.acquisition_id, station, str(product), "list-no-match-inventory"),
-                scope=SeriesScope(provider_ids=("au_bom",), station_ids=(station,), product_ids=(str(product),)),
+                scope=SeriesScope(
+                    provider_ids=(str(_PROVIDER_ID),), station_ids=(station,), product_ids=(str(product),)
+                ),
                 members=(),
                 completeness=InventoryCompleteness.COMPLETE,
                 access="getTimeseriesList",
@@ -424,25 +427,25 @@ def parse_values_group(
 ) -> dict[tuple[str, ProductId], ParsedSeries]:
     """Decode one singleton or batched ``getTimeseriesValues`` payload once across all consumers."""
     if not pair_payloads:
-        raise FatalContractError("au_bom group parse requires at least one station-product pair")
+        raise FatalContractError(f"{_PROVIDER_ID} group parse requires at least one station-product pair")
     source_coords = payload.source_coordinates.value
     if isinstance(source_coords, AuBomTimeseriesListCoordinates):
         return resolve_timeseries_list_group(payload, pair_payloads, provider_config)[1]
     if isinstance(source_coords, AuBomTimeseriesValuesCoordinates):
         if len(pair_payloads) != 1:
-            raise FatalContractError("au_bom singleton values coordinates require one station-product pair")
+            raise FatalContractError(f"{_PROVIDER_ID} singleton values coordinates require one station-product pair")
         pair_key, pair_payload = next(iter(pair_payloads.items()))
         station, product = pair_key
         coords = provider_config.products[product].coordinates.value
         if coords != source_coords:
-            raise FatalContractError(f"au_bom product coordinates contradict payload coordinates: {product}")
+            raise FatalContractError(f"{_PROVIDER_ID} product coordinates contradict payload coordinates: {product}")
         try:
             return {pair_key: _parse_values(pair_payload, station, product)}
         except UnsupportedSourceStructureError as error:
             return {pair_key: _failed_values(pair_payload, station, product, str(error))}
 
     if not isinstance(source_coords, AuBomTimeseriesValuesBatchCoordinates):
-        raise FatalContractError("au_bom payload has invalid source coordinates for values group parse")
+        raise FatalContractError(f"{_PROVIDER_ID} payload has invalid source coordinates for values group parse")
 
     pair_targets: dict[tuple[str, ProductId], tuple[str, ...]] = {}
     owner_by_ts: dict[str, tuple[str, ProductId]] = {}
@@ -451,16 +454,16 @@ def parse_values_group(
         if product not in provider_config.products or not isinstance(
             provider_config.products[product].coordinates.value, AuBomTimeseriesValuesCoordinates
         ):
-            raise FatalContractError(f"au_bom product has invalid source coordinates: {product}")
+            raise FatalContractError(f"{_PROVIDER_ID} product has invalid source coordinates: {product}")
         if pair_key not in pair_payloads:
             continue
         pair_targets[pair_key] = ts_ids
         for ts_id in ts_ids:
             if ts_id in owner_by_ts:
-                raise FatalContractError("au_bom values batch assigns one ts_id to multiple consumers")
+                raise FatalContractError(f"{_PROVIDER_ID} values batch assigns one ts_id to multiple consumers")
             owner_by_ts[ts_id] = pair_key
     if set(pair_targets) != set(pair_payloads):
-        raise FatalContractError("au_bom values batch coordinates do not match requested pairs")
+        raise FatalContractError(f"{_PROVIDER_ID} values batch coordinates do not match requested pairs")
 
     if payload.content == b"":
         return {
@@ -541,7 +544,9 @@ def _parse_values_blocks(
         end=datetime.fromisoformat(payload.fetch_window.end.isoformat()),
     )
     retrieved = payload.origin.retrieved_at if isinstance(payload.origin.retrieved_at, datetime) else None
-    scope = payload.scope or SeriesScope(provider_ids=("au_bom",), station_ids=(station,), product_ids=(str(product),))
+    scope = payload.scope or SeriesScope(
+        provider_ids=(str(_PROVIDER_ID),), station_ids=(station,), product_ids=(str(product),)
+    )
     evidence = f"source-call:{payload.acquisition_id}"
 
     frames: list[pl.DataFrame] = []

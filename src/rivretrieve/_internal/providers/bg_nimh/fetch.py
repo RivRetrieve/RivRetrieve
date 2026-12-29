@@ -12,12 +12,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.bg_nimh.config import (
-    BgNimhDailyCsvRoute,
-    BgNimhSourceCoordinates,
-)
-from rivretrieve._internal.providers.bg_nimh.parse import parse_group
-from rivretrieve._internal.providers.bg_nimh.series import SPECS_BY_PRODUCT_ID, source_series
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -34,8 +28,12 @@ from rivretrieve._internal.transport import (
     TransportRequest,
 )
 
+from .config import BgNimhDailyCsvRoute, BgNimhSourceCoordinates
+from .parse import parse_group
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import SPECS_BY_PRODUCT_ID, source_series
+
 BASE_CSV_URL = "https://info.meteo.bg/openData/static/hydro/maps"
-SERVICE_ID = "bg_nimh.opendata"
 
 # NIMH purges daily CSVs on a calendar-month boundary (~3-4 months rolling retention)
 # and today's CSV returns 404 before morning generation (~08:20-08:45 UTC).
@@ -72,7 +70,7 @@ class BgNimhRequestPlanner:
             )
             for window in need.rendered:
                 if window.bounds is None:
-                    raise FatalContractError("bg_nimh requires engine-established daily bounds")
+                    raise FatalContractError(f"{PROVIDER_ID} requires engine-established daily bounds")
                 groups.setdefault(window, []).append(need)
 
         requests: list[PlannedObservationRequest] = []
@@ -99,21 +97,21 @@ def _coordinates(product: ProductId, config: ProviderConfig) -> BgNimhSourceCoor
     try:
         value = config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"bg_nimh product is absent from provider config: {product}") from error
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
     if not isinstance(value, BgNimhSourceCoordinates):
-        raise FatalContractError(f"bg_nimh product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product}")
     return value
 
 
 def _calendar_date(window: RenderedWindow) -> str:
     if window.stop is not None and window.stop != window.start:
         raise FatalContractError(
-            f"bg_nimh daily window must span a single calendar date, got {window.start!r}..{window.stop!r}"
+            f"{PROVIDER_ID} daily window must span a single calendar date, got {window.start!r}..{window.stop!r}"
         )
     try:
         parsed = datetime.strptime(window.start, "%Y-%m-%d")
     except ValueError as error:
-        raise FatalContractError(f"bg_nimh rendered date must be YYYY-MM-DD, got {window.start!r}") from error
+        raise FatalContractError(f"{PROVIDER_ID} rendered date must be YYYY-MM-DD, got {window.start!r}") from error
     return parsed.date().isoformat()
 
 

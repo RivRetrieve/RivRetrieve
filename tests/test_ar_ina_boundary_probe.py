@@ -13,7 +13,7 @@ from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
 from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.ar_ina.declaration import declaration
+from rivretrieve._internal.providers.ar_ina.plugin import PLUGIN
 from rivretrieve._internal.providers.ar_ina.series import source_series
 from rivretrieve._internal.providers.registration import LiveStages, load_manifest
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
@@ -27,8 +27,8 @@ from tests._boundary_probes import (
     run_manifest_boundary_probes,
 )
 
-assert isinstance(declaration.observations, LiveStages)
-_STAGES = declaration.observations.stages
+assert isinstance(PLUGIN.observations, LiveStages)
+_STAGES = PLUGIN.observations.stages
 _PROVIDER = ProviderId("ar_ina")
 _SCOPE = "maintenance/observations/ar_ina/retrieval"
 

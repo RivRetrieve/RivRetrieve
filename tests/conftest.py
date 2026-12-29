@@ -611,14 +611,8 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
             else origins.NATIVE_TABLE_ACQUISITION_IDS
         )
         if provenance.provider_id in {
-            "ar_ina",
             "at_ehyd",
             "ch_foen",
-            "co_ideam",
-            "de_niwis",
-            "de_rlp",
-            "es_aca",
-            "es_cedex",
             "il_iwa",
             "is_imo",
             "it_sir",

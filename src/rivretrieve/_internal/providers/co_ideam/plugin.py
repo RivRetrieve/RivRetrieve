@@ -1,20 +1,24 @@
-"""Colombia IDEAM live S3 observation stages and packaged discovery catalogue."""
+"""Colombia IDEAM runtime provider plugin descriptor."""
+
+from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from rivretrieve._internal.providers.registration import LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("co_ideam")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.s3_csv"
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.co_ideam.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.co_ideam.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.co_ideam.fetch import CoIdeamRequestPlanner
-    from rivretrieve._internal.providers.co_ideam.parse import parse as _parse
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import CoIdeamRequestPlanner
+    from .parse import parse as _parse
 
     class _Stages:
         observation_source = "live"
@@ -27,7 +31,7 @@ def _load_stages() -> type:
 
 
 _IDEAM_POLICY = PublisherServicePolicy(
-    service_id="co_ideam.s3_csv",
+    service_id=SERVICE_ID,
     host_origins=("https://datos.ideam.gov.co",),
     operations=("observations",),
     recommendations=OperatingRecommendation(
@@ -37,7 +41,9 @@ _IDEAM_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("COL",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
