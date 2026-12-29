@@ -19,11 +19,10 @@ if TYPE_CHECKING:
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
-    verify_provenance_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
-from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
+from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, stamp_native_table
 from rivretrieve._internal.catalogues.schemas import (
     STATION_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
@@ -32,14 +31,15 @@ from rivretrieve._internal.catalogues.schemas import (
     StationProductCatalog,
 )
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.uk_nrfa.series import PRODUCT_IDS, product_facts, series_identity
+
+from .plugin import PROVIDER_ID
+from .series import PRODUCT_IDS, product_facts, series_identity
 
 
 def build_stations(native_table: NativeTable) -> StationCatalog:
     return (
         native_table.data.select(
-            pl.lit("uk_nrfa").alias("provider_id"),
+            pl.lit(str(PROVIDER_ID)).alias("provider_id"),
             pl.col("station_id"),
             "latitude",
             "longitude",
@@ -58,7 +58,7 @@ def build_station_products(native_table: NativeTable) -> StationProductCatalog:
             if product in PRODUCT_IDS:
                 rows.append(
                     {
-                        "provider_id": "uk_nrfa",
+                        "provider_id": str(PROVIDER_ID),
                         "station_id": station["station_id"],
                         "product_id": product,
                         "availability": "available",
@@ -159,7 +159,7 @@ def build_products() -> ProductCatalog:
     from rivretrieve._internal.catalogues.schemas import PRODUCT_CATALOG_SCHEMA
 
     return pl.DataFrame(
-        [product_row("uk_nrfa", product, product, facts) for product, facts in product_facts().items()],
+        [product_row(str(PROVIDER_ID), product, product, facts) for product, facts in product_facts().items()],
         schema=PRODUCT_CATALOG_SCHEMA.polars_schema,
     ).sort("product_id")
 
@@ -174,17 +174,17 @@ class GeneratedNrfaCatalogue:
 
 
 def build_catalogue(native_table: NativeTable, origins: OriginDeclarations) -> GeneratedNrfaCatalogue:
-    from rivretrieve._internal.providers.uk_nrfa.origins import build_acquisition_provenance
+    from .origins import build_acquisition_provenance
 
     if native_table.data.is_empty():
         raise FatalContractError("NRFA native inventory must not be empty")
     stations = build_stations(native_table)
-    enforce_catalogue_origins(ProviderId("uk_nrfa"), origins, native_table, stations)
+    enforce_catalogue_origins(PROVIDER_ID, origins, native_table, stations)
     checked_at = native_table.data["retrieved_at"].max()
     if not isinstance(checked_at, datetime):
         raise FatalContractError("NRFA native inventory requires retrieval instants")
     provider_info: dict[str, object] = {
-        "provider_id": "uk_nrfa",
+        "provider_id": str(PROVIDER_ID),
         "name": "UK National River Flow Archive (UK Centre for Ecology & Hydrology)",
         "live_stations": False,
         "live_products": False,
@@ -220,7 +220,7 @@ def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
 
     facts = product_facts()
     return SourceDescriptions(
-        provider_id="uk_nrfa",
+        provider_id=str(PROVIDER_ID),
         descriptions=tuple(
             SourceDescription(
                 product_id=product,
@@ -245,7 +245,8 @@ def write_catalogue(
     native_table: NativeTable,
 ) -> None:
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.uk_nrfa.origins import (
+
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -275,22 +276,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--build-inputs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    from rivretrieve._internal.providers.uk_nrfa.origins import (
-        NATIVE_TABLE_BYTE_SIZE,
-        NATIVE_TABLE_SHA256,
-        STATION_CATALOGUE_ORIGINS,
-        build_acquisition_provenance,
-    )
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-    provenance = build_acquisition_provenance()
-    verify_provenance_recordings(provenance, args.evidence_root)
-    native = read_native_table(
-        args.native, expected_sha256=NATIVE_TABLE_SHA256, expected_byte_size=NATIVE_TABLE_BYTE_SIZE
+    from .catalogue_build import CATALOGUE_PLUGIN
+
+    return run_catalogue_cli(
+        CATALOGUE_PLUGIN,
+        [
+            "--evidence-root",
+            str(args.evidence_root),
+            "--native",
+            str(args.native),
+            "--build-inputs",
+            str(args.build_inputs),
+            "--out",
+            str(args.out),
+        ],
     )
-    catalogue = build_catalogue(native, STATION_CATALOGUE_ORIGINS)
-    write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=native)
-    return 0
 
 
 if __name__ == "__main__":

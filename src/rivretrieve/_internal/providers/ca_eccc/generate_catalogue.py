@@ -21,7 +21,6 @@ if TYPE_CHECKING:
 from rivretrieve._internal.acquisition_provenance import (
     AcquisitionProvenance,
     CatalogueBuildInputs,
-    verify_provenance_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
 from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
@@ -47,14 +46,6 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.ca_eccc.declaration import _MSC_GEOMET_POLICY
-from rivretrieve._internal.providers.ca_eccc.origins import (
-    NATIVE_TABLE_BYTE_SIZE,
-    NATIVE_TABLE_SHA256,
-    build_acquisition_provenance,
-)
-from rivretrieve._internal.providers.ca_eccc.series import source_description
 from rivretrieve._internal.request_policy import resolve_service_policy
 from rivretrieve._internal.transport import (
     HttpMethod,
@@ -66,6 +57,10 @@ from rivretrieve._internal.transport import (
     close_transport,
 )
 
+from .origins import build_acquisition_provenance
+from .plugin import _MSC_GEOMET_POLICY, PROVIDER_ID
+from .series import source_description
+
 _ACTIVE_TRANSPORT: ContextVar[Transport | None] = ContextVar("_ACTIVE_TRANSPORT", default=None)
 
 
@@ -73,11 +68,9 @@ def _build_catalogue_transport() -> Transport:
     return build_publisher_transport(resolve_service_policy(_MSC_GEOMET_POLICY, provider_ids=(str(PROVIDER_ID),)))
 
 
-PROVIDER_ID = ProviderId("ca_eccc")
 PROVIDER_NAME = "ECCC Hydrometric — Environment and Climate Change Canada"
 BASE_URL = "https://api.weather.gc.ca/"
 STATIONS_URL = f"{BASE_URL}collections/hydrometric-stations/items"
-DAILY_MEAN_URL = f"{BASE_URL}collections/hydrometric-daily-mean/items"
 MIN_LIVE_STATIONS = 8055
 STATION_PAGE_SIZE = 1000
 
@@ -544,10 +537,9 @@ def _validate(
 def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
     """Build explicit source-series descriptions for packaged ca_eccc products."""
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-    from rivretrieve._internal.providers.ca_eccc.series import source_description
 
     return SourceDescriptions(
-        provider_id="ca_eccc",
+        provider_id=str(PROVIDER_ID),
         descriptions=tuple(source_description(product) for product in artifact.products["product_id"]),
     )
 
@@ -561,8 +553,9 @@ def write_catalogue(
 ) -> None:
     """Write a catalogue using adopted build inputs and its verified native table."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.ca_eccc.config import config as source_config
-    from rivretrieve._internal.providers.ca_eccc.origins import (
+
+    from .config import config as source_config
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         STATION_METADATA_NOTICE,
@@ -780,23 +773,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--evidence-root is required with --out")
     if args.build_inputs is None:
         parser.error("--out requires --build-inputs")
-    build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
-    verify_provenance_recordings(build_acquisition_provenance(), args.evidence_root.resolve())
-    from rivretrieve._internal.providers.ca_eccc.origins import STATION_CATALOGUE_ORIGINS
+    from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 
-    native_table = read_native_table(
-        args.native, expected_sha256=NATIVE_TABLE_SHA256, expected_byte_size=NATIVE_TABLE_BYTE_SIZE
+    from .catalogue_build import CATALOGUE_PLUGIN
+
+    return run_catalogue_cli(
+        CATALOGUE_PLUGIN,
+        [
+            "--evidence-root",
+            str(args.evidence_root),
+            "--native",
+            str(args.native),
+            "--build-inputs",
+            str(args.build_inputs),
+            "--out",
+            str(args.out),
+        ],
     )
-    write_catalogue(
-        build_catalogue(
-            native_table,
-            STATION_CATALOGUE_ORIGINS,
-        ),
-        args.out,
-        build_inputs=build_inputs,
-        native_table=native_table,
-    )
-    return 0
 
 
 if __name__ == "__main__":

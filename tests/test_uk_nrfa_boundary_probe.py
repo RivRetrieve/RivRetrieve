@@ -20,9 +20,9 @@ from rivretrieve._internal.providers.uk_nrfa.config import (
     config,
     window_declarations,
 )
-from rivretrieve._internal.providers.uk_nrfa.declaration import declaration
 from rivretrieve._internal.providers.uk_nrfa.fetch import UkNrfaRequestPlanner
 from rivretrieve._internal.providers.uk_nrfa.parse import parse
+from rivretrieve._internal.providers.uk_nrfa.plugin import PLUGIN
 from rivretrieve._internal.recordings import RecordedRequest, RecordingEnvelope, ReplayTransport
 from rivretrieve._internal.transport import TRANSPORT_POLICY, HttpMethod
 from tests._boundary_probes import (
@@ -241,5 +241,5 @@ def test_uk_nrfa_boundary_probes_cover_all_ten_products(retained_evidence_root: 
         ),
     )
 
-    frames = run_manifest_boundary_probes((DeclaredProvider("uk_nrfa", declaration),), probes)
+    frames = run_manifest_boundary_probes((DeclaredProvider("uk_nrfa", PLUGIN),), probes)
     assert len(frames) == 10

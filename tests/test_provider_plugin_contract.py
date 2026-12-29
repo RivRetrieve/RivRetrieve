@@ -687,8 +687,10 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "au_bom",
         "be_wal",
         "bg_nimh",
+        "ca_eccc",
         "cl_dga",
         "co_ideam",
+        "cz_chmi",
         "de_niwis",
         "de_pegelonline",
         "de_rlp",
@@ -705,8 +707,11 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "lt_lhmt",
         "lv_lvgmc",
         "nl_rws",
+        "no_nve",
+        "pl_imgw",
         "se_smhi",
         "uk_ea",
+        "uk_nrfa",
     }
     assert expected_migrated <= set(migrated_ids)
 

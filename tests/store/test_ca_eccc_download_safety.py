@@ -11,7 +11,7 @@ import rivretrieve as rr
 from rivretrieve._internal import bulk as lifecycle
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.ca_eccc.bulk import HYDAT_URL_TEMPLATE
-from rivretrieve._internal.providers.ca_eccc.declaration import declaration
+from rivretrieve._internal.providers.ca_eccc.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import BulkStore
 from rivretrieve._internal.registry import ProviderRegistry
 from rivretrieve._internal.store import StoreRoot, validate_store
@@ -25,7 +25,7 @@ def url(vintage):
 
 @pytest.fixture
 def public_hydat(tmp_path, monkeypatch, stub_packaged_catalogue_artifact):
-    operations = declaration.observations
+    operations = PLUGIN.observations
     assert isinstance(operations, BulkStore)
     root = StoreRoot(tmp_path / "ca_eccc" / "store")
     registry = ProviderRegistry()

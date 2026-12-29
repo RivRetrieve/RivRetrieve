@@ -13,6 +13,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
+from .plugin import PROVIDER_ID
+
 FORMAT_DEFINITION = (
     "https://danepubliczne.imgw.pl/data/dane_pomiarowo_obserwacyjne/dane_hydrologiczne/dobowe/CODZ_publiczne_format.txt"
 )
@@ -58,8 +60,8 @@ def describe_product(product: str) -> SourceDescription:
 def source_series(station: str, product: str) -> SourceSeries:
     description = describe_product(product)
     return SourceSeries(
-        series_id=stable_id("pl_imgw", station, description.identity.namespace, None),
-        provider_id="pl_imgw",
+        series_id=stable_id(str(PROVIDER_ID), station, description.identity.namespace, None),
+        provider_id=str(PROVIDER_ID),
         station_id=station,
         product_id=product,
         identity=description.identity,

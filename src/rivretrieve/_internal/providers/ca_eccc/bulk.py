@@ -23,12 +23,7 @@ from typing import Final
 
 import polars as pl
 
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.ca_eccc.annotations import (
-    CA_ECCC_DLY_FLOWS_SCHEMA,
-    CA_ECCC_DLY_LEVELS_SCHEMA,
-)
-from rivretrieve._internal.providers.ca_eccc.series import source_series
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     AnnotationSchema,
@@ -64,7 +59,10 @@ from rivretrieve._internal.store.resources import (
     resolve_sqlite_temp_directory,
 )
 
-PROVIDER_ID: Final = ProviderId("ca_eccc")
+from .annotations import CA_ECCC_DLY_FLOWS_SCHEMA, CA_ECCC_DLY_LEVELS_SCHEMA
+from .plugin import PROVIDER_ID
+from .series import source_series
+
 HYDAT_MONTHS_PER_BATCH: Final = 512
 
 
@@ -626,7 +624,7 @@ def _declared_schema() -> _HydatSchema:
                         source_column=qualified,
                         disposition=Disposition.RECONSTRUCTIBLE,
                         reconstruction_rule=(
-                            "Recover verbatim from precision_code in annotations=ca_eccc.dly_levels "
+                            f"Recover verbatim from precision_code in annotations={CA_ECCC_DLY_LEVELS_SCHEMA.schema_id} "
                             "grouped by station_id, time.year and time.month."
                         ),
                         rationale=None,

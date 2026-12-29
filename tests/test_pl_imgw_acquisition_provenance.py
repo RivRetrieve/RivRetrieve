@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 import rivretrieve as rr
-import rivretrieve._internal.private_source_verification as private_verification_module
+import rivretrieve._internal.providers.pl_imgw.private_source_verification as private_verification_module
 from rivretrieve._internal.acquisition_provenance import PrivateStatementVerification
 from rivretrieve._internal.catalogue_origins import (
     Evidence,
@@ -24,7 +24,14 @@ from rivretrieve._internal.catalogues.native import read_native_table
 from rivretrieve._internal.engine import CanonicalRowsSchema
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.private_source_verification import (
+from rivretrieve._internal.providers.pl_imgw import generate_catalogue
+from rivretrieve._internal.providers.pl_imgw.origins import (
+    NATIVE_TABLE_SHA256,
+    STATION_CATALOGUE_ORIGINS,
+    build_acquisition_provenance,
+)
+from rivretrieve._internal.providers.pl_imgw.plugin import PLUGIN
+from rivretrieve._internal.providers.pl_imgw.private_source_verification import (
     FORWARDED_EMAIL_BYTES,
     FORWARDED_EMAIL_SHA256,
     STATEMENT_SHA256,
@@ -34,13 +41,6 @@ from rivretrieve._internal.private_source_verification import (
     parse_private_email_verification,
     serialize_private_email_verification,
     verify_forwarded_grdc_email,
-)
-from rivretrieve._internal.providers.pl_imgw import generate_catalogue
-from rivretrieve._internal.providers.pl_imgw.declaration import declaration
-from rivretrieve._internal.providers.pl_imgw.origins import (
-    NATIVE_TABLE_SHA256,
-    STATION_CATALOGUE_ORIGINS,
-    build_acquisition_provenance,
 )
 from tests._provenance import (
     legacy_document,
@@ -147,7 +147,7 @@ def test_poland_source_null_not_published_and_withheld_crs_are_distinct() -> Non
     by_fact = {fact: binding for binding in provenance.fact_bindings for fact in binding.facts}
     withheld = {fact for group in provenance.withheld_facts for fact in group.facts}
 
-    artifact = load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise")
+    artifact = load_packaged_catalogue_artifact(PLUGIN.catalogue, on_issue="raise")
     assert artifact.station_products["published_record_start_date"].null_count() == artifact.station_products.height
     assert by_fact["station_product.published_record_start_date"].source_id is None
     assert "station_product.published_record_start_date" not in withheld
@@ -538,7 +538,7 @@ def test_canonical_build_accepts_only_the_exact_committed_reverification_record(
 
 
 def test_committed_poland_private_statement_is_redacted_forwarded_evidence() -> None:
-    artifact = load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise")
+    artifact = load_packaged_catalogue_artifact(PLUGIN.catalogue, on_issue="raise")
     assert artifact.acquisition_provenance is not None
     grdc = next(
         source for source in artifact.acquisition_provenance.header.source_records if source.source_id == "sr.pl.grdc"
@@ -555,10 +555,10 @@ def test_committed_poland_private_statement_is_redacted_forwarded_evidence() -> 
 def test_packaged_poland_provenance_propagates_with_source_series_context(packaged_catalogue_inputs) -> None:
     from hashlib import sha256
 
-    artifact = packaged_catalogue_inputs.load(declaration.catalogue)
+    artifact = packaged_catalogue_inputs.load(PLUGIN.catalogue)
     assert artifact.acquisition_provenance is not None
     assert len(artifact.acquisition_provenance.header.source_records) == 2
-    expected_sha = sha256((declaration.catalogue / "provenance.json").read_bytes()).hexdigest()
+    expected_sha = sha256((PLUGIN.catalogue / "provenance.json").read_bytes()).hexdigest()
     result = CatalogueReader(artifact, ProviderId("pl_imgw")).read_stations(on_issue="raise")
     selection = rr.find(provider="pl_imgw", station="149180010", quantity="discharge", frequency="P1D")
     assert result.provenance.catalogue_provenance_sha256 == expected_sha

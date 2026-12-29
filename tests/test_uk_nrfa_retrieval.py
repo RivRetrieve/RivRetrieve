@@ -124,14 +124,14 @@ def test_uk_nrfa_config_and_window_declarations() -> None:
 
 def test_uk_nrfa_declaration_wires_live_stages() -> None:
     from rivretrieve._internal.providers.registration import LiveStages
-    from rivretrieve._internal.providers.uk_nrfa.declaration import declaration
     from rivretrieve._internal.providers.uk_nrfa.fetch import UK_NRFA_SERVICE_ID, UkNrfaRequestPlanner
+    from rivretrieve._internal.providers.uk_nrfa.plugin import PLUGIN
 
-    assert declaration.required_credentials == ()
-    assert isinstance(declaration.observations, LiveStages)
-    assert len(declaration.service_policies) == 1
-    assert declaration.service_policies[0].service_id == UK_NRFA_SERVICE_ID
-    stages = declaration.observations.stages
+    assert PLUGIN.required_credentials == ()
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert len(PLUGIN.service_policies) == 1
+    assert PLUGIN.service_policies[0].service_id == UK_NRFA_SERVICE_ID
+    stages = PLUGIN.observations.stages
     assert stages.observation_source == "live"
     assert isinstance(stages.request_planner, UkNrfaRequestPlanner)
     assert not hasattr(stages, "fetch")

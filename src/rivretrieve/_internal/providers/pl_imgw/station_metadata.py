@@ -16,6 +16,8 @@ from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.station_metadata import build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 
+from .plugin import PROVIDER_ID
+
 
 @dataclass(frozen=True, slots=True)
 class GaugeZeroElevation:
@@ -35,7 +37,7 @@ def read_workbook_elevations(path: Path) -> tuple[GaugeZeroElevation, ...]:
     """
     import openpyxl
 
-    from rivretrieve._internal.providers.pl_imgw.origins import (
+    from .origins import (
         GAUGE_ZERO_HEADER,
         VERTICAL_REFERENCE_HEADER,
         WORKBOOK_BYTE_SIZE,
@@ -88,7 +90,7 @@ def build_station_metadata(
     identities, different station coverage and mismatched heights raise
     ``FatalContractError`` without including controlled values in the error.
     """
-    from rivretrieve._internal.providers.pl_imgw.origins import (
+    from .origins import (
         STATION_CATALOGUE_ORIGINS,
         STATION_METADATA_FIELDS,
         VERTICAL_REFERENCE_HEADER,
@@ -148,4 +150,4 @@ def build_station_metadata(
     station_origin = STATION_CATALOGUE_ORIGINS["station_id"]
     if not isinstance(station_origin, Field):
         raise FatalContractError("Polish station identity requires a native field origin")
-    return build_station_metadata_v4("pl_imgw", enriched, stations, station_origin, STATION_METADATA_FIELDS)
+    return build_station_metadata_v4(str(PROVIDER_ID), enriched, stations, station_origin, STATION_METADATA_FIELDS)

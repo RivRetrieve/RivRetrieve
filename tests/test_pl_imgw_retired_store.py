@@ -13,7 +13,7 @@ from rivretrieve._internal import discovery
 from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.pl_imgw.config import config
-from rivretrieve._internal.providers.pl_imgw.declaration import declaration
+from rivretrieve._internal.providers.pl_imgw.plugin import PLUGIN
 from rivretrieve._internal.registry import ProviderRegistry
 from rivretrieve._internal.source_series import known
 from rivretrieve._internal.store import StoreRoot, compile_store, validation
@@ -35,7 +35,7 @@ def test_unsealed_retired_store_refused_and_left_intact(
     registry = ProviderRegistry()
     registry.register(
         "pl_imgw",
-        load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise"),
+        load_packaged_catalogue_artifact(PLUGIN.catalogue, on_issue="raise"),
         bulk_config=config,
         observation_store=StoreRoot(store),
     )
@@ -96,7 +96,7 @@ def test_retired_compiled_products_refused_before_read_and_left_intact(tmp_path,
     registry = ProviderRegistry()
     registry.register(
         "pl_imgw",
-        load_packaged_catalogue_artifact(declaration.catalogue, on_issue="raise"),
+        load_packaged_catalogue_artifact(PLUGIN.catalogue, on_issue="raise"),
         bulk_config=config,
         observation_store=store,
     )

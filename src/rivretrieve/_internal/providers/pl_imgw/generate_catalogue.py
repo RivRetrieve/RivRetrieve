@@ -62,10 +62,10 @@ from rivretrieve._internal.catalogues.schemas import (
 )
 from rivretrieve._internal.engine import WithIssues
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.providers.pl_imgw.station_metadata import GaugeZeroElevation
 
-PROVIDER_ID = ProviderId("pl_imgw")
+from .plugin import PROVIDER_ID
+from .station_metadata import GaugeZeroElevation
+
 PROVIDER_NAME = "Poland Institute of Meteorology and Water Management (IMGW)"
 
 # The live roster checks recovered station identity but has no coordinates.
@@ -338,7 +338,7 @@ def build_catalogue(
     station_products = build_station_products(stations, effective_date)
     provider_info = build_provider_info(effective_date)
 
-    from rivretrieve._internal.providers.pl_imgw.origins import build_acquisition_provenance
+    from .origins import build_acquisition_provenance
 
     acquisition_provenance = build_acquisition_provenance()
     _validate(provider_info, products, stations, station_products, acquisition_provenance)
@@ -457,10 +457,11 @@ def build_provider_info(catalogue_date: date) -> dict[str, object]:
 def describe_catalogue(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
     """Build explicit source-series descriptions for packaged pl_imgw products."""
     from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-    from rivretrieve._internal.providers.pl_imgw.series import describe_product
+
+    from .series import describe_product
 
     return SourceDescriptions(
-        provider_id="pl_imgw",
+        provider_id=str(PROVIDER_ID),
         descriptions=tuple(describe_product(product) for product in artifact.products["product_id"]),
     )
 
@@ -475,12 +476,13 @@ def write_catalogue(
 ) -> None:
     """Write a catalogue using the verified native table and workbook elevations."""
     from rivretrieve._internal.catalogues.publication import publish_catalogue_dir
-    from rivretrieve._internal.providers.pl_imgw.config import config as source_config
-    from rivretrieve._internal.providers.pl_imgw.origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
+
+    from .config import config as source_config
+    from .origins import STATION_CATALOGUE_ORIGINS, STATION_METADATA_FIELDS
 
     if build_inputs is None or native_table is None or elevations is None:
         raise FatalContractError("Polish publication requires build_inputs, native_table and workbook elevations")
-    from rivretrieve._internal.providers.pl_imgw.station_metadata import build_station_metadata
+    from .station_metadata import build_station_metadata
 
     station_metadata, metadata_field_catalog = build_station_metadata(native_table, catalogue.stations, elevations)
     publish_catalogue_dir(
@@ -499,7 +501,7 @@ def write_catalogue(
         station_metadata=station_metadata,
         metadata_field_catalog=metadata_field_catalog,
         metadata_implementation=(
-            "src/rivretrieve/_internal/providers/pl_imgw/station_metadata.py",
+            f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
             "build_station_metadata",
         ),
     )
@@ -595,7 +597,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if any(value is not None for value in other_values):
             parser.error("private verification cannot be combined with catalogue generation")
-        from rivretrieve._internal.private_source_verification import (
+        from .private_source_verification import (
             serialize_private_email_verification,
             verify_forwarded_grdc_email,
         )
@@ -654,7 +656,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.out is None or args.native is None or args.terms_recording is None:
         parser.error("canonical generation requires --native, --out, and --terms-recording")
 
-    from rivretrieve._internal.providers.pl_imgw.origins import (
+    from .origins import (
         NATIVE_TABLE_SHA256,
         STATION_CATALOGUE_ORIGINS,
         build_acquisition_provenance,
@@ -665,12 +667,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     build_inputs = CatalogueBuildInputs.model_validate_json(args.build_inputs.read_bytes())
     private_verification = None
     if args.private_verification_record is not None:
-        from rivretrieve._internal.private_source_verification import parse_private_email_verification
+        from .private_source_verification import parse_private_email_verification
 
         try:
             private_verification_bytes = args.private_verification_record.read_bytes()
         except OSError as exc:
-            raise FatalContractError("pl_imgw private verification input cannot be read") from exc
+            raise FatalContractError(f"{PROVIDER_ID} private verification input cannot be read") from exc
         private_verification = parse_private_email_verification(private_verification_bytes)
     if args.private_statement_text is not None:
         parser.error("--private-statement-text is accepted only during local private-email verification")
@@ -678,10 +680,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         terms_bytes = args.terms_recording.read_bytes()
     except OSError as exc:
-        raise FatalContractError("pl_imgw source-statement recording cannot be read") from exc
+        raise FatalContractError(f"{PROVIDER_ID} source-statement recording cannot be read") from exc
     verify_acquisition_provenance_statements(
         provenance,
-        {"pl_imgw_terms_regulations": terms_bytes},
+        {f"{PROVIDER_ID}_terms_regulations": terms_bytes},
     )
     native_table = read_native_table(args.native, expected_sha256=NATIVE_TABLE_SHA256)
     catalogue = build_catalogue(
@@ -690,7 +692,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if args.grdc_workbook is None:
         parser.error("canonical generation requires --grdc-workbook")
-    from rivretrieve._internal.providers.pl_imgw.station_metadata import read_workbook_elevations
+    from .station_metadata import read_workbook_elevations
 
     elevations = read_workbook_elevations(args.grdc_workbook)
     write_catalogue(catalogue, args.out, build_inputs=build_inputs, native_table=native_table, elevations=elevations)

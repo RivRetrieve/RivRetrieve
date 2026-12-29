@@ -9,7 +9,7 @@ from rivretrieve._internal.driver import drive
 from rivretrieve._internal.engine import ObservationRequest, RequestedWindow, WindowEndpoint
 from rivretrieve._internal.observations import ObservationProvenance
 from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.cz_chmi.declaration import declaration
+from rivretrieve._internal.providers.cz_chmi.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from tests._boundary_probes import (
@@ -21,8 +21,8 @@ from tests._boundary_probes import (
     run_boundary_probes,
 )
 
-assert isinstance(declaration.observations, LiveStages)
-_STAGES = declaration.observations.stages
+assert isinstance(PLUGIN.observations, LiveStages)
+_STAGES = PLUGIN.observations.stages
 _PROVIDER = ProviderId("cz_chmi")
 _STATION = "0-203-1-000400"
 _DATA = Path("tests/test_data")

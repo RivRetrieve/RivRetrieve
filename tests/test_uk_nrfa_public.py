@@ -13,7 +13,7 @@ import pytest
 import rivretrieve as rr
 from rivretrieve._internal import discovery
 from rivretrieve._internal.issues import FatalContractError, IssuePolicyError
-from rivretrieve._internal.providers.uk_nrfa import declaration as nrfa_declaration
+from rivretrieve._internal.providers.uk_nrfa import plugin as nrfa_plugin
 from rivretrieve._internal.source_series import EvidenceState
 from rivretrieve._internal.transport import (
     HttpClient,
@@ -476,7 +476,7 @@ def test_public_empty_failure_isolation_and_fatal_contract_propagation(
     def raise_fatal(*args: object, **kwargs: object) -> object:
         raise FatalContractError("synthetic stage contract violation")
 
-    stages = nrfa_declaration.declaration.observations.stages
+    stages = nrfa_plugin.PLUGIN.observations.stages
     monkeypatch.setattr(stages, "parse", staticmethod(raise_fatal))
     gdf_sel = rr.pick(rr.find(provider="uk_nrfa", station="39001"), variant="gdf")
     with pytest.raises(FatalContractError, match="synthetic stage contract violation"):

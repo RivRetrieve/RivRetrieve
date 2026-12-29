@@ -10,18 +10,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.uk_nrfa.config import (
-    UkNrfaPeakMetadataCoordinates,
-    UkNrfaSourceCoordinates,
-)
-from rivretrieve._internal.providers.uk_nrfa.fetch import extract_peak_metadata_row
-from rivretrieve._internal.providers.uk_nrfa.series import (
-    PEAK_REJECTED_PERIOD_PRODUCTS,
-    build_peak_rejection_annotations_from_metadata,
-    decode_time_series_response,
-)
 from rivretrieve._internal.source_annotations import AnnotationBundle
 from rivretrieve._internal.source_series import (
     InventoryCompleteness,
@@ -34,7 +24,17 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-_PROVIDER_ID = ProviderId("uk_nrfa")
+from .config import (
+    UkNrfaPeakMetadataCoordinates,
+    UkNrfaSourceCoordinates,
+)
+from .fetch import extract_peak_metadata_row
+from .plugin import PROVIDER_ID
+from .series import (
+    PEAK_REJECTED_PERIOD_PRODUCTS,
+    build_peak_rejection_annotations_from_metadata,
+    decode_time_series_response,
+)
 
 
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
@@ -78,7 +78,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
 
     facts = defined.facts[0]
     scope = payload.scope or SeriesScope(
-        provider_ids=("uk_nrfa",),
+        provider_ids=(str(PROVIDER_ID),),
         station_ids=(station,),
         product_ids=(str(product),),
     )
@@ -209,7 +209,7 @@ def _failed_parsed_series(
                 code="source.unsupported_structure",
                 message=reason,
                 details={"station_id": station, "product_id": str(product), "outcome_id": outcome.outcome_id},
-                provider_id=_PROVIDER_ID,
+                provider_id=PROVIDER_ID,
             )
         )
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (), tuple(outcomes), tuple(issues))

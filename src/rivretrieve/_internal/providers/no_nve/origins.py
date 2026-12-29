@@ -28,6 +28,8 @@ from rivretrieve._internal.catalogue_origins import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
 STATION_METADATA_NOTICE = (
@@ -283,13 +285,13 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 )
 
 STATION_CATALOGUE_ORIGINS = {
-    "provider_id": Authored(AuthoredValue("no_nve")),
+    "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("stationId")),
     "latitude": Field(NativeColumn("latitude"), FloatConversion()),
     "longitude": Field(NativeColumn("longitude"), FloatConversion()),
     "crs": NotPublished(Evidence("https://hydapi.nve.no/swagger/v1/swagger.json")),
 }
-NATIVE_TABLE_REPOSITORY_PATH = "src/rivretrieve/_internal/providers/no_nve/catalogue/native.parquet"
+NATIVE_TABLE_REPOSITORY_PATH = f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/catalogue/native.parquet"
 NATIVE_TABLE_REVISION = "0ce05667a7cddc3aca877dc5b687f0c97986cca1"
 NATIVE_TABLE_SHA256 = "26b9f113fb85a81b89690db8c3bd5b1bf2c4eebc1472d21eae193a6f5c7409bc"
 NATIVE_TABLE_BYTE_SIZE = 809226
@@ -307,8 +309,8 @@ _CRS_FACT = "source.station_catalogue.coordinate_reference_system_not_published"
 
 def _capture_reference(active: int, retrieved_at: str, sha256: str) -> RecordingReference:
     return RecordingReference(
-        recording_id=f"no_nve_stations_active_{active}",
-        repository_path=f"tests/test_data/no_nve_stations_active_{active}.json",
+        recording_id=f"{PROVIDER_ID}_stations_active_{active}",
+        repository_path=f"tests/test_data/{PROVIDER_ID}_stations_active_{active}.json",
         source_url=f"https://hydapi.nve.no/api/v1/Stations?Active={active}",
         retrieved_at=datetime.fromisoformat(retrieved_at),
         media_type="application/json; charset=utf-8",
@@ -318,9 +320,10 @@ def _capture_reference(active: int, retrieved_at: str, sha256: str) -> Recording
 
 def build_acquisition_provenance() -> AcquisitionProvenance:
     """Build closed catalogue lineage from the two station captures and public terms."""
+    pid = str(PROVIDER_ID)
     terms = RecordingReference(
-        recording_id="no_nve_terms_licence",
-        repository_path="tests/test_data/no_nve_terms_licence.html",
+        recording_id=f"{pid}_terms_licence",
+        repository_path=f"tests/test_data/{pid}_terms_licence.html",
         source_url="https://hydapi.nve.no/UserDocumentation/",
         retrieved_at=datetime.fromisoformat("2026-08-21T09:19:38Z"),
         media_type="text/html; charset=utf-8",
@@ -337,14 +340,14 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
         "87ffaf3a633a0f4b40bc43bed0d047a66c061f7816b314e7a89db1b5ca370233",
     )
     swagger = RecordingReference(
-        recording_id="no_nve_swagger_2026_09_04",
-        repository_path="tests/test_data/no_nve_swagger.json",
+        recording_id=f"{pid}_swagger_2026_09_04",
+        repository_path=f"tests/test_data/{pid}_swagger.json",
         source_url="https://hydapi.nve.no/swagger/v1/swagger.json",
         retrieved_at=datetime.fromisoformat("2026-09-04T17:48:13Z"),
         media_type="application/json; charset=utf-8",
         sha256="6f30fa885e55ca4600e974de702ac818a14e6b236f11c968ecb511da3b9a0516",
     )
-    source_id = "no_nve.nve_hydapi"
+    source_id = f"{pid}.nve_hydapi"
     source = SourceRecord(
         source_id=source_id,
         issuer="Norwegian Water Resources and Energy Directorate (NVE)",
@@ -368,7 +371,7 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
                 retrieved_at_start=swagger.retrieved_at,
                 recording_ids=(swagger.recording_id,),
                 material=MaterialIdentity(
-                    filename="no_nve_swagger.json",
+                    filename=f"{pid}_swagger.json",
                     byte_count=78_385,
                     sha256=swagger.sha256,
                 ),
@@ -382,7 +385,7 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
                 retrieved_at_start=active_1.retrieved_at,
                 recording_ids=(active_1.recording_id,),
                 material=MaterialIdentity(
-                    filename="no_nve_stations_active_1.json",
+                    filename=f"{pid}_stations_active_1.json",
                     byte_count=13_865_773,
                     sha256=active_1.sha256,
                 ),
@@ -396,26 +399,26 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
                 retrieved_at_start=active_0.retrieved_at,
                 recording_ids=(active_0.recording_id,),
                 material=MaterialIdentity(
-                    filename="no_nve_stations_active_0.json",
+                    filename=f"{pid}_stations_active_0.json",
                     byte_count=6_114_369,
                     sha256=active_0.sha256,
                 ),
             ),
         ),
         evidence=(
-            EvidenceReference(evidence_id="no_nve_public_terms", description="NVE public terms", recording=terms),
+            EvidenceReference(evidence_id=f"{pid}_public_terms", description="NVE public terms", recording=terms),
             EvidenceReference(
-                evidence_id="no_nve_station_schema",
+                evidence_id=f"{pid}_station_schema",
                 description="Complete public NVE OpenAPI schema used to review coordinate fields and their absent CRS declaration",
                 recording=swagger,
             ),
             EvidenceReference(
-                evidence_id="no_nve_stations_active_1_response",
+                evidence_id=f"{pid}_stations_active_1_response",
                 description="Complete Active=1 station response retained outside the wheel",
                 recording=active_1,
             ),
             EvidenceReference(
-                evidence_id="no_nve_stations_active_0_response",
+                evidence_id=f"{pid}_stations_active_0_response",
                 description="Complete Active=0 station response retained outside the wheel",
                 recording=active_0,
             ),
@@ -543,14 +546,14 @@ def build_acquisition_provenance() -> AcquisitionProvenance:
     )
     return AcquisitionProvenance(
         schema_version=2,
-        provider_id="no_nve",
+        provider_id=pid,
         native_table=NativeTableIdentity(
             repository_path=NATIVE_TABLE_REPOSITORY_PATH,
             revision=NATIVE_TABLE_REVISION,
             sha256=NATIVE_TABLE_SHA256,
             byte_size=NATIVE_TABLE_BYTE_SIZE,
             semantic_digest=SemanticDigest(
-                name="no_nve.native_semantic_frame_sha256", sha256=NATIVE_TABLE_SEMANTIC_SHA256
+                name=f"{pid}.native_semantic_frame_sha256", sha256=NATIVE_TABLE_SEMANTIC_SHA256
             ),
         ),
         fact_universe=(*source_facts, *CATALOGUE_FACT_UNIVERSE),
@@ -566,18 +569,20 @@ NATIVE_TABLE_ACQUISITION_IDS = ("stations_active_1_capture_2026_09_04", "station
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/no_nve/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/no_nve/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/no_nve/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/no_nve/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/no_nve/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/no_nve/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/no_nve/generate_catalogue.py", "build_catalogue"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/assembly.py", "assemble"),
-    ("src/rivretrieve/_internal/providers/no_nve/config.py", "config"),
-    ("src/rivretrieve/_internal/providers/no_nve/catalogue_series.py", "describe_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/config.py", "config"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/catalogue_series.py", "describe_catalogue"),
 )
 
 
 # Retained source documents and acquisition receipts used by these source facts.
-CATALOGUE_SUPPORTING_INPUTS = dict.fromkeys(_NVE_METADATA_DEFINITION_FACTS, ("tests/test_data/no_nve_swagger.json",))
+CATALOGUE_SUPPORTING_INPUTS = dict.fromkeys(
+    _NVE_METADATA_DEFINITION_FACTS, (f"tests/test_data/{PROVIDER_ID}_swagger.json",)
+)

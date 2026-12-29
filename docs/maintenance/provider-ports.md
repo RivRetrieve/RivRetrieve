@@ -530,7 +530,7 @@ single-pass certification, and reuse shared bulk I/O helpers in
 [`bulk_io.py`](../../src/rivretrieve/_internal/store/bulk_io.py) (`file_sha256`,
 `transfer_artifacts_parallel`, `SpillHandlePool`, `SpillClosingIterator`, and
 `iter_station_sorted_lines`). See
-[`ca_eccc/declaration.py`](../../src/rivretrieve/_internal/providers/ca_eccc/declaration.py)
+[`ca_eccc/plugin.py`](../../src/rivretrieve/_internal/providers/ca_eccc/plugin.py)
 and [`ca_eccc/bulk.py`](../../src/rivretrieve/_internal/providers/ca_eccc/bulk.py) for a
 single-artifact bulk provider, and
 [`cl_dga/plugin.py`](../../src/rivretrieve/_internal/providers/cl_dga/plugin.py)

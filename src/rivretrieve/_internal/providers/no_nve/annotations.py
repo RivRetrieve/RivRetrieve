@@ -2,11 +2,13 @@
 
 from rivretrieve._internal.source_annotations import AnnotationField, AnnotationSchema, AnnotationScope
 
+from .plugin import PROVIDER_ID
+
 NO_NVE_URL = "https://hydapi.nve.no/UserDocumentation/"
 
 NO_NVE_OBSERVATIONS_SCHEMA = AnnotationSchema(
-    schema_id="no_nve.observations",
-    provider_id="no_nve",
+    schema_id=f"{PROVIDER_ID}.observations",
+    provider_id=str(PROVIDER_ID),
     scope=AnnotationScope.OBSERVATION,
     fields=(
         AnnotationField(

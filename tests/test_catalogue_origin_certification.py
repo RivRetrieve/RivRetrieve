@@ -446,20 +446,15 @@ def _build_declarations() -> dict[ProviderId, tuple[DeclarationCase, ...]]:
         "at_ehyd",
         "ba_fhmzbih",
         "br_ana",
-        "ca_eccc",
         "ch_foen",
-        "cz_chmi",
         "de_bayern",
         "fr_hydroportail",
         "it_bolzano",
         "it_piemonte",
-        "no_nve",
         "pe_senamhi",
-        "pl_imgw",
         "si_arso",
         "th_thaiwater",
         "usgs_nwis",
-        "uk_nrfa",
     ):
         declarations.setdefault(ProviderId(provider), _stations_case(provider))
     france_origins = _module("fr_hubeau", "origins")
@@ -1536,7 +1531,14 @@ def _plugin_rebuild_params() -> list[object]:
             continue
         scopes = list(plugin.evidence_scopes.certification_scopes)
         if not plugin.evidence_scopes.uses_input_receipt:
-            scopes = list(dict.fromkeys([*_catalogue_recording_paths(provider), *scopes]))
+            scopes = list(
+                dict.fromkeys(
+                    [
+                        *_catalogue_recording_paths(provider, scopes=plugin.evidence_scopes.certification_scopes),
+                        *scopes,
+                    ]
+                )
+            )
         else:
             scopes = list(dict.fromkeys(scopes))
         kwargs: dict[str, object] = {}
@@ -1573,15 +1575,6 @@ def _plugin_rebuild_params() -> list[object]:
                 "src/rivretrieve/_internal/providers/br_ana/catalogue/native.parquet",
                 "tests/test_data/br_ana_inventory/capture.json",
                 "tests/recordings/br_ana",
-            ),
-        ),
-        pytest.param(
-            "ca_eccc",
-            marks=pytest.mark.governing(
-                *_catalogue_recording_paths("ca_eccc"),
-                "src/rivretrieve/_internal/providers/ca_eccc/catalogue/native.parquet",
-                "tests/test_data/ca_eccc_terms_citation.html",
-                "tests/test_data/ca_eccc_terms_licence.html",
             ),
         ),
         pytest.param(
@@ -1641,15 +1634,6 @@ def _plugin_rebuild_params() -> list[object]:
             ),
         ),
         pytest.param(
-            "cz_chmi",
-            marks=pytest.mark.governing(
-                *_catalogue_recording_paths("cz_chmi"),
-                "src/rivretrieve/_internal/providers/cz_chmi/catalogue/native.parquet",
-                "tests/test_data/cz_chmi_terms_licence.html",
-                "tests/test_data/cz_meta2.json",
-            ),
-        ),
-        pytest.param(
             "fr_hydroportail",
             marks=pytest.mark.governing(
                 "maintenance/catalogue/fr_hubeau/inventory/governing_evidence.json.xz",
@@ -1659,32 +1643,6 @@ def _plugin_rebuild_params() -> list[object]:
                 "src/rivretrieve/_internal/providers/fr_hydroportail/catalogue/native.parquet",
                 "maintenance/catalogue/fr_hydroportail/evidence",
                 full_verification=("fr_hubeau",),
-            ),
-        ),
-        pytest.param(
-            "uk_nrfa",
-            marks=pytest.mark.governing(
-                "src/rivretrieve/_internal/providers/uk_nrfa/catalogue/native.parquet",
-                "maintenance/catalogue/uk_nrfa/inputs",
-                "maintenance/catalogue/uk_nrfa/inputs/crs-clarification.eml",
-                "maintenance/catalogue/uk_nrfa/series-identity",
-                "maintenance/catalogue/uk_nrfa/station_metadata.json",
-            ),
-        ),
-        pytest.param(
-            "no_nve",
-            marks=pytest.mark.derived(
-                *_catalogue_recording_paths("no_nve"),
-                "src/rivretrieve/_internal/providers/no_nve/catalogue/native.parquet",
-            ),
-        ),
-        pytest.param(
-            "pl_imgw",
-            marks=pytest.mark.governing(
-                *_catalogue_recording_paths("pl_imgw", scopes=("tests/test_data/pl_imgw_annual",)),
-                "src/rivretrieve/_internal/providers/pl_imgw/catalogue/native.parquet",
-                "tests/test_data/pl_imgw_terms_regulations.html",
-                "maintenance/catalogue/station_metadata/sources/pl_imgw/grdc-workbook/Metadata_GRDC_30.10.2025.xlsx",
             ),
         ),
         pytest.param(
@@ -1887,12 +1845,8 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             arguments.extend(("--native", str(adapter.native_path)))
         if adapter.provider_id in {
             "ba_fhmzbih",
-            "ca_eccc",
             "ch_foen",
-            "cz_chmi",
             "de_bayern",
-            "uk_nrfa",
-            "no_nve",
             "th_thaiwater",
         }:
             arguments.extend(("--evidence-root", str(retained_evidence_root)))
@@ -2000,19 +1954,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             )
         elif adapter.provider_id == "th_thaiwater":
             arguments.extend(("--availability-evidence", str(retained_evidence_root / THAI_AVAILABILITY_EVIDENCE_PATH)))
-        elif adapter.provider_id == "pl_imgw":
-            from rivretrieve._internal.providers.pl_imgw.origins import WORKBOOK_CONSUMER_PATH
-
-            workbook = retained_evidence_root / WORKBOOK_CONSUMER_PATH
-            source_inputs_before = {workbook: workbook.read_bytes()}
-            arguments.extend(
-                (
-                    "--terms-recording",
-                    str(retained_evidence_root / "tests/test_data/pl_imgw_terms_regulations.html"),
-                    "--grdc-workbook",
-                    str(workbook),
-                )
-            )
     assert adapter.main(arguments) == 0
     assert calls == []
     assert adapter.native_path.read_bytes() == native_before

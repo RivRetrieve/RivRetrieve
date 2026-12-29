@@ -22,9 +22,9 @@ from rivretrieve._internal.engine import (
 from rivretrieve._internal.observations import ObservationProvenance, ReceiptMode
 from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.providers.cz_chmi.config import config
-from rivretrieve._internal.providers.cz_chmi.declaration import declaration
 from rivretrieve._internal.providers.cz_chmi.fetch import CzChmiRequestPlanner
 from rivretrieve._internal.providers.cz_chmi.parse import parse
+from rivretrieve._internal.providers.cz_chmi.plugin import PLUGIN
 from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.recordings import ReplayTransport, read_recording
 from tests._planner_helpers import execute_planner_fetch
@@ -159,7 +159,7 @@ def test_official_recording_literals_and_shared_conversion(retained_evidence_roo
 
 @pytest.mark.recorded("tests/test_data/cz_chmi_0-203-1-000400_DQ_2023.recording.json")
 def test_real_driver_path_clips_and_returns_one_receipt_for_coalesced_daily_call(retained_evidence_root) -> None:
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
     request = ObservationRequest(
         ProviderId("cz_chmi"),
         (_STATION,),
@@ -170,7 +170,7 @@ def test_real_driver_path_clips_and_returns_one_receipt_for_coalesced_daily_call
     )
     result = drive(
         request,
-        declaration.observations.stages,
+        PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="recording", provider_id=ProviderId("cz_chmi")),
         receipts=ReceiptMode.INCLUDE,
         transport=ReplayTransport([(retained_evidence_root / _DQ)]),
@@ -186,7 +186,7 @@ def test_real_driver_path_clips_and_returns_one_receipt_for_coalesced_daily_call
     "tests/test_data/cz_chmi_0-203-1-000400_HQ_2023.recording.json",
 )
 def test_coalesced_receipts_preserve_exact_publisher_bytes_origin_order_and_opt_out(retained_evidence_root) -> None:
-    assert isinstance(declaration.observations, LiveStages)
+    assert isinstance(PLUGIN.observations, LiveStages)
     request = ObservationRequest(
         ProviderId("cz_chmi"),
         (_STATION,),
@@ -198,7 +198,7 @@ def test_coalesced_receipts_preserve_exact_publisher_bytes_origin_order_and_opt_
     )
     included = drive(
         request,
-        declaration.observations.stages,
+        PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="recording", provider_id=ProviderId("cz_chmi")),
         receipts=ReceiptMode.INCLUDE,
         transport=ReplayTransport([(retained_evidence_root / _DQ), (retained_evidence_root / _HQ)]),
@@ -229,7 +229,7 @@ def test_coalesced_receipts_preserve_exact_publisher_bytes_origin_order_and_opt_
 
     omitted = drive(
         request,
-        declaration.observations.stages,
+        PLUGIN.observations.stages,
         provenance=ObservationProvenance(source="recording", provider_id=ProviderId("cz_chmi")),
         receipts=ReceiptMode.OMIT,
         transport=ReplayTransport([(retained_evidence_root / _DQ), (retained_evidence_root / _HQ)]),

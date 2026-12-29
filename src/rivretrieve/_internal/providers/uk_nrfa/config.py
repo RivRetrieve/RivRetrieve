@@ -24,7 +24,8 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.uk_nrfa.series import (
+
+from .series import (
     PEAK_REJECTED_PERIOD_PRODUCTS,
     PRODUCT_IDS,
     UkNrfaPeakRejectionMetadata,

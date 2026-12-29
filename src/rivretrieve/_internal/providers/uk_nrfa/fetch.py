@@ -21,17 +21,8 @@ from rivretrieve._internal.engine import (
     WindowRenderingVocabulary,
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
-from rivretrieve._internal.providers.uk_nrfa.config import (
-    UkNrfaPeakMetadataCoordinates,
-    UkNrfaPeakRejectionMetadata,
-    UkNrfaSourceCoordinates,
-)
-from rivretrieve._internal.providers.uk_nrfa.series import (
-    PEAK_REJECTED_PERIOD_PRODUCTS,
-    parse_peak_rejection_metadata,
-)
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupFailureResult,
@@ -55,17 +46,27 @@ from rivretrieve._internal.transport import (
 )
 from rivretrieve._internal.window_planning import plan_windows
 
+from .config import (
+    UkNrfaPeakMetadataCoordinates,
+    UkNrfaPeakRejectionMetadata,
+    UkNrfaSourceCoordinates,
+)
+from .plugin import PROVIDER_ID, SERVICE_ID
+from .series import (
+    PEAK_REJECTED_PERIOD_PRODUCTS,
+    parse_peak_rejection_metadata,
+)
+
 _BASE_URL = "https://nrfaapps.ceh.ac.uk/nrfa/ws"
 _MONTHLY_PRODUCTS: frozenset[str] = frozenset({"gmf", "nmf"})
-_PEAK_METADATA_LOOKUP_KEY = "uk_nrfa_peak_metadata"
-_PROVIDER_ID = ProviderId("uk_nrfa")
+_PEAK_METADATA_LOOKUP_KEY = f"{PROVIDER_ID}_peak_metadata"
 _MONTHLY_BOUNDS_DECLARATION = WindowDeclaration(
     WindowGranularity("capped-month-span"),
     WindowRenderingVocabulary.DATE,
     StopConvention.INCLUSIVE,
     size=12000,
 )
-UK_NRFA_SERVICE_ID = "uk_nrfa.ws"
+UK_NRFA_SERVICE_ID = SERVICE_ID
 
 
 def _extract_peak_metadata(content: bytes, station: str) -> tuple[Mapping[str, object], UkNrfaPeakRejectionMetadata]:
@@ -141,7 +142,7 @@ def _resolve_peak_metadata_lookup(
                     "product_id": str(pair_product),
                     "outcome_id": outcome.outcome_id,
                 },
-                provider_id=_PROVIDER_ID,
+                provider_id=PROVIDER_ID,
             )
             failed_by_pair[pair_key] = ParsedSeries(
                 pl.DataFrame(schema=RowsSchema.polars_schema),

@@ -142,9 +142,9 @@ def test_czech_repeated_code_is_identified_unsupported_without_losing_siblings(
 
     from rivretrieve._internal.engine import RenderedWindow, WindowEndpoint, _make_fetch_window
     from rivretrieve._internal.primitives import ProductId
-    from rivretrieve._internal.providers.cz_chmi.declaration import declaration
+    from rivretrieve._internal.providers.cz_chmi.plugin import PLUGIN
 
-    stages = declaration.observations.stages
+    stages = PLUGIN.observations.stages
     products = tuple(
         ProductId(value) for value in ("discharge_daily_mean", "stage_daily_mean", "water_temperature_daily_mean")
     )

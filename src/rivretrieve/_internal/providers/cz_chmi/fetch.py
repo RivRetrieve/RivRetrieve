@@ -14,12 +14,6 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.cz_chmi.config import (
-    SERIES_MAPPINGS,
-    CzChmiRequestCoordinates,
-    CzChmiSourceCoordinates,
-)
-from rivretrieve._internal.providers.cz_chmi.parse import parse_group
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupResolution,
@@ -28,6 +22,14 @@ from rivretrieve._internal.request_planning import (
     PlannedObservationRequest,
 )
 from rivretrieve._internal.transport import HttpMethod, TransportRequest
+
+from .config import (
+    SERIES_MAPPINGS,
+    CzChmiRequestCoordinates,
+    CzChmiSourceCoordinates,
+)
+from .parse import parse_group
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _BASE = "https://opendata.chmi.cz/hydrology/historical/data"
 
@@ -87,10 +89,10 @@ class CzChmiRequestPlanner:
                     source_coordinates=SourceCoordinates(CzChmiRequestCoordinates(file_code, ts_con_ids)),
                     fetch_window=bounds,
                     failure_targets=tuple(
-                        SERIES_MAPPINGS[need.product].source_series("cz_chmi", station_id, need.product)
+                        SERIES_MAPPINGS[need.product].source_series(str(PROVIDER_ID), station_id, need.product)
                         for need in consumers
                     ),
-                    service_id="cz_chmi.opendata",
+                    service_id=SERVICE_ID,
                     interpret_group=parse_group,
                 )
             )

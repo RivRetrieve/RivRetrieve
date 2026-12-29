@@ -20,6 +20,8 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogues.artifact import CATALOGUE_FACT_UNIVERSE
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
+from .plugin import PROVIDER_ID
+
 # Name mappings require genuine-input validation and owner disclosure approval
 # before generated metadata can be packaged. Native presence is insufficient.
 STATION_METADATA_NOTICE = (
@@ -69,7 +71,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
 )
 
 STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
-    "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue("cz_chmi")),
+    "provider_id": catalogue_origins.Authored(catalogue_origins.AuthoredValue(str(PROVIDER_ID))),
     "station_id": catalogue_origins.Field(catalogue_origins.NativeColumn("objID")),
     "latitude": catalogue_origins.Field(catalogue_origins.NativeColumn("GEOGR1"), catalogue_origins.FloatConversion()),
     "longitude": catalogue_origins.Field(catalogue_origins.NativeColumn("GEOGR2"), catalogue_origins.FloatConversion()),
@@ -82,9 +84,9 @@ STATION_CATALOGUE_ORIGINS: dict[str, catalogue_origins.CatalogueOrigin] = {
 NATIVE_TABLE_SHA256 = "03c2ce0b1bc686e696fd57a4ff82dfb3bb60c176edeafe2c24b62168d4e60408"
 NATIVE_TABLE_BYTE_SIZE = 51445
 NATIVE_TABLE_REVISION = "2f97c3a841b3403618126ea7587bffe1908ec6c0"
-NATIVE_TABLE_REPOSITORY_PATH = "src/rivretrieve/_internal/providers/cz_chmi/catalogue/native.parquet"
+NATIVE_TABLE_REPOSITORY_PATH = f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/catalogue/native.parquet"
 NATIVE_TABLE_SEMANTIC_SHA256 = "b13d49902967e6f2fe182348999d24af711868f0c38032c425485aa41a66dd2b"
-_TERMS_FILE = "cz_chmi_terms_licence.html"
+_TERMS_FILE = f"{PROVIDER_ID}_terms_licence.html"
 _TERMS_SHA256 = "cec8e0a56984c0a59c439077ac5e58956f6199cbe82c39657ce86d262f6ae291"
 _LICENSE = "Produkty Českého hydrometeorologického ústavu dostupné na těchto webových stránkách podléhají licenci Creative Commons 4.0 CC-BY."
 _CITATION = "Dílo smíte sdílet a upravovat za podmínky uvedení původu (zdroje ČHMÚ)."
@@ -94,8 +96,9 @@ _META2_SHA256 = "b72883dbaa8407b4a514ae4aeec807350222b67298da16a089ed6299d553faf
 
 def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
     """Build Czechia's acquisition provenance without performing IO."""
+    pid = str(PROVIDER_ID)
     recording = RecordingReference(
-        recording_id="cz_chmi_terms",
+        recording_id=f"{pid}_terms",
         repository_path=f"tests/test_data/{_TERMS_FILE}",
         source_url="https://www.chmi.cz/vylou%C4%8Den%C3%AD-odpov%C4%9Bdnosti",
         retrieved_at=datetime.fromisoformat("2026-08-20T15:24:48Z"),
@@ -103,7 +106,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
         sha256=_TERMS_SHA256,
     )
     semantics_recording = RecordingReference(
-        recording_id="cz_chmi_product_semantics",
+        recording_id=f"{pid}_product_semantics",
         repository_path=f"tests/test_data/{_META2_FILE}",
         source_url="https://opendata.chmi.cz/hydrology/historical/metadata/meta2.json",
         retrieved_at=datetime.fromisoformat("2026-09-02T14:47:26.717737Z"),
@@ -134,19 +137,19 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
     )
     return AcquisitionProvenance(
         schema_version=2,
-        provider_id="cz_chmi",
+        provider_id=pid,
         native_table=NativeTableIdentity(
             repository_path=NATIVE_TABLE_REPOSITORY_PATH,
             revision=NATIVE_TABLE_REVISION,
             sha256=NATIVE_TABLE_SHA256,
             byte_size=NATIVE_TABLE_BYTE_SIZE,
             semantic_digest=SemanticDigest(
-                name="cz_chmi.native_table_content_sha256", sha256=NATIVE_TABLE_SEMANTIC_SHA256
+                name=f"{pid}.native_table_content_sha256", sha256=NATIVE_TABLE_SEMANTIC_SHA256
             ),
         ),
         source_records=(
             SourceRecord(
-                source_id="cz_chmi",
+                source_id=pid,
                 issuer="Czech Hydrometeorological Institute",
                 operator="CHMI Open Data",
                 acquisitions=(
@@ -189,12 +192,12 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                 ),
                 evidence=(
                     EvidenceReference(
-                        evidence_id="cz_chmi_terms",
+                        evidence_id=f"{pid}_terms",
                         description="CHMI licensing and attribution page",
                         recording=recording,
                     ),
                     EvidenceReference(
-                        evidence_id="cz_chmi_product_semantics",
+                        evidence_id=f"{pid}_product_semantics",
                         description="CHMI native product dictionary",
                         recording=semantics_recording,
                     ),
@@ -219,25 +222,25 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
             FactBinding(
                 fact_group="terms_statements",
                 facts=("source.chmi.license_statement", "source.chmi.citation_statement"),
-                source_id="cz_chmi",
+                source_id=pid,
                 acquisition_id="terms_capture_2026_08_20",
             ),
             FactBinding(
                 fact_group="catalogue_external",
                 facts=(external[0], *external[2:6]),
-                source_id="cz_chmi",
+                source_id=pid,
                 acquisition_id="catalogue_capture_2026_08_02",
             ),
             FactBinding(
                 fact_group="product_semantics",
                 facts=(external[1], *external[7:]),
-                source_id="cz_chmi",
+                source_id=pid,
                 acquisition_id="product_semantics_capture_2026_09_02",
             ),
             FactBinding(
                 fact_group="observation_external",
                 facts=external[6:7],
-                source_id="cz_chmi",
+                source_id=pid,
                 acquisition_id="observation_request",
             ),
             FactBinding(
@@ -248,7 +251,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                 transformation=Transformation(
                     name="rivretrieve_czech_catalogue_harmonisation",
                     external_inputs=tuple(
-                        ExternalFactReference(source_id="cz_chmi", fact=fact) for fact in (*external[:6], *external[7:])
+                        ExternalFactReference(source_id=pid, fact=fact) for fact in (*external[:6], *external[7:])
                     ),
                 ),
             ),
@@ -259,7 +262,7 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
                 acquisition_id=None,
                 transformation=Transformation(
                     name="rivretrieve_czech_observation_harmonisation",
-                    external_inputs=(ExternalFactReference(source_id="cz_chmi", fact=external[6]),),
+                    external_inputs=(ExternalFactReference(source_id=pid, fact=external[6]),),
                 ),
             ),
         ),
@@ -268,23 +271,22 @@ def _build_provider_acquisition_provenance() -> AcquisitionProvenance:
 
 
 def _complete_catalogue_carrier(provenance: AcquisitionProvenance) -> AcquisitionProvenance:
+    pid = str(PROVIDER_ID)
     return complete_transformed_fact_universe(
         provenance,
         CATALOGUE_FACT_UNIVERSE,
         transformation=Transformation(
-            name="cz_chmi external facts to RivRetrieve canonical catalogue carriers",
+            name=f"{pid} external facts to RivRetrieve canonical catalogue carriers",
             external_inputs=(
-                ExternalFactReference(source_id="cz_chmi", fact="source.provider.service"),
-                ExternalFactReference(source_id="cz_chmi", fact="source.product.native_identity"),
-                ExternalFactReference(source_id="cz_chmi", fact="source.station.native_identity"),
-                ExternalFactReference(source_id="cz_chmi", fact="source.station.native_location"),
-                ExternalFactReference(source_id="cz_chmi", fact="source.station.crs_not_published"),
-                ExternalFactReference(source_id="cz_chmi", fact="source.station_product.availability_not_published"),
-                ExternalFactReference(source_id="cz_chmi", fact="source.product.hourly_mean_semantics"),
-                ExternalFactReference(source_id="cz_chmi", fact="source.product.daily_mean_semantics"),
-                ExternalFactReference(
-                    source_id="cz_chmi", fact="source.product.hourly_interval_anchor_not_established"
-                ),
+                ExternalFactReference(source_id=pid, fact="source.provider.service"),
+                ExternalFactReference(source_id=pid, fact="source.product.native_identity"),
+                ExternalFactReference(source_id=pid, fact="source.station.native_identity"),
+                ExternalFactReference(source_id=pid, fact="source.station.native_location"),
+                ExternalFactReference(source_id=pid, fact="source.station.crs_not_published"),
+                ExternalFactReference(source_id=pid, fact="source.station_product.availability_not_published"),
+                ExternalFactReference(source_id=pid, fact="source.product.hourly_mean_semantics"),
+                ExternalFactReference(source_id=pid, fact="source.product.daily_mean_semantics"),
+                ExternalFactReference(source_id=pid, fact="source.product.hourly_interval_anchor_not_established"),
             ),
         ),
     )
@@ -302,17 +304,17 @@ NATIVE_TABLE_ACQUISITION_IDS = ("catalogue_capture_2026_08_02",)
 
 # Authored catalogue, physical-fact and support declarations selected at build time.
 CATALOGUE_BUILD_DECLARATIONS = (
-    ("maintenance/catalogue/cz_chmi/station_metadata.json", None),
-    ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "build_acquisition_provenance"),
-    ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
-    ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
-    ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "STATION_METADATA_FIELDS"),
-    ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "STATION_METADATA_NOTICE"),
-    ("src/rivretrieve/_internal/providers/cz_chmi/generate_catalogue.py", "build_catalogue"),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
     ("src/rivretrieve/_internal/conversion.py", "convert"),
-    ("src/rivretrieve/_internal/providers/cz_chmi/origins.py", "TRANSFORMATION_IMPLEMENTATIONS"),
-    ("src/rivretrieve/_internal/providers/cz_chmi/config.py", "config"),
-    ("src/rivretrieve/_internal/providers/cz_chmi/config.py", "SERIES_MAPPINGS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "TRANSFORMATION_IMPLEMENTATIONS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/config.py", "config"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/config.py", "SERIES_MAPPINGS"),
 )
 
 

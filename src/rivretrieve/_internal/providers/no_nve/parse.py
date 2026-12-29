@@ -18,11 +18,8 @@ import polars as pl
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import build_rows_frame
-from rivretrieve._internal.providers.no_nve.annotations import NO_NVE_OBSERVATIONS_SCHEMA
-from rivretrieve._internal.providers.no_nve.config import NoNveBatchCoordinates, NoNveSourceCoordinates
-from rivretrieve._internal.providers.no_nve.series import NVE_EVIDENCE, describe_series
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     ObservationAnnotationTable,
@@ -39,7 +36,11 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = ProviderId("no_nve")
+from .annotations import NO_NVE_OBSERVATIONS_SCHEMA
+from .config import NoNveBatchCoordinates, NoNveSourceCoordinates
+from .plugin import PROVIDER_ID
+from .series import NVE_EVIDENCE, describe_series
+
 _UTC_INSTANT_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 _SOURCE_ZONE = "+00:00"
 _INT64_MIN = -(1 << 63)
@@ -335,12 +336,14 @@ def _decode_pair_series_blocks(
                 retrieved_at=retrieved,
             )
         )
-    resolved_scope = scope or SeriesScope(provider_ids=("no_nve",), station_ids=(station,), product_ids=(product,))
+    resolved_scope = scope or SeriesScope(
+        provider_ids=(str(PROVIDER_ID),), station_ids=(station,), product_ids=(product,)
+    )
     inventory = InventorySnapshot(
         snapshot_id=stable_id(
             content_hash,
             str(retrieved_at_origin),
-            "no_nve",
+            str(PROVIDER_ID),
             station,
             product,
             str(window),

@@ -28,8 +28,7 @@ from typing import Any, Final, cast
 
 import polars as pl
 
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.pl_imgw.series import source_series
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.registration import DownloadedBulkArtifact
 from rivretrieve._internal.source_series import SourceSeries
 from rivretrieve._internal.store import (
@@ -65,7 +64,9 @@ from rivretrieve._internal.store.resources import (
     compiled_store_growth,
 )
 
-PROVIDER_ID: Final = ProviderId("pl_imgw")
+from .plugin import PROVIDER_ID
+from .series import source_series
+
 BASE_URL: Final = "https://danepubliczne.imgw.pl/data/dane_pomiarowo_obserwacyjne/dane_hydrologiczne/dobowe"
 ANNUAL_URL_TEMPLATE: Final = BASE_URL + "/{year}/codz_{year}.zip"
 MONTHLY_URL_TEMPLATE: Final = BASE_URL + "/{year}/codz_{year}_{month:02d}.zip"

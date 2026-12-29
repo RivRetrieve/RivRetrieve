@@ -13,9 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from rivretrieve._internal.authentication import CredentialExchangeError
 from rivretrieve._internal.engine import ProviderConfig, SourceCallOrigin, UnknownOriginFact
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.no_nve.config import NoNveSourceCoordinates
-from rivretrieve._internal.providers.no_nve.series import describe_series
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.request_planning import (
     ConsumerNeed,
     LookupFailureOutcome,
@@ -38,6 +36,10 @@ from rivretrieve._internal.transport import (
     TransportRequest,
     TransportResponse,
 )
+
+from .config import NoNveSourceCoordinates
+from .plugin import PROVIDER_ID
+from .series import describe_series
 
 _URL = "https://hydapi.nve.no/api/v1/Series"
 _EVIDENCE = "https://hydapi.nve.no/UserDocumentation/#series; scoped HydAPI Series response"
@@ -69,7 +71,7 @@ def _evaluate_series_consumer(
     acquired: datetime | None,
     acq_id: str,
 ) -> tuple[dict[str, SourceSeries], InventorySnapshot, tuple[RetrievalOutcome, ...], tuple[Issue, ...]]:
-    scope = SeriesScope(provider_ids=("no_nve",), station_ids=(station,), product_ids=(product,))
+    scope = SeriesScope(provider_ids=(str(PROVIDER_ID),), station_ids=(station,), product_ids=(product,))
     reasons = list(envelope_reasons)
     definitions: dict[str, SourceSeries] = {}
     target_resolution = int(coordinates.resolution_time)
@@ -103,7 +105,7 @@ def _evaluate_series_consumer(
     reason = "; ".join(reasons) if reasons else None
     inventory = InventorySnapshot(
         snapshot_id=stable_id(
-            "no_nve", "current-version-inventory", capture, scope.model_dump_json(), "acquisition", acq_id
+            str(PROVIDER_ID), "current-version-inventory", capture, scope.model_dump_json(), "acquisition", acq_id
         ),
         scope=scope,
         members=tuple(definitions),
@@ -139,7 +141,7 @@ def _evaluate_series_consumer(
                     severity="warning",
                     code="source.inventory_unresolved",
                     message=message,
-                    provider_id=ProviderId("no_nve"),
+                    provider_id=PROVIDER_ID,
                     details={"station_id": station, "product_id": product, "url": _URL},
                 ),
             )
@@ -232,7 +234,7 @@ def resolve_series_lookup(
                     code="source.inventory_unresolved",
                     message=reason,
                     details={"station_id": need.station, "product_id": str(need.product)},
-                    provider_id=ProviderId("no_nve"),
+                    provider_id=PROVIDER_ID,
                 )
             )
         all_inventories.append(snapshot)
@@ -270,7 +272,7 @@ def resolve_series_lookup(
                         severity="warning",
                         code="source.inventory_unresolved",
                         message=reason,
-                        provider_id=ProviderId("no_nve"),
+                        provider_id=PROVIDER_ID,
                         details={"station_id": need.station, "product_id": str(need.product)},
                     )
                 )
@@ -334,7 +336,9 @@ def fail_series_lookup(
     issues: list[Issue] = []
     for need in consumers:
         product_str = str(need.product)
-        inv_scope = SeriesScope(provider_ids=("no_nve",), station_ids=(need.station,), product_ids=(product_str,))
+        inv_scope = SeriesScope(
+            provider_ids=(str(PROVIDER_ID),), station_ids=(need.station,), product_ids=(product_str,)
+        )
         window = SeriesWindow(
             start=datetime.fromisoformat(need.fetch_window.start.isoformat()),
             end=datetime.fromisoformat(need.fetch_window.end.isoformat()),
@@ -342,7 +346,12 @@ def fail_series_lookup(
         inventories.append(
             InventorySnapshot(
                 snapshot_id=stable_id(
-                    "no_nve", "current-version-inventory", capture, inv_scope.model_dump_json(), "acquisition", acq_id
+                    str(PROVIDER_ID),
+                    "current-version-inventory",
+                    capture,
+                    inv_scope.model_dump_json(),
+                    "acquisition",
+                    acq_id,
                 ),
                 scope=inv_scope,
                 members=(),
@@ -374,7 +383,7 @@ def fail_series_lookup(
                 severity="warning",
                 code="source.inventory_unresolved",
                 message=message,
-                provider_id=ProviderId("no_nve"),
+                provider_id=PROVIDER_ID,
                 details={"station_id": need.station, "product_id": product_str, "url": _URL},
             )
         )
