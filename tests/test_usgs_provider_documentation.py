@@ -18,7 +18,7 @@ from tests.usgs_modern_recordings import coordinates
 pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "docs/providers/usgs_nwis.md"
+PAGE = ROOT / "docs/providers/us_usgs.md"
 
 
 @pytest.mark.recorded("docs/verification/usgs-provider")
@@ -73,7 +73,7 @@ def test_usgs_provider_offline_prevalence_and_singleton(monkeypatch):
         raise AssertionError("Packaged inspection must remain offline")
 
     monkeypatch.setattr(discovery, "HttpClient", forbidden)
-    frame = rr.series(rr.find(provider="usgs_nwis"))
+    frame = rr.series(rr.find(provider="us_usgs"))
     groups = frame.group_by("station_id", "quantity", "frequency", "statistic").agg(
         pl.col("variant").n_unique().alias("series_count")
     )
@@ -84,7 +84,5 @@ def test_usgs_provider_offline_prevalence_and_singleton(monkeypatch):
     )
     assert daily.height == 25335
     assert daily.filter(pl.col("series_count") > 1).height == 147
-    singleton = rr.find(
-        provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean"
-    )
+    singleton = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
     assert rr.series(singleton)["variant"].to_list() == ["c9d823a2491f4b639656a11b35a7625d"]

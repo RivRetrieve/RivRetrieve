@@ -120,7 +120,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "si_arso": (11_142, 4_038, 4_038),
         "th_thaiwater": (1_650, 0, 0),
         # Modern metadata UTC ranges do not establish calendar observation support.
-        "usgs_nwis": (177_750, 0, 0),
+        "us_usgs": (177_750, 0, 0),
         "uk_ea": (12_502, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
     }
@@ -266,7 +266,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Available from the UK Centre for Ecology & Hydrology",
             "Data from the UK National River Flow Archive",
         ),
-        "usgs_nwis": (
+        "us_usgs": (
             "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
             "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
         ),
@@ -305,7 +305,7 @@ def test_usgs_legacy_calendar_period_claims_remain_independent_evidence(retained
     legacy = pl.read_parquet(
         retained_evidence_root / "research/usgs-modern-coverage/legacy-catalogue/station_products.parquet"
     )
-    modern = pl.read_parquet(root / "src/rivretrieve/_internal/providers/usgs_nwis/catalogue/station_products.parquet")
+    modern = pl.read_parquet(root / "src/rivretrieve/_internal/providers/us_usgs/catalogue/station_products.parquet")
     assert legacy.height == 157_548
     # Six supported products across the independently reconciled modern station scope.
     assert modern.height == 6 * 29_642

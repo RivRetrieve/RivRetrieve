@@ -273,7 +273,7 @@ def test_committed_environment_template_stays_unresolved_when_copied_unchanged(
     access = dict(rr.providers().select("provider_id", "access").iter_rows())
     assert access["no_nve"] == "missing NVE_API_KEY"
     assert access["br_ana"] == "missing ANA_IDENTIFICADOR, ANA_SENHA"
-    assert access["usgs_nwis"] == "open (anonymous)"
+    assert access["us_usgs"] == "open (anonymous)"
 
     _registry.clear()
     selection = _mount_header_provider(synthetic_provider, key_var="NVE_API_KEY")
@@ -890,18 +890,18 @@ def test_usgs_optional_key_resolution_and_origin_isolation(
         monkeypatch.setenv("USGS_API_KEY", environment)
     if file_value is not None:
         (tmp_path / ".env").write_text(f"USGS_API_KEY={file_value}\n")
-    plugin = load_provider_plugin("usgs_nwis")
+    plugin = load_provider_plugin("us_usgs")
     register_plugin(_registry, plugin, cache_root=tmp_path / "cache", lazy=True, require_countries=False)
-    handle = _registry.get("usgs_nwis")
+    handle = _registry.get("us_usgs")
     assert handle.required_credentials == ()
     assert handle.optional_credentials == ("USGS_API_KEY",)
     assert rr.providers().row(0, named=True) == {
-        "provider_id": "usgs_nwis",
+        "provider_id": "us_usgs",
         "required_credentials": [],
         "optional_credentials": ["USGS_API_KEY"],
         "access": "open (anonymous)" if expected is None else "open (keyed)",
     }
-    values = discovery._resolve_credentials(("usgs_nwis",), require_all=True)["usgs_nwis"]
+    values = discovery._resolve_credentials(("us_usgs",), require_all=True)["us_usgs"]
     assert values == ({} if expected is None else {"USGS_API_KEY": expected})
     calls = []
 
@@ -910,7 +910,7 @@ def test_usgs_optional_key_resolution_and_origin_isolation(
         return b"{}", 200, "application/json"
 
     monkeypatch.setattr(discovery, "HttpClient", lambda: HttpClient(sender=sender))
-    transport = discovery._credentialed_transport("usgs_nwis", values)
+    transport = discovery._credentialed_transport("us_usgs", values)
     for origin in (
         "https://api.waterdata.usgs.gov",
         "http://api.waterdata.usgs.gov",

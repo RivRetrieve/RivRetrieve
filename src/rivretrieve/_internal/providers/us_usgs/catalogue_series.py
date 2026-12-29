@@ -1,58 +1,14 @@
-"""Build modern executable catalogue identities and retain independent legacy claims."""
+"""Build modern executable USGS Water Data catalogue series descriptions."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-import polars as pl
+from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 
-from rivretrieve._internal.catalogues.schemas import CATALOGUE_SERIES_CLAIMS_SCHEMA
-from rivretrieve._internal.catalogues.source_series import SourceDescriptions
-
-
-def catalogue_claims(
-    native: pl.DataFrame,
-    products: Mapping[tuple[str, str, str], str],
-    modern_stations: pl.DataFrame,
-    *,
-    evidence: tuple[str, ...],
-) -> pl.DataFrame:
-    """Project legacy claims only for matching modern agency-qualified stations."""
-    native = native.join(
-        modern_stations.select("agency_code", "monitoring_location_number", "station_id"),
-        left_on=["agency_cd", "site_no"],
-        right_on=["agency_code", "monitoring_location_number"],
-        how="inner",
-        validate="m:1",
-    )
-    columns = ("data_type_cd", "parm_cd", "stat_cd", "ts_id", "loc_web_ds")
-    source = native.select("station_id", *columns).explode(columns)
-    rows = []
-    for station, data_type, parameter, statistic, ts_id, description in source.iter_rows():
-        product = products.get((data_type, parameter, statistic))
-        if product is None:
-            continue
-        rows.append(
-            {
-                "provider_id": "usgs_nwis",
-                "station_id": station,
-                "product_id": product,
-                "namespace": "NWIS.ts_id",
-                "published_id": ts_id,
-                "description": description,
-                "native_coordinates": [
-                    {"name": name, "value": value}
-                    for name, value in (
-                        ("data_type_cd", data_type),
-                        ("parm_cd", parameter),
-                        ("stat_cd", statistic),
-                    )
-                ],
-                "evidence": evidence,
-            }
-        )
-    return pl.DataFrame(rows, schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema).unique(maintain_order=True)
-
+from .config import UsUsgsSourceCoordinates
+from .metadata import source_series
+from .plugin import PROVIDER_ID
 
 MODERN_PRODUCT_ROUTES = {
     ("00060", "Daily", "00003"): "discharge_daily_mean",
@@ -103,10 +59,6 @@ def modern_source_descriptions(
     monitoring_locations: Mapping[str, str],
 ) -> SourceDescriptions:
     """Describe supported published series at selected modern monitoring locations."""
-    from rivretrieve._internal.catalogues.source_series import SourceDescription
-    from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisSourceCoordinates
-    from rivretrieve._internal.providers.usgs_nwis.metadata import source_series
-
     stations = {location: station for station, location in monitoring_locations.items()}
     result = {}
     for properties in features:
@@ -128,7 +80,7 @@ def modern_source_descriptions(
         product = modern_product(properties)
         if product is None:
             continue
-        coordinates = UsgsNwisSourceCoordinates(
+        coordinates = UsUsgsSourceCoordinates(
             "daily" if period == "Daily" else "continuous",
             parameter,
             statistic if period == "Daily" else None,
@@ -148,7 +100,7 @@ def modern_source_descriptions(
             raise ValueError(f"Duplicate modern metadata series {series.variant}")
         result[series.series_id] = description
     return SourceDescriptions(
-        provider_id="usgs_nwis",
+        provider_id=str(PROVIDER_ID),
         descriptions=tuple(sorted(result.values(), key=lambda item: (item.station_id, item.product_id, item.variant))),
     )
 

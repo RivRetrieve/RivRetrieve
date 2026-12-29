@@ -3,7 +3,7 @@ import json
 import pytest
 
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.usgs_nwis.retention import load_historical_features, read_retention
+from rivretrieve._internal.providers.us_usgs.retention import load_historical_features, read_retention
 
 
 def test_historical_selection_keeps_source_membership(tmp_path, monkeypatch):
@@ -18,7 +18,7 @@ def test_historical_selection_keeps_source_membership(tmp_path, monkeypatch):
     }
     manifest.write_text(json.dumps(document))
     selection = read_retention(manifest)
-    from rivretrieve._internal.providers.usgs_nwis import generate_catalogue
+    from rivretrieve._internal.providers.us_usgs import generate_catalogue
 
     rows = {"september": [{"id": "a"}, {"id": "unselected"}], "october": [{"id": "b"}]}
     monkeypatch.setattr(generate_catalogue, "read_modern_metadata", lambda path: (rows[path.name], []))

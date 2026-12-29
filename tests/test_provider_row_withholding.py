@@ -22,7 +22,7 @@ _CERTIFIED_PROVIDER_IDS = (
     "fr_hydroportail",
     "lt_lhmt",
     "th_thaiwater",
-    "usgs_nwis",
+    "us_usgs",
 )
 
 

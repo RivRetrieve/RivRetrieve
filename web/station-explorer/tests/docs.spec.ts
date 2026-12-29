@@ -47,7 +47,7 @@ function readBuiltCatalogueSummary(): BuiltCatalogueSummary {
       supportedSet[i] = 1;
     }
   }
-  const usgsIdx = raw.providers.findIndex((p) => p.provider_id === "usgs_nwis");
+  const usgsIdx = raw.providers.findIndex((p) => p.provider_id === "us_usgs");
   let totalMatching = 0;
   let totalClustered = 0;
   let usgsMatching = 0;
@@ -125,7 +125,7 @@ async function waitForPaintedMap(
 test("built explorer offers only supported providers", async ({ page }) => {
   test.skip(!process.env.DOCS_URL, "Set DOCS_URL for prepared MkDocs preview.");
   const summary = readBuiltCatalogueSummary();
-  for (const required of ["ch_foen", "usgs_nwis", "cl_dga", "no_nve", "fr_hubeau"]) {
+  for (const required of ["ch_foen", "us_usgs", "cl_dga", "no_nve", "fr_hubeau"]) {
     expect(summary.providerOptions).toContain(required);
   }
   for (const excluded of ["za_dws", "jp_mlit"]) {
@@ -265,7 +265,7 @@ test("full catalogue and USGS points work in the viewport docs map", async ({
     });
 
   const filterStart = Date.now();
-  await app.getByLabel("Provider", { exact: true }).selectOption("usgs_nwis");
+  await app.getByLabel("Provider", { exact: true }).selectOption("us_usgs");
   await expect(app.getByTestId("match-count")).toHaveText(expectedUsgsText);
   const filterMs = Date.now() - filterStart;
   await waitForPaintedMap(app, {

@@ -119,7 +119,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
         ("fr_hubeau", "fr_hubeau.api", ServicePolicyOverride(page_size=20_001)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(max_in_flight=2)),
-        ("usgs_nwis", "usgs_nwis.waterdata", ServicePolicyOverride(page_size=50_001)),
+        ("us_usgs", "us_usgs.waterdata", ServicePolicyOverride(page_size=50_001)),
     ],
 )
 def test_hard_service_restrictions_reject_weakening_overrides(
@@ -133,12 +133,12 @@ def test_hard_service_restrictions_reject_weakening_overrides(
 
 def test_account_quota_allowance_permitted_only_where_declared() -> None:
     usgs_policy = rr.policy(
-        "usgs_nwis",
+        "us_usgs",
         auth_tier=AuthTier.KEYED,
         policy=RequestPolicy(
             account_allowances=(
                 AccountQuotaAllowance(
-                    service_id="usgs_nwis.waterdata",
+                    service_id="us_usgs.waterdata",
                     rule_id="keyed_hourly",
                     max_attempts=5_000,
                     period_seconds=3600.0,
@@ -659,16 +659,16 @@ def test_out_of_order_concurrent_completion_preserves_deterministic_merge_order(
     assert all(len(o.calls) == 1 for o in concurrent_res.outcomes)
 
 
-def test_usgs_nwis_anonymous_policy_uses_conservative_recommendations(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_us_usgs_anonymous_policy_uses_conservative_recommendations(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("USGS_API_KEY", raising=False)
-    anon = rr.policy("usgs_nwis").services[0]
+    anon = rr.policy("us_usgs").services[0]
     assert anon.auth_tier is AuthTier.ANONYMOUS
     assert anon.max_in_flight == 1
     assert anon.minimum_interval_seconds == 0.5
     assert "anonymous" in (anon.settings["max_in_flight"].reason or "").lower()
 
     monkeypatch.setenv("USGS_API_KEY", "test-key")
-    keyed = rr.policy("usgs_nwis").services[0]
+    keyed = rr.policy("us_usgs").services[0]
     assert keyed.auth_tier is AuthTier.KEYED
     assert keyed.max_in_flight == 4
     assert keyed.minimum_interval_seconds == 0.1

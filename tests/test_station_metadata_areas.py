@@ -77,7 +77,7 @@ SOURCE_FIELDS = {
     "se_smhi": ("station_id", {"catchmentSize": "km2"}),
     "si_arso": ("sifra", {"ZALEDJE - F (km2)": "km2", "F (km2)": "km2"}),
     "th_thaiwater": ("station.id", {}),
-    "usgs_nwis": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
+    "us_usgs": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
     "uk_ea": ("notation", {"catchmentArea": "km2"}),
     "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
 }
@@ -155,19 +155,11 @@ def test_all_selected_gauges_remain_visible_offline(monkeypatch: pytest.MonkeyPa
     assert "station_id" not in set(all_fields.filter(pl.col("provider_id") == "ie_opw")["source_field"])
 
 
-_LEGACY_NATIVE_AREA_SCOPES = {
-    "usgs_nwis": "maintenance/catalogue/usgs_nwis",
-}
-
-
 def _native_area_scope(provider: str) -> str:
     plugin = try_load_catalogue_plugin(provider)
     if plugin is not None:
         return plugin.evidence_scopes.native_descriptor_scope
-    return _LEGACY_NATIVE_AREA_SCOPES.get(
-        provider,
-        f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet",
-    )
+    return f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"
 
 
 def _native_table_path(catalogue: Path, retained_evidence_root: Path) -> Path:

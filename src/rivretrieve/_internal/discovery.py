@@ -280,7 +280,7 @@ def find(
     Parameters
     ----------
     provider : str or None, default None
-        Provider identifier, such as ``"usgs_nwis"``. None searches every
+        Provider identifier, such as ``"us_usgs"``. None searches every
         built-in provider. ``providers()`` lists the identifiers.
     station : str or None, default None
         Station identifier as the provider publishes it. Keep identifiers as
@@ -1530,7 +1530,7 @@ def fetch(
 
     >>> import rivretrieve as rr
     >>> gauge = rr.find(
-    ...     provider="usgs_nwis", station="07374000",
+    ...     provider="us_usgs", station="07374000",
     ...     quantity="discharge", frequency="P1D", statistic="mean",
     ... )
     >>> result = rr.fetch(gauge, start="2023-01-01", end="2023-01-01")  # doctest: +SKIP

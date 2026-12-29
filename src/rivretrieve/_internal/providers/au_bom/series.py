@@ -293,7 +293,7 @@ def describe_series(
     live 2026-11-03: 74 discharge, 79 stage and 4 water-temperature stations
     each carry a second ts_id for an admitted series, with no field
     distinguishing them). series_id is derived from ts_id, following
-    usgs_nwis's precedent for the same situation, so both surface as separate
+    us_usgs's precedent for the same situation, so both surface as separate
     series under the same product_id rather than one being picked. variant
     stays None for this ts_id-level duplication: BoM names no distinction
     between the two. Separately, _variant() above resolves discharge's two

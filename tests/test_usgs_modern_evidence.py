@@ -115,8 +115,8 @@ def test_present_null_publisher_recording_is_not_an_empty_answer(retained_eviden
     from dataclasses import replace
 
     from rivretrieve._internal.engine import SourceCoordinates
-    from rivretrieve._internal.providers.usgs_nwis.config import config
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse
+    from rivretrieve._internal.providers.us_usgs.config import config
+    from rivretrieve._internal.providers.us_usgs.parse import parse
     from tests.test_usgs_modern_parse import payload
 
     original = body(

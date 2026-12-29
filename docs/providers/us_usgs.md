@@ -4,14 +4,14 @@
 
 | | |
 |---|---|
-| Provider | `usgs_nwis` |
+| Provider | `us_usgs` |
 | Country | United States, 50 states and District of Columbia |
 | Published by | U.S. Geological Survey, through Water Data for the Nation |
 | Quantities | Discharge and stage |
 | Selectable stations | 29,370 in the packaged catalogue. Availability depends on quantity and period |
 | Station metadata | Station name, drainage area and elevation. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | No personal credentials required for modest public requests; optional `USGS_API_KEY` |
-| Request policy | 50,000-row page cap; unpublished anonymous IP limit; 1,000 requests/hour per `USGS_API_KEY` account. Inspect with `rr.policy("usgs_nwis")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
+| Request policy | 50,000-row page cap; unpublished anonymous IP limit; 1,000 requests/hour per `USGS_API_KEY` account. Inspect with `rr.policy("us_usgs")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Terms stated by USGS | USGS-produced data are in the U.S. Public Domain |
 | Agency documentation | [Water Data APIs](https://api.waterdata.usgs.gov/), [Water Data for the Nation](https://waterdata.usgs.gov/) |
 
@@ -29,7 +29,7 @@ Mississippi River at Baton Rouge, Louisiana:
 import rivretrieve as rr
 
 selection = rr.find(
-    provider="usgs_nwis",
+    provider="us_usgs",
     station="07374000",
     quantity="discharge",
     frequency="P1D",
@@ -145,7 +145,7 @@ Inspect the packaged series without contacting USGS:
 
 ```python
 alternatives = rr.find(
-    provider="usgs_nwis",
+    provider="us_usgs",
     station="02196000",
     quantity="discharge",
     frequency="P1D",
@@ -210,7 +210,7 @@ RivRetrieve splits continuous requests into partitions of at most 365 days and
 packs unrestricted single-station `/daily` and `/continuous` selectors into
 multi-station GET requests (bounded by request row budgets and the
 `page_size=50000` publisher limit with `skipGeometry=true`; inspect default batch
-sizing with `rr.policy("usgs_nwis")`). Multi-station cursor chains verify completeness across all
+sizing with `rr.policy("us_usgs")`). Multi-station cursor chains verify completeness across all
 interleaved pages before marking an absent station `empty`. This request planning
 reflects RivRetrieve's execution strategy, distinct from source retention limits or
 documented server query limits. See
@@ -225,8 +225,8 @@ does not mean values are approved.
 RivRetrieve preserves source approval and qualifier fields as attached
 observation annotations so you can inspect them alongside `result.data`:
 
-- `usgs_nwis.daily`: `approval_status` (`String`) and `qualifier` (`List(String)`).
-- `usgs_nwis.continuous`: `approval_status` (`String`), `qualifier`
+- `us_usgs.daily`: `approval_status` (`String`) and `qualifier` (`List(String)`).
+- `us_usgs.continuous`: `approval_status` (`String`), `qualifier`
   (`List(String)`), and `method_category` (`String`).
 
 Inspect the field catalog on `result` and project those columns onto the daily
@@ -242,13 +242,13 @@ print(annotated.select("approval_status", "qualifier").head(2).rows())
 Output:
 
 ```text
-[('usgs_nwis.daily', 'approval_status', 'String'), ('usgs_nwis.daily', 'qualifier', 'List(String)')]
+[('us_usgs.daily', 'approval_status', 'String'), ('us_usgs.daily', 'qualifier', 'List(String)')]
 [('Approved', ['ESTIMATED']), ('Approved', ['ESTIMATED'])]
 ```
 
 Pass `annotations="approval_status"` to `result.to_polars(...)` or
 `result.to_pandas(...)` when you only want specific columns, or call
-`rr.annotations(result, schema="usgs_nwis.daily")` for the native schema table.
+`rr.annotations(result, schema="us_usgs.daily")` for the native schema table.
 Series descriptions (`web_description`) remain in `rr.series(...)["description"]`.
 Volatile response metadata such as feature `id` and `last_modified` are omitted
 from annotations; retain full response bytes with
@@ -268,11 +268,11 @@ Personal credentials are not required for modest public requests. An optional
 `rr.providers()` reports `open (anonymous)` when `USGS_API_KEY` is unset or
 blank and `open (keyed)` when it is present locally; it does not authenticate
 with USGS or prove that the key is accepted. Anonymous
-requests under `usgs_nwis.waterdata` run under a conservative operating pace, while
+requests under `us_usgs.waterdata` run under a conservative operating pace, while
 keyed requests declare USGS's 1,000 requests/hour `ACCOUNT` allowance; callers with
 agency-granted higher keyed limits can declare an explicit `AccountQuotaAllowance`
 via `RequestPolicy` or inspect effective defaults with
-`rr.policy("usgs_nwis")` (see [Request policies](../request-policies.md)). Consult the
+`rr.policy("us_usgs")` (see [Request policies](../request-policies.md)). Consult the
 [USGS API-key guidance](https://api.waterdata.usgs.gov/docs/ogcapi/keys/) for
 current access conditions; limits depend on the API and whether a key is used.
 

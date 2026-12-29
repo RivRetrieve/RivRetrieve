@@ -236,8 +236,8 @@ def test_export_offers_only_supported_countries(tmp_path):
     providers = [item["provider_id"] for item in result["providers"]]
     assert providers == list(EXPECTED_PRODUCTS_BY_PROVIDER)
     providers_by_id = {item["provider_id"]: item for item in result["providers"]}
-    assert providers_by_id["usgs_nwis"]["credentials"] == []
-    assert providers_by_id["usgs_nwis"]["optional_credentials"] == ["USGS_API_KEY"]
+    assert providers_by_id["us_usgs"]["credentials"] == []
+    assert providers_by_id["us_usgs"]["optional_credentials"] == ["USGS_API_KEY"]
     assert providers_by_id["no_nve"]["credentials"] == ["NVE_API_KEY"]
     assert providers_by_id["no_nve"]["optional_credentials"] == []
     assert {providers[station[0]] for station in result["stations"]} == set(providers)

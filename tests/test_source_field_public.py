@@ -83,7 +83,7 @@ def test_named_source_selection_cache_and_bundle(
 
 
 def test_published_instantaneous_support_has_one_cross_provider_predicate():
-    for provider, station in (("fr_hydroportail", "1232000101"), ("usgs_nwis", "07374000")):
+    for provider, station in (("fr_hydroportail", "1232000101"), ("us_usgs", "07374000")):
         selected = rr.find(provider=provider, station=station, quantity="discharge", temporal_support="instantaneous")
         assert selected.series
         assert all(

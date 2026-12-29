@@ -41,7 +41,7 @@ or metadata value does not guarantee observations for a quantity or period.
 
 | Column | Polars dtype | What it holds |
 | --- | --- | --- |
-| `provider_id` | `String` | The provider the gauge belongs to, such as `usgs_nwis`. |
+| `provider_id` | `String` | The provider the gauge belongs to, such as `us_usgs`. |
 | `station_id` | `String` | The station identifier, kept as a string so leading zeros survive. |
 | `station_name` | `String` | The single distinct nonblank supported station name, or null when absent or conflicting. |
 | `water_body_name` | `String` | The single distinct nonblank supported water-body name, or null when absent or conflicting. |
@@ -106,12 +106,12 @@ multi = rr.pick(rr.find(quantity="discharge"), station=["05AA003", "07374000"])
 core_multi = rr.metadata(multi)
 
 print(core_multi.select("provider_id", "station_id", "drainage_area_km2").rows())
-# [('ca_eccc', '05AA003', 1130.0), ('usgs_nwis', '07374000', 2915834.514497372)]
+# [('ca_eccc', '05AA003', 1130.0), ('us_usgs', '07374000', 2915834.514497372)]
 
 by_provider = rr.metadata_by_provider(multi)
 
 print(sorted(by_provider))
-# ['ca_eccc', 'usgs_nwis']
+# ['ca_eccc', 'us_usgs']
 ```
 
 Verbatim extra columns use plain Polars scalar types (including `String`,
@@ -172,7 +172,7 @@ established. A dash means the provider declares no field for that role.
 | [`th_thaiwater`](providers/th_thaiwater.md) | — | — | — | — | — |
 | [`uk_ea`](providers/uk_ea.md) | `label` | `riverName` | `catchmentArea` (km2) | — | `RLOIid`, `colocatedStation`, `dataQualityMessage`, `dateClosed`, `dateOpened`, `nrfaStationID`, `stationGuid`, `stationReference`, `status`, `statusReason`, `wiskiID` |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `name` | `river` | `catchment-area` (km²) | `station-level` (m) | `benchmark`, `closed`, `factors-affecting-runoff`, `feh-pooling`, `feh-qmed`, `hydrometric-area`, `live-data`, `location`, `measuring-authority-id`, `measuring-authority-station-id`, `nhmp`, `opened`, `station-type` |
-| [`usgs_nwis`](providers/usgs_nwis.md) | `monitoring_location_name` | — | `drainage_area` (sq mi) | `altitude` (feet) | `altitude_accuracy` (feet); `altitude_method_code`, `altitude_method_name`, `basin_code`, `country_code`, `county_code`, `county_name`, `district_code`, `horizontal_position_method_code`, `horizontal_positional_accuracy_code`, `hydrologic_unit_code`, `id`, `original_horizontal_datum`, `site_type`, `site_type_code`, `state_code`, `state_name`, `time_zone_abbreviation`, `uses_daylight_savings`, `vertical_datum_name`; `contributing_drainage_area` (sq mi) |
+| [`us_usgs`](providers/us_usgs.md) | `monitoring_location_name` | — | `drainage_area` (sq mi) | `altitude` (feet) | `altitude_accuracy` (feet); `altitude_method_code`, `altitude_method_name`, `basin_code`, `country_code`, `county_code`, `county_name`, `district_code`, `horizontal_position_method_code`, `horizontal_positional_accuracy_code`, `hydrologic_unit_code`, `id`, `original_horizontal_datum`, `site_type`, `site_type_code`, `state_code`, `state_name`, `time_zone_abbreviation`, `uses_daylight_savings`, `vertical_datum_name`; `contributing_drainage_area` (sq mi) |
 <!-- fields-by-provider:end -->
 
 The overview table lists field names and units only. What a field means is defined
@@ -1070,7 +1070,7 @@ No provider-specific station metadata fields are declared in the packaged catalo
 </details>
 
 <details>
-<summary><code>usgs_nwis</code> (25 fields)</summary>
+<summary><code>us_usgs</code> (25 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Datum | Summary | Source docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1233,7 +1233,7 @@ and pairs them with `elevation_datum` (from `vertical_datum`), while `extra=True
 retains the raw `Float64` value in feet in `altitude`:
 
 ```python
-usgs = rr.find(provider="usgs_nwis", station="07374000")
+usgs = rr.find(provider="us_usgs", station="07374000")
 elevation = rr.metadata(usgs, extra=True).row(0, named=True)
 
 print(elevation["elevation_m"], elevation["elevation_datum"])

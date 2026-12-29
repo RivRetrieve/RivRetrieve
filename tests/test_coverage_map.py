@@ -370,7 +370,7 @@ def test_draw_needs_only_station_identity_not_unestablished_coordinates(tmp_path
         geometry=[box(-120, 30, -80, 50), box(-67, 18, -65, 19), box(-180, -90, 180, -60)],
         crs="EPSG:4326",
     )
-    stations = pl.DataFrame({"provider_id": ["usgs_nwis"] * 60, "station_id": [str(i) for i in range(60)]})
+    stations = pl.DataFrame({"provider_id": ["us_usgs"] * 60, "station_id": [str(i) for i in range(60)]})
     output = tmp_path / "coverage.png"
     module["draw"](world, stations, output)
     assert output.read_bytes().startswith(b"\x89PNG")
@@ -472,7 +472,7 @@ def test_boundaries_must_match_country_not_sovereign_and_must_include_supported_
         geometry=[box(-120, 30, -80, 50), box(-67, 18, -65, 19), box(-180, -90, 180, -60)],
         crs="EPSG:4326",
     )
-    stations = pl.DataFrame({"provider_id": ["usgs_nwis"] * 60, "station_id": [str(i) for i in range(60)]})
+    stations = pl.DataFrame({"provider_id": ["us_usgs"] * 60, "station_id": [str(i) for i in range(60)]})
     plotted = []
     original = gpd.plotting.GeoplotAccessor.__call__
 
@@ -489,13 +489,13 @@ def test_boundaries_must_match_country_not_sovereign_and_must_include_supported_
         module["draw"](world.loc[world["ADM0_A3"] != "USA"], stations, tmp_path / "missing.png")
 
 
-@pytest.mark.derived("maintenance/catalogue/usgs_nwis")
+@pytest.mark.derived("maintenance/catalogue/us_usgs")
 def test_usgs_station_inventory_preserves_selected_source_scope(retained_evidence_root: Path):
     from polars.testing import assert_frame_equal
 
-    catalogue = ROOT / "src/rivretrieve/_internal/providers/usgs_nwis/catalogue"
+    catalogue = ROOT / "src/rivretrieve/_internal/providers/us_usgs/catalogue"
     stations = pl.read_parquet(catalogue / "stations.parquet")
-    native = pl.read_parquet(retained_evidence_root / "maintenance/catalogue/usgs_nwis/modern-native.parquet")
+    native = pl.read_parquet(retained_evidence_root / "maintenance/catalogue/us_usgs/modern-native.parquet")
     # Independently reconciled modern scope includes non-stream and continuous-only locations.
     assert native.height == stations.height == 29_642
     columns = ["station_id", "latitude", "longitude", "crs"]
@@ -507,7 +507,7 @@ def test_usgs_station_inventory_preserves_selected_source_scope(retained_evidenc
     descriptions = decode_source_descriptions_parquet(
         (catalogue / "physical_facts.parquet").read_bytes(),
         (catalogue / "source_series.parquet").read_bytes(),
-        provider_id="usgs_nwis",
+        provider_id="us_usgs",
     )
     expected_daily = {
         item.station_id for item in descriptions.descriptions if item.product_id == "discharge_daily_mean"

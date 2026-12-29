@@ -214,7 +214,7 @@ def assert_usage_state(scope, tmp_path, retained_evidence_root: Path):
     assert scope["restored_gauges"].known_series == scope["chosen_gauges"].known_series
     assert_frame_equal(scope["cached_result"].data, result.data)
     assert_frame_equal(scope["cached_result"].to_polars(annotations=True), result.to_polars(annotations=True))
-    assert scope["status"].store == tmp_path / "cache" / "usgs_nwis" / "store"
+    assert scope["status"].store == tmp_path / "cache" / "us_usgs" / "store"
     calls = scope["_calls_by_block"]
     assert next(count for block, count in calls if "cached_result =" in block) == 1
     assert next(count for block, count in calls if "receipt_result =" in block) == 1
@@ -294,8 +294,8 @@ def test_utc_unknown_refusal_and_synthetic_fixed_offset(monkeypatch, tmp_path, r
         pl.lit("+00:00").alias("time_zone"),
     )
     assert_frame_equal(converted.data, expected)
-    assert rr.annotations(converted, schema="usgs_nwis.daily")["time"].to_list() == [datetime(2023, 1, 1, 10)]
-    assert rr.annotations(converted, schema="usgs_nwis.daily")["time_zone"].to_list() == ["+00:00"]
+    assert rr.annotations(converted, schema="us_usgs.daily")["time"].to_list() == [datetime(2023, 1, 1, 10)]
+    assert rr.annotations(converted, schema="us_usgs.daily")["time_zone"].to_list() == ["+00:00"]
     assert converted.provenance is synthetic.provenance
     assert converted.issues is synthetic.issues
     assert converted.receipts is synthetic.receipts
@@ -331,7 +331,7 @@ def issue_scope(monkeypatch, tmp_path, outcome, retained_evidence_root: Path):
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.chdir(tmp_path)
-    daily_gauges = rr.find(provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean")
+    daily_gauges = rr.find(provider="us_usgs", quantity="discharge", frequency="P1D", statistic="mean")
     return {"rr": rr, "chosen_gauges": rr.pick(daily_gauges, station=["07374000"])}, replay
 
 
@@ -387,7 +387,7 @@ def test_documented_issue_call_with_each_policy(monkeypatch, tmp_path, policy, o
         assert len(issues) == 1
         issue = issues[0]
         assert issue.severity == ("error" if outcome == 503 else "warning")
-        assert issue.provider_id == "usgs_nwis"
+        assert issue.provider_id == "us_usgs"
         assert issue.details["station_id"] == "07374000"
         assert issue.details["status_code"] == outcome
         assert f"HTTP {outcome}" in issue.message
@@ -461,7 +461,7 @@ def test_usage_recovery_example_preserves_observation_status(monkeypatch, tmp_pa
         pytest.fail("local recovery example reached source transport")
 
     monkeypatch.setattr(discovery, "HttpClient", no_source)
-    status = rr.cache_status("usgs_nwis")
+    status = rr.cache_status("us_usgs")
     scope = {"rr": rr, "status": status}
     block = next(block for block in blocks("docs/usage.md") if "recovery = rr.recover_cache" in block)
     execute_block(block, scope, "usage-recovery")

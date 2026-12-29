@@ -50,7 +50,7 @@ unbounded waiting.
 ## Inspect policies offline
 
 Pass a provider identifier to inspect its services. When a provider supports
-both anonymous and keyed access (such as `usgs_nwis`), setting its optional
+both anonymous and keyed access (such as `us_usgs`), setting its optional
 credential in the process environment or working-directory `.env` switches
 `rr.policy(...)` and retrieval automatically from `anonymous` to `keyed` (see
 [Supplied credentials](usage.md#supplied-credentials)). Pass `auth_tier`
@@ -60,8 +60,8 @@ credentials are present:
 ```python
 import rivretrieve as rr
 
-effective = rr.policy("usgs_nwis", auth_tier="keyed")
-waterdata = effective.service("usgs_nwis.waterdata")
+effective = rr.policy("us_usgs", auth_tier="keyed")
+waterdata = effective.service("us_usgs.waterdata")
 
 print(waterdata.batch_size, waterdata.page_size, waterdata.max_in_flight)
 # 50 50000 4
@@ -75,11 +75,11 @@ bounds, and records `caller_preference` as the resulting basis:
 
 ```python
 constrained = rr.policy(
-    "usgs_nwis",
+    "us_usgs",
     policy=rr.RequestPolicy(max_in_flight=2, minimum_interval_seconds=0.5),
     auth_tier="keyed",
 )
-limited = constrained.service("usgs_nwis.waterdata")
+limited = constrained.service("us_usgs.waterdata")
 
 print(limited.max_in_flight, limited.minimum_interval_seconds, limited.settings["max_in_flight"].basis.value)
 # 2 0.5 caller_preference
@@ -105,11 +105,11 @@ an explicit `AccountQuotaAllowance` using the service and rule identifiers from
 
 ```python
 higher_allowance = rr.policy(
-    "usgs_nwis",
+    "us_usgs",
     policy=rr.RequestPolicy(
         account_allowances=(
             rr.AccountQuotaAllowance(
-                service_id="usgs_nwis.waterdata",
+                service_id="us_usgs.waterdata",
                 rule_id="keyed_hourly",
                 max_attempts=5000,
                 period_seconds=3600.0,
@@ -119,7 +119,7 @@ higher_allowance = rr.policy(
     ),
     auth_tier="keyed",
 )
-quota = higher_allowance.service("usgs_nwis.waterdata").quotas[0]
+quota = higher_allowance.service("us_usgs.waterdata").quotas[0]
 
 print(quota.max_attempts, quota.basis.value, quota.account_allowance_applied)
 # 5000 account_allowance True
@@ -182,7 +182,7 @@ Streaming defaults for bulk downloads differ on four services:
 elsewhere).
 
 Header-guided rate-limit feedback (`rate_limit_feedback`) is currently declared
-only by `usgs_nwis.waterdata`, which reads `X-RateLimit-Limit`,
+only by `us_usgs.waterdata`, which reads `X-RateLimit-Limit`,
 `X-RateLimit-Remaining`, and `Retry-After` (USGS does not publish a reset
 timestamp header).
 
@@ -250,8 +250,8 @@ column.
 | [`th_thaiwater`](providers/th_thaiwater.md) | `th_thaiwater.api_v3` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | window 365 d | none |
 | [`uk_ea`](providers/uk_ea.md) | `uk_ea.hydrology` | public | `observations`, `lookup`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `uk_nrfa.ws` | public | `observations`, `lookup` | 0.25 s | 2 | none | none |
-| [`usgs_nwis`](providers/usgs_nwis.md) | `usgs_nwis.waterdata` | anonymous | `observations`, `catalogue_capture` | 0.5 s | 1 | batch 50; page 50,000 (publisher) | unpublished per IP (publisher) |
-| [`usgs_nwis`](providers/usgs_nwis.md) | `usgs_nwis.waterdata` | keyed | `observations`, `catalogue_capture` | 0.1 s | 4 | batch 50; page 50,000 (publisher) | 1,000 / h per account, header-guided (publisher) |
+| [`us_usgs`](providers/us_usgs.md) | `us_usgs.waterdata` | anonymous | `observations`, `catalogue_capture` | 0.5 s | 1 | batch 50; page 50,000 (publisher) | unpublished per IP (publisher) |
+| [`us_usgs`](providers/us_usgs.md) | `us_usgs.waterdata` | keyed | `observations`, `catalogue_capture` | 0.1 s | 4 | batch 50; page 50,000 (publisher) | 1,000 / h per account, header-guided (publisher) |
 <!-- service-policies:end -->
 
 See the [API reference](reference.md#policy) for `policy`, `RequestPolicy`,

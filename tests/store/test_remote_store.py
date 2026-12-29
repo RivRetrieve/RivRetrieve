@@ -813,15 +813,15 @@ def test_usage_remote_cache_example(
                     product_id="discharge_daily_mean",
                     published_id="ts-s1-daily",
                     variant="ts-s1-daily",
-                    namespace="usgs_nwis.time_series_id",
+                    namespace="us_usgs.time_series_id",
                     observations=[SyntheticObservationRow(datetime(2023, 1, 15, 0, 0), 12.25, "unknown")],
                 )
             ]
         )
     )
-    synthetic_provider.mount_live(live_hydro_spec("usgs_nwis", source_unit="ft3/s"), transport=transport)
+    synthetic_provider.mount_live(live_hydro_spec("us_usgs", source_unit="ft3/s"), transport=transport)
     s3_server.configure_env(monkeypatch, bucket="hydro-archive", prefix="rivretrieve")
-    selected = rr.find(provider="usgs_nwis", station="S1", quantity="discharge", frequency="P1D", statistic="mean")
+    selected = rr.find(provider="us_usgs", station="S1", quantity="discharge", frequency="P1D", statistic="mean")
     selected = rr.pick(selected, series_id=selected.series[0].series_id)
     scope = {"rr": rr, "chosen_gauges": selected}
     block = remote_cache_example()

@@ -1075,7 +1075,7 @@ def test_trailing_decimal_point_quantities_and_usgs_coverage() -> None:
     assert grouped.parse_float("1,002.") == 1002.0
     assert grouped.parse_float("1,02.") is None
 
-    usgs = rr.metadata(rr.find(provider="usgs_nwis"), extra=True)
+    usgs = rr.metadata(rr.find(provider="us_usgs"), extra=True)
     assert usgs.schema["drainage_area"] == pl.Float64
     assert usgs.schema["altitude"] == pl.Float64
     drain_non_null = usgs.filter(pl.col("drainage_area").is_not_null())

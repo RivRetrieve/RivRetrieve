@@ -509,7 +509,7 @@ EXPECTED_PRODUCTS_BY_PROVIDER = {
         "pot-flow",
         "pot-stage",
     ],
-    "usgs_nwis": [
+    "us_usgs": [
         "discharge_daily_mean",
         "discharge_instantaneous",
         "stage_daily_max",
@@ -622,13 +622,13 @@ def test_providers_empty_registry_returns_default_providers() -> None:
         "th_thaiwater",
         "uk_ea",
         "uk_nrfa",
-        "usgs_nwis",
+        "us_usgs",
     ]
     required_credentials = dict(result.select("provider_id", "required_credentials").iter_rows())
     optional_credentials = dict(result.select("provider_id", "optional_credentials").iter_rows())
     assert required_credentials["no_nve"] == ["NVE_API_KEY"]
     assert required_credentials["br_ana"] == ["ANA_IDENTIFICADOR", "ANA_SENHA"]
-    assert optional_credentials["usgs_nwis"] == ["USGS_API_KEY"]
+    assert optional_credentials["us_usgs"] == ["USGS_API_KEY"]
 
 
 def test_south_african_station_discovery_is_not_offered() -> None:

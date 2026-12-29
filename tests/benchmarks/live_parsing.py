@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 ALL_WORKLOADS: tuple[str, ...] = (
-    "usgs_nwis",
+    "us_usgs",
     "nl_rws",
     "ch_foen",
     "fr_hubeau",
@@ -115,9 +115,9 @@ def _build_workload_runner(name: str, row_count: int) -> Callable[[], Any]:
         WindowEndpoint.from_datetime(datetime(2026, 12, 31)),
     )
 
-    if name == "usgs_nwis":
-        from rivretrieve._internal.providers.usgs_nwis.config import config as usgs_config
-        from rivretrieve._internal.providers.usgs_nwis.parse import interpret_page
+    if name == "us_usgs":
+        from rivretrieve._internal.providers.us_usgs.config import config as usgs_config
+        from rivretrieve._internal.providers.us_usgs.parse import interpret_page
 
         cfg = usgs_config()
         product = ProductId("discharge_instantaneous")

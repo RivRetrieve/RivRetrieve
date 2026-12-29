@@ -7,8 +7,8 @@ import pytest
 
 from rivretrieve._internal.catalogues.native import RetrievedAt, stamp_native_table
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.usgs_nwis.origins import STATION_METADATA_FIELDS
-from rivretrieve._internal.providers.usgs_nwis.station_metadata import project_modern_station_metadata
+from rivretrieve._internal.providers.us_usgs.origins import STATION_METADATA_FIELDS
+from rivretrieve._internal.providers.us_usgs.station_metadata import project_modern_station_metadata
 
 
 def modern_row(**overrides: object) -> dict[str, object]:
@@ -48,7 +48,7 @@ def modern_row(**overrides: object) -> dict[str, object]:
 
 
 def _modern_frame(rows: list[dict[str, object]]) -> pl.DataFrame:
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import MODERN_STATION_SCHEMA
+    from rivretrieve._internal.providers.us_usgs.generate_catalogue import MODERN_STATION_SCHEMA
 
     schema = {k: v for k, v in MODERN_STATION_SCHEMA.items() if k in rows[0]}
     return pl.DataFrame(rows, schema=schema)

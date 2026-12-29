@@ -41,8 +41,8 @@ from rivretrieve._internal.providers.fr_hydroportail.config import config as fr_
 from rivretrieve._internal.providers.fr_hydroportail.parse import parse as fr_hydroportail_parse
 from rivretrieve._internal.providers.nl_rws.config import config as nl_rws_config
 from rivretrieve._internal.providers.nl_rws.parse import parse as nl_rws_parse
-from rivretrieve._internal.providers.usgs_nwis.config import config as usgs_config
-from rivretrieve._internal.providers.usgs_nwis.parse import parse as usgs_parse
+from rivretrieve._internal.providers.us_usgs.config import config as usgs_config
+from rivretrieve._internal.providers.us_usgs.parse import parse as usgs_parse
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.time_axis import TimeAxis
 
@@ -63,7 +63,7 @@ def _window(start: datetime, end: datetime):
     return _make_fetch_window(WindowEndpoint.from_datetime(start), WindowEndpoint.from_datetime(end))
 
 
-def test_usgs_nwis_dst_fold_duplicate_and_conflict_isolation() -> None:
+def test_us_usgs_dst_fold_duplicate_and_conflict_isolation() -> None:
     cfg = usgs_config()
     product = ProductId("discharge_instantaneous")
     coords = replace(cfg.products[product].coordinates.value, monitoring_location_id="USGS-07374000")
@@ -163,7 +163,7 @@ def test_usgs_nwis_dst_fold_duplicate_and_conflict_isolation() -> None:
     assert parsed.rows.height == 2
     assert parsed.rows["time_zone"].to_list() == ["-04:00", "-05:00"]
     assert parsed.rows["value"].to_list() == [10.0, 11.0]
-    ann_table = parsed.annotations.observation_tables["usgs_nwis.continuous"]
+    ann_table = parsed.annotations.observation_tables["us_usgs.continuous"]
     assert ann_table.rows.schema["qualifier"] == pl.List(pl.String)
     assert ann_table.rows["qualifier"].to_list() == [None, None]
     assert any(o.status is OutcomeStatus.SUCCESS for o in parsed.outcomes)

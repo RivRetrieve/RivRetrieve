@@ -40,7 +40,7 @@ def test_camels_example_selects_documented_gauges_without_network(monkeypatch, c
     exec(compile(ast.Module(body=tree.body[:fetch_index], type_ignores=[]), "camels-us.md", "exec"), scope)
     expected = pl.DataFrame(
         {
-            "provider_id": ["usgs_nwis"] * 3,
+            "provider_id": ["us_usgs"] * 3,
             "station_id": ["01013500", "01022500", "01030500"],
             "product_id": ["discharge_daily_mean"] * 3,
         }
@@ -58,7 +58,7 @@ def test_camels_example_metadata_block_runs_offline(capsys):
     )
     assert match is not None
     metadata_block, expected_output = match.groups()
-    gauges = rr.find(provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean")
+    gauges = rr.find(provider="us_usgs", quantity="discharge", frequency="P1D", statistic="mean")
     camels = rr.pick(gauges, station=["01013500", "01022500", "01030500"])
     scope = {"pl": pl, "rr": rr, "camels": camels}
     exec(compile(metadata_block, "camels-us.md:metadata", "exec"), scope)
@@ -185,7 +185,7 @@ def test_generated_reference_is_current():
     namespace = runpy.run_path(str(ROOT / "scripts/generate_reference.py"))
     rendered = namespace["render_tables"]()
     assert (ROOT / "docs/_generated/reference-tables.md").read_text() == rendered
-    usgs_rows = [line for line in rendered.splitlines() if line.startswith("| `usgs_nwis` | live |")]
+    usgs_rows = [line for line in rendered.splitlines() if line.startswith("| `us_usgs` | live |")]
     assert len(usgs_rows) == 1
     assert "`USGS_API_KEY` (optional)" in usgs_rows[0]
 
@@ -289,10 +289,10 @@ def test_service_policies_generator_surfaces_all_services_bounds_and_drift(tmp_p
     assert "window 366 d (publisher)" in rows_by_key[("br_ana.hidroweb", "keyed")][6]
     assert rows_by_key[("pe_senamhi.api", "public")][4] == "1 s (publisher)"
     assert rows_by_key[("pe_senamhi.api", "public")][5] == "1 (publisher)"
-    assert "page 50,000 (publisher)" in rows_by_key[("usgs_nwis.waterdata", "anonymous")][6]
-    assert "unpublished per IP (publisher)" in rows_by_key[("usgs_nwis.waterdata", "anonymous")][7]
-    assert "page 50,000 (publisher)" in rows_by_key[("usgs_nwis.waterdata", "keyed")][6]
-    assert "1,000 / h per account" in rows_by_key[("usgs_nwis.waterdata", "keyed")][7]
+    assert "page 50,000 (publisher)" in rows_by_key[("us_usgs.waterdata", "anonymous")][6]
+    assert "unpublished per IP (publisher)" in rows_by_key[("us_usgs.waterdata", "anonymous")][7]
+    assert "page 50,000 (publisher)" in rows_by_key[("us_usgs.waterdata", "keyed")][6]
+    assert "1,000 / h per account" in rows_by_key[("us_usgs.waterdata", "keyed")][7]
 
     with pytest.raises(ValueError, match="marker"):
         namespace["update_marked_section"](

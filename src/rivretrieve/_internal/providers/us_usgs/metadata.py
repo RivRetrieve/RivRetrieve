@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisSourceCoordinates
 from rivretrieve._internal.source_series import (
     ClippingAxis,
     EvidenceFact,
@@ -15,6 +14,9 @@ from rivretrieve._internal.source_series import (
     known,
     stable_id,
 )
+
+from .config import UsUsgsSourceCoordinates
+from .plugin import PROVIDER_ID
 
 NAMESPACE = "USGS.WaterData.time_series_id"
 EVIDENCE = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/time-series-metadata"
@@ -34,7 +36,7 @@ def source_series(
     properties: Mapping[str, object],
     station_id: str,
     product_id: str,
-    coordinates: UsgsNwisSourceCoordinates,
+    coordinates: UsUsgsSourceCoordinates,
     *,
     metadata: bool,
     monitoring_location_id: str,
@@ -105,7 +107,7 @@ def source_series(
         facts = facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
         if facts_cache is not None:
             facts_cache[facts_key] = facts
-    sid = stable_id("usgs_nwis", station_id, NAMESPACE, identifier)
+    sid = stable_id(str(PROVIDER_ID), station_id, NAMESPACE, identifier)
     existing = (
         known_by_id.get(sid)
         if known_by_id is not None
@@ -125,7 +127,7 @@ def source_series(
         identity = existing.identity
     return SourceSeries(
         series_id=sid,
-        provider_id="usgs_nwis",
+        provider_id=str(PROVIDER_ID),
         station_id=station_id,
         product_id=product_id,
         identity=identity,

@@ -119,44 +119,12 @@ def _adapter(
         )
     generator = _module(provider, "generate_catalogue")
     native_path = retained_evidence_root / "src/rivretrieve/_internal/providers" / provider / "catalogue/native.parquet"
-    if provider == "usgs_nwis":
-        handoff = retained_evidence_root / "maintenance/catalogue/usgs_nwis"
-        native_path = handoff / "modern-native.parquet"
-        features, _ = generator.read_modern_metadata(handoff / "modern-metadata")
-        locations, _ = generator.read_monitoring_locations(handoff / "monitoring-locations/locations.json")
-        from rivretrieve._internal.providers.usgs_nwis.retention import load_historical_features, read_retention
-
-        retention = read_retention(handoff / "retention.json")
-        historical = load_historical_features(retention, retained_evidence_root)
-        from rivretrieve._internal.catalogues.inputs import verify_retained_input_files
-
-        baseline_path = "maintenance/catalogue/usgs_nwis/baseline-monitoring-locations.json"
-        if input_receipt is None or baseline_path not in {item.consumer_path for item in input_receipt.inputs}:
-            raise FatalContractError("USGS baseline identity requires a selected retained input")
-        verify_retained_input_files(input_receipt, retained_evidence_root)
-        baseline_locations = json.loads((retained_evidence_root / baseline_path).read_text())
-
-        def build(native, origins):
-            generated = generator.build_modern_catalogue(
-                features,
-                locations,
-                baseline_locations=baseline_locations,
-                retrieved_at=RetrievedAt(native.data["retrieved_at"].max()),
-                historical_features=historical,
-                retained_series_ids=retention.historical_series_ids,
-                retained_locations=retention.retained_station_ids,
-                origins=origins,
-            )
-            pl_testing.assert_frame_equal(generated.source_native, native.data)
-            return generated
-    else:
-        build = generator.build_catalogue
     return ProviderAdapter(
         provider_id=ProviderId(provider),
         native_path=native_path,
         generator=generator,
         main=generator.main,
-        build=build,
+        build=generator.build_catalogue,
         cases=cases,
     )
 
@@ -165,7 +133,11 @@ def test_usgs_adapter_builds_modern_sources_with_explicit_origins(monkeypatch, t
     from datetime import UTC
     from types import SimpleNamespace
 
-    handoff = tmp_path / "maintenance/catalogue/usgs_nwis"
+    from rivretrieve._internal.providers.us_usgs import catalogue_build as us_usgs_plugin
+    from rivretrieve._internal.providers.us_usgs import generate_catalogue as usgs_generator
+    from rivretrieve._internal.providers.us_usgs.origins import build_modern_acquisition_provenance
+
+    handoff = tmp_path / "maintenance/catalogue/us_usgs"
     handoff.mkdir(parents=True)
     (handoff / "retention.json").write_text(
         json.dumps(
@@ -173,11 +145,11 @@ def test_usgs_adapter_builds_modern_sources_with_explicit_origins(monkeypatch, t
                 "schema_version": 2,
                 "historical_sources": [
                     {
-                        "consumer_directory": "maintenance/catalogue/usgs_nwis/retained-metadata",
+                        "consumer_directory": "maintenance/catalogue/us_usgs/retained-metadata",
                         "series_ids": ["retained-metadata"],
                     },
                     {
-                        "consumer_directory": "maintenance/catalogue/usgs_nwis/retained-metadata-october",
+                        "consumer_directory": "maintenance/catalogue/us_usgs/retained-metadata-october",
                         "series_ids": ["retained-metadata-october"],
                     },
                 ],
@@ -188,17 +160,90 @@ def test_usgs_adapter_builds_modern_sources_with_explicit_origins(monkeypatch, t
     baseline = {"001": "USGS-001"}
     baseline_path = handoff / "baseline-monitoring-locations.json"
     baseline_path.write_text(json.dumps(baseline))
+    native_df = pl.DataFrame(
+        {
+            "station_id": ["001"],
+            "monitoring_location_id": ["USGS-001"],
+            "agency_code": ["USGS"],
+            "retrieved_at": [datetime(2026, 1, 1, tzinfo=UTC)],
+        }
+    )
+    native_path = handoff / "modern-native.parquet"
+    native_df.write_parquet(native_path)
+    native_bytes = native_path.read_bytes()
+    from rivretrieve._internal.acquisition_provenance import (
+        AcquisitionRecord,
+        MaterialIdentity,
+        NativeTableIdentity,
+        RecordingReference,
+    )
+
+    rec = RecordingReference(
+        recording_id="rec-1",
+        repository_path="maintenance/catalogue/us_usgs/campaign/rec.json.gz",
+        source_url="https://api.waterdata.usgs.gov/ogcapi/v1/collections/time-series-metadata/items?f=json",
+        retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+        media_type="application/gzip",
+        sha256="a" * 64,
+    )
+    acq = AcquisitionRecord(
+        acquisition_id="evt-1",
+        method="http_campaign",
+        instant_type="retrieval_interval",
+        description="Synthetic",
+        requested_from=(rec.source_url,),
+        retrieved_at_start=rec.retrieved_at,
+        retrieved_at_end=rec.retrieved_at,
+        recording_ids=(rec.recording_id,),
+    )
+    base_acq = AcquisitionRecord(
+        acquisition_id="base-1",
+        method="repository_recovery",
+        instant_type="provenance_lower_bound",
+        description="Synthetic baseline",
+        requested_from=("https://github.com/RivRetrieve/RivRetrieve/blob/" + "a" * 40 + "/baseline.json",),
+        retrieved_at_start=rec.retrieved_at,
+        material=MaterialIdentity(
+            filename="baseline-monitoring-locations.json",
+            byte_count=baseline_path.stat().st_size,
+            sha256=hashlib.sha256(baseline_path.read_bytes()).hexdigest(),
+        ),
+    )
+    prov = build_modern_acquisition_provenance(
+        NativeTableIdentity(
+            location_kind="retained",
+            repository_path="maintenance/catalogue/us_usgs/modern-native.parquet",
+            revision="a" * 40,
+            sha256=hashlib.sha256(native_bytes).hexdigest(),
+            byte_size=len(native_bytes),
+        ),
+        (acq,),
+        (rec,),
+        role_acquisitions={
+            "modern_monitoring_locations": ("evt-1",),
+            "modern_series": ("evt-1",),
+            "retained_historical_metadata": ("evt-1",),
+        },
+        baseline=base_acq,
+    )
+    (handoff / "selected-acquisitions.json").write_text(prov.model_dump_json())
     receipt = SimpleNamespace(
-        inputs=[
+        inputs=(
             SimpleNamespace(
-                consumer_path="maintenance/catalogue/usgs_nwis/baseline-monitoring-locations.json",
+                consumer_path="maintenance/catalogue/us_usgs/baseline-monitoring-locations.json",
                 sha256=hashlib.sha256(baseline_path.read_bytes()).hexdigest(),
                 byte_size=baseline_path.stat().st_size,
-            )
-        ],
-        declaration_inputs=[],
+            ),
+        ),
+        declaration_inputs=(),
+        support_inputs=(),
+        model_copy=lambda *, update: SimpleNamespace(
+            inputs=update.get("inputs", ()),
+            declaration_inputs=update.get("declaration_inputs", ()),
+            support_inputs=update.get("support_inputs", ()),
+        ),
     )
-    native = NativeTable(pl.DataFrame({"retrieved_at": [datetime(2026, 1, 1, tzinfo=UTC)]}))
+    native = NativeTable(native_df)
     reads = []
     seen = {}
 
@@ -208,19 +253,24 @@ def test_usgs_adapter_builds_modern_sources_with_explicit_origins(monkeypatch, t
 
     def build(features, locations, **kwargs):
         seen.update(features=features, locations=locations, **kwargs)
-        return SimpleNamespace(source_native=native.data)
+        return SimpleNamespace(
+            provider_info={"provider_id": "us_usgs"},
+            products=pl.DataFrame(),
+            stations=pl.DataFrame({"station_id": ["001"]}),
+            station_products=pl.DataFrame(),
+            source_native=native.data,
+            retained_series_ids=kwargs.get("retained_series_ids", ()),
+            source_descriptions=SimpleNamespace(provider_id="us_usgs"),
+        )
 
-    generator = SimpleNamespace(
-        read_modern_metadata=read,
-        read_monitoring_locations=lambda path: ([{"id": "USGS-001"}], []),
-        build_modern_catalogue=build,
-        main=lambda argv: 0,
-    )
-    monkeypatch.setattr(__import__(__name__, fromlist=["_module"]), "_module", lambda *args: generator)
-    from rivretrieve._internal.providers.usgs_nwis import generate_catalogue as usgs_generator
-
+    monkeypatch.setattr(us_usgs_plugin, "read_modern_metadata", read)
     monkeypatch.setattr(usgs_generator, "read_modern_metadata", read)
-    adapter = _adapter(tmp_path, "usgs_nwis", (), input_receipt=receipt)
+    monkeypatch.setattr(us_usgs_plugin, "read_monitoring_locations", lambda path: ([{"id": "USGS-001"}], []))
+    monkeypatch.setattr(us_usgs_plugin, "build_modern_catalogue", build)
+    monkeypatch.setattr(
+        us_usgs_plugin, "project_modern_station_metadata", lambda _native, _stations, _fields: (pl.DataFrame(), [])
+    )
+    adapter = _adapter(tmp_path, "us_usgs", (), input_receipt=receipt)
     origins = {"station_id": object()}
     adapter.build(native, origins)
     assert adapter.native_path == handoff / "modern-native.parquet"
@@ -237,18 +287,9 @@ def test_usgs_adapter_builds_modern_sources_with_explicit_origins(monkeypatch, t
     }
     baseline_path.write_text("{}")
     with pytest.raises(FatalContractError, match="differs"):
-        _adapter(tmp_path, "usgs_nwis", (), input_receipt=receipt)
+        _adapter(tmp_path, "us_usgs", (), input_receipt=receipt)
     with pytest.raises(FatalContractError, match="selected retained input"):
-        _adapter(tmp_path, "usgs_nwis", ())
-
-
-def _stations_case(provider: str) -> tuple[DeclarationCase, ...]:
-    module = _module(provider, "origins")
-    origins = module.MODERN_STATION_CATALOGUE_ORIGINS if provider == "usgs_nwis" else module.STATION_CATALOGUE_ORIGINS
-    return (DeclarationCase("stations", origins),)
-
-
-_france_origins = _module("fr_hubeau", "origins")
+        _adapter(tmp_path, "us_usgs", ())
 
 
 def _build_declarations() -> dict[ProviderId, tuple[DeclarationCase, ...]]:
@@ -261,8 +302,6 @@ def _build_declarations() -> dict[ProviderId, tuple[DeclarationCase, ...]]:
         declarations[ProviderId(provider)] = tuple(
             DeclarationCase(key, origin_map, key if multi else None) for key, origin_map in plugin.origins.items()
         )
-    for provider in ("usgs_nwis",):
-        declarations.setdefault(ProviderId(provider), _stations_case(provider))
     return declarations
 
 
@@ -303,15 +342,13 @@ def _adapter_input_mark(provider: str, *additional_paths: str) -> pytest.MarkDec
         )
         return pytest.mark.derived(*scopes, *additional_paths)
     paths = [f"src/rivretrieve/_internal/providers/{provider}/catalogue/native.parquet"]
-    if provider == "usgs_nwis":
-        paths = ["maintenance/catalogue/usgs_nwis"]
     return pytest.mark.derived(*paths, *additional_paths)
 
 
 @pytest.fixture(scope="module")
 def adapter(request: pytest.FixtureRequest, retained_evidence_root: Path) -> ProviderAdapter:
     plugin = try_load_catalogue_plugin(request.param)
-    uses_receipt = plugin.evidence_scopes.uses_input_receipt if plugin is not None else request.param == "usgs_nwis"
+    uses_receipt = plugin.evidence_scopes.uses_input_receipt if plugin is not None else False
     receipt = request.getfixturevalue("catalogue_input_receipt") if uses_receipt else None
     return _adapter(retained_evidence_root, request.param, DECLARATIONS[request.param], input_receipt=receipt)
 
@@ -782,8 +819,8 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
                 "https://standard.thaiwater.net/docs/การจัดทำมาตรฐานน้ำ-ระยะ/ข้อมูลอ้างอิง-ข้อมูลอ้า/การระบุพิกัดตำแหน่ง/"
             ),
         },
-        (ProviderId("usgs_nwis"), "stations"): {
-            "provider_id": authored("usgs_nwis"),
+        (ProviderId("us_usgs"), "stations"): {
+            "provider_id": authored("us_usgs"),
             "station_id": field("station_id"),
             "latitude": field("latitude"),
             "longitude": field("longitude"),
@@ -1074,6 +1111,8 @@ EXPECTED_CRS_COUNTS = {
     "maintenance/catalogue/fr_hubeau/inventory/native_capture.json",
 )
 def test_france_provider_owned_converter_refuses_a_swapped_existing_native_column(retained_evidence_root: Path) -> None:
+    from rivretrieve._internal.providers.fr_hubeau import origins as _france_origins
+
     adapter = _adapter(retained_evidence_root, "fr_hubeau", DECLARATIONS[ProviderId("fr_hubeau")])
     native = read_native_table(adapter.native_path)
     contradicted = dict(_france_origins.HYDROMETRY_STATION_CATALOGUE_ORIGINS)
@@ -1195,7 +1234,7 @@ def _assert_reviewed_crs(
             "TOS10005710",
         ]
     else:
-        assert adapter.provider_id == ProviderId("usgs_nwis")
+        assert adapter.provider_id == ProviderId("us_usgs")
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "crs"
         expected = case_native.data.select("station_id", "crs").sort("station_id")
@@ -1307,16 +1346,6 @@ def _plugin_rebuild_params() -> list[object]:
     "adapter",
     [
         *_plugin_rebuild_params(),
-        pytest.param(
-            "usgs_nwis",
-            marks=pytest.mark.governing(
-                *_catalogue_recording_paths("usgs_nwis", scopes=("maintenance/catalogue/usgs_nwis",)),
-                "maintenance/catalogue/usgs_nwis",
-                "tests/test_data/usgs_nwis_instantaneous_values_definition.html",
-                "tests/test_data/usgs_nwis_terms_citation-1.html",
-                "tests/test_data/usgs_nwis_terms_licence-1.html",
-            ),
-        ),
     ],
     indirect=True,
 )
@@ -1373,12 +1402,7 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     else:
         output.mkdir(mode=0o700)
         generated = _build(adapter)
-        provenance = generated.acquisition_provenance if adapter.provider_id != "usgs_nwis" else None
-        if adapter.provider_id == "usgs_nwis":
-            from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance
-
-            selected_graph = retained_evidence_root / "maintenance/catalogue/usgs_nwis/selected-acquisitions.json"
-            provenance = AcquisitionProvenance.model_validate_json(selected_graph.read_bytes())
+        provenance = generated.acquisition_provenance
     native = read_native_table(adapter.native_path)
     for case in adapter.cases:
         case_native, stations = _case_frames(adapter, case, native, generated.stations)
@@ -1401,35 +1425,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
             arguments.extend(("--selection", plugin.selection_path))
     else:
         arguments.extend(("--native", str(adapter.native_path)))
-        if adapter.provider_id == "usgs_nwis":
-            handoff = retained_evidence_root / "maintenance/catalogue/usgs_nwis"
-            source_inputs_before = {path: path.read_bytes() for path in handoff.rglob("*") if path.is_file()}
-            selected_provenance = product_root / "usgs_nwis.acquisition-provenance.json"
-            selected_provenance.write_text(provenance.model_dump_json())
-            arguments.extend(
-                (
-                    "--baseline-locations",
-                    str(handoff / "baseline-monitoring-locations.json"),
-                    "--baseline-sha256",
-                    next(
-                        item.sha256
-                        for item in catalogue_input_receipt.inputs
-                        if item.consumer_path == "maintenance/catalogue/usgs_nwis/baseline-monitoring-locations.json"
-                    ),
-                    "--modern-metadata",
-                    str(handoff / "modern-metadata"),
-                    "--monitoring-locations",
-                    str(handoff / "monitoring-locations/locations.json"),
-                    "--retention-manifest",
-                    str(handoff / "retention.json"),
-                    "--legacy-native",
-                    str(handoff / "legacy-native.parquet"),
-                    "--evidence-root",
-                    str(retained_evidence_root),
-                    "--acquisition-provenance",
-                    str(selected_provenance),
-                )
-            )
     assert adapter.main(arguments) == 0
     assert calls == []
     assert adapter.native_path.read_bytes() == native_before
@@ -1456,8 +1451,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if plugin is not None:
         expected_names.update(plugin.extra_packaged_files)
-    elif adapter.provider_id == "usgs_nwis":
-        expected_names.add("monitoring_locations.json")
     expected_names.add("station_metadata.parquet")
     expected_names.add("metadata_fields.json")
     assert rebuilt_names == expected_names
@@ -1485,8 +1478,6 @@ def test_native_composition_root_rebuilds_committed_artifacts_without_network(
     }
     if plugin is not None:
         unchanged.update(plugin.extra_packaged_files)
-    elif adapter.provider_id == "usgs_nwis":
-        unchanged.add("monitoring_locations.json")
     for name in unchanged:
         use_pyproj_tol = name == "stations.parquet" and adapter.provider_id in _PYPROJ_COORDINATE_PROVIDERS
         assert_catalogue_file_equivalent(

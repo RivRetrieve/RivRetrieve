@@ -13,7 +13,7 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
-import rivretrieve._internal.providers.usgs_nwis.fetch as usgs_fetch
+import rivretrieve._internal.providers.us_usgs.fetch as usgs_fetch
 from rivretrieve._internal.source_series import OutcomeStatus
 from tests.usgs_modern_recordings import ModernReplay, body
 
@@ -116,7 +116,7 @@ def test_recorded_daily_batch_default_single_get_serves_active_and_absent_statio
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
 
     selection = rr.pick(
-        rr.find(provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean"),
+        rr.find(provider="us_usgs", quantity="discharge", frequency="P1D", statistic="mean"),
         station=["01013500", "01022500", "01030500", "01010100"],
     )
     result = rr.fetch(selection, start="2023-06-01", end="2023-06-07", cache="bypass", on_issue="raise")
@@ -160,14 +160,14 @@ def test_recorded_continuous_batch_multipage_handles_page_boundary_transition(
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
 
     selection = rr.pick(
-        rr.find(provider="usgs_nwis", quantity="discharge", statistic="instantaneous"),
+        rr.find(provider="us_usgs", quantity="discharge", statistic="instantaneous"),
         station=["01467048", "01649500"],
     )
     result = rr.fetch(
         selection,
         start="2023-06-01T00:00:00",
         end="2023-06-01T23:59:59",
-        policy=rr.RequestPolicy(services={"usgs_nwis.waterdata": rr.ServicePolicyOverride(page_size=1200)}),
+        policy=rr.RequestPolicy(services={"us_usgs.waterdata": rr.ServicePolicyOverride(page_size=1200)}),
         cache="bypass",
         on_issue="raise",
     )
@@ -211,14 +211,14 @@ def test_recorded_daily_batch_multipage_interleaved_attribution_matches_raw_feat
     monkeypatch.setattr(usgs_fetch, "_estimated_rows", lambda *_: 1)
 
     selection = rr.pick(
-        rr.find(provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean"),
+        rr.find(provider="us_usgs", quantity="discharge", frequency="P1D", statistic="mean"),
         station=["01013500", "01022500", "01030500"],
     )
     result = rr.fetch(
         selection,
         start="2023-06-01",
         end="2023-06-01",
-        policy=rr.RequestPolicy(services={"usgs_nwis.waterdata": rr.ServicePolicyOverride(page_size=6)}),
+        policy=rr.RequestPolicy(services={"us_usgs.waterdata": rr.ServicePolicyOverride(page_size=6)}),
         cache="bypass",
         on_issue="raise",
     )
@@ -258,14 +258,14 @@ def test_recorded_daily_batch_with_absent_station_waits_for_full_page_chain(
     monkeypatch.setattr(usgs_fetch, "_estimated_rows", lambda *_: 1)
 
     selection = rr.pick(
-        rr.find(provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean"),
+        rr.find(provider="us_usgs", quantity="discharge", frequency="P1D", statistic="mean"),
         station=["01013500", "01010100"],
     )
     result = rr.fetch(
         selection,
         start="2023-06-01",
         end="2023-06-01",
-        policy=rr.RequestPolicy(services={"usgs_nwis.waterdata": rr.ServicePolicyOverride(page_size=3)}),
+        policy=rr.RequestPolicy(services={"us_usgs.waterdata": rr.ServicePolicyOverride(page_size=3)}),
         cache="bypass",
         on_issue="raise",
     )

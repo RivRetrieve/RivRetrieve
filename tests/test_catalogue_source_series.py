@@ -126,15 +126,10 @@ def test_physical_predicates_do_not_rewrite_acquired_catalogue_inventory():
     assert precise == broad
 
 
-@pytest.mark.derived("research/usgs-modern-coverage/legacy-catalogue/series_claims.parquet")
-def test_modern_usgs_identities_survive_public_discovery_and_bundle_without_legacy_aliases(
-    retained_evidence_root: Path,
-):
+def test_modern_usgs_identities_survive_public_discovery_and_bundle_without_legacy_claims():
     import rivretrieve as rr
 
-    selection = rr.find(
-        provider="usgs_nwis", station="02196000", quantity="discharge", frequency="P1D", statistic="mean"
-    )
+    selection = rr.find(provider="us_usgs", station="02196000", quantity="discharge", frequency="P1D", statistic="mean")
     restored = rr.from_bundle(rr.to_bundle(selection))
     assert restored.known_series == selection.known_series
     assert {item.identity.published_id for item in restored.series} == {
@@ -144,35 +139,31 @@ def test_modern_usgs_identities_survive_public_discovery_and_bundle_without_lega
     assert all(item.identity.description is None for item in restored.series)
     assert all(item.identity.namespace == "USGS.WaterData.time_series_id" for item in restored.series)
     assert restored.inventories == selection.inventories
-    # Physical predicates select series without narrowing the acquired inventory.
-    retained_claims = [
-        claim
-        for inventory in restored.inventories
-        for claim in inventory.catalogue_claims
-        if claim.station_id == "02196000" and claim.product_id == "discharge_daily_mean"
-    ]
-    assert {
-        (claim.identity.namespace, claim.identity.published_id, claim.identity.description) for claim in retained_claims
-    } == {("NWIS.ts_id", "126801", ""), ("NWIS.ts_id", "126805", "[(2)]")}
-    legacy = pl.read_parquet(
-        retained_evidence_root / "research/usgs-modern-coverage/legacy-catalogue/series_claims.parquet"
-    )
-    claims = legacy.filter((pl.col("station_id") == "02196000") & (pl.col("product_id") == "discharge_daily_mean"))
-    assert set(claims.select("published_id", "description").iter_rows()) == {("126801", ""), ("126805", "[(2)]")}
-    assert set(claims["namespace"]) == {"NWIS.ts_id"}
+    assert all(not inventory.catalogue_claims for inventory in restored.inventories)
 
 
 def test_catalogue_claim_coordinate_names_are_validated_at_artifact_boundary():
     import polars as pl
 
     from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
+    from rivretrieve._internal.catalogues.schemas import CATALOGUE_SERIES_CLAIMS_SCHEMA
 
-    artifact = load_packaged_catalogue_artifact(BASE / "usgs_nwis/catalogue")
-    # The loaded artifact validates the claim before the single authored corruption.
-    claims = artifact.catalogue_claims.head(1).with_columns(
-        pl.lit(
-            [{"name": "", "value": "00060"}], dtype=pl.List(pl.Struct({"name": pl.String, "value": pl.String}))
-        ).alias("native_coordinates")
+    artifact = load_packaged_catalogue_artifact(BASE / "us_usgs/catalogue")
+    assert artifact.catalogue_claims.height == 0
+    claims = pl.DataFrame(
+        [
+            {
+                "provider_id": "us_usgs",
+                "station_id": "02196000",
+                "product_id": "discharge_daily_mean",
+                "namespace": "synthetic.id",
+                "published_id": "1",
+                "description": "",
+                "native_coordinates": [{"name": "", "value": "00060"}],
+                "evidence": ["catalogue:us_usgs:synthetic"],
+            }
+        ],
+        schema=CATALOGUE_SERIES_CLAIMS_SCHEMA.polars_schema,
     )
     with pytest.raises(CorruptCatalogArtifactError, match="coordinate names"):
         packaged_catalogue_artifact_from_components(
@@ -187,32 +178,8 @@ def test_catalogue_claim_coordinate_names_are_validated_at_artifact_boundary():
         )
 
 
-@pytest.mark.derived("research/usgs-modern-coverage/legacy-catalogue/series_claims.parquet")
-def test_changed_catalogue_claims_change_snapshot_identity_at_same_check_date(retained_evidence_root: Path):
-    from dataclasses import replace
-
-    import polars as pl
-
-    artifact = load_packaged_catalogue_artifact(BASE / "usgs_nwis/catalogue")
-    # Exercise generic independent-claim inventory identity using archived source bytes,
-    # not by attaching old numeric claims to modern publisher series IDs.
-    artifact = replace(
-        artifact,
-        catalogue_claims=pl.read_parquet(
-            retained_evidence_root / "research/usgs-modern-coverage/legacy-catalogue/series_claims.parquet"
-        ),
-    )
-    scope = SeriesScope(station_ids=("02196000",), product_ids=("discharge_daily_mean",))
-    _, original = catalogue_series(artifact, scope=scope)
-    changed = replace(artifact, catalogue_claims=artifact.catalogue_claims.filter(pl.col("published_id") != "126805"))
-    _, reduced = catalogue_series(changed, scope=scope)
-    assert original[0].catalogue_check_date == reduced[0].catalogue_check_date
-    assert original[0].members == reduced[0].members == ()
-    assert original[0].snapshot_id != reduced[0].snapshot_id
-
-
 def test_usgs_instantaneous_support_does_not_establish_sampling_frequency():
-    artifact = load_packaged_catalogue_artifact(BASE / "usgs_nwis/catalogue")
+    artifact = load_packaged_catalogue_artifact(BASE / "us_usgs/catalogue")
     series, _ = catalogue_series(
         artifact, scope=SeriesScope(station_ids=("09380000",), product_ids=("discharge_instantaneous",))
     )

@@ -81,7 +81,7 @@ for how to supply them.
 | Thailand | Hydro-Informatics Institute (HII), ThaiWater | `th_thaiwater` | 825 | Open |
 | United Kingdom | Environment Agency (England), Hydrology API | `uk_ea` | 2,984 | Open |
 | United Kingdom | UK National River Flow Archive (UK Centre for Ecology & Hydrology) | `uk_nrfa` | 1,604 | Open |
-| United States | U.S. Geological Survey (USGS) | `usgs_nwis` | 29,370 | Open (optional API key) |
+| United States | U.S. Geological Survey (USGS) | `us_usgs` | 29,370 | Open (optional API key) |
 
 Station counts show gauges with supported series in the packaged catalogues, not guaranteed current data availability.
 See the Argentine provider guides for [`ar_ina`](https://rivretrieve.github.io/providers/ar_ina/) and [`ar_snih`](https://rivretrieve.github.io/providers/ar_snih/) network scope, stage references and limitations.
@@ -152,7 +152,7 @@ Typical workflow:
 import rivretrieve as rr
 
 gauges = rr.find(
-    provider="usgs_nwis", quantity="discharge",
+    provider="us_usgs", quantity="discharge",
     frequency="P1D", statistic="mean",
 )
 selected = rr.pick(gauges, station=["07374000"])
@@ -199,7 +199,7 @@ import rivretrieve as rr
 
 # Find daily mean streamflow and choose a gauge.
 daily_gauges = rr.find(
-    provider="usgs_nwis", quantity="discharge", frequency="P1D", statistic="mean"
+    provider="us_usgs", quantity="discharge", frequency="P1D", statistic="mean"
 )
 
 chosen_gauges = rr.pick(daily_gauges, station=["07374000"])
@@ -221,7 +221,7 @@ print(result.issues)
 print(rr.annotations(result).select("schema", "name", "dtype").rows())
 
 # Output:
-# [('usgs_nwis.daily', 'approval_status', 'String'), ('usgs_nwis.daily', 'qualifier', 'List(String)')]
+# [('us_usgs.daily', 'approval_status', 'String'), ('us_usgs.daily', 'qualifier', 'List(String)')]
 
 print(result.to_polars(annotations=True).select("station_id", "approval_status", "qualifier").rows())
 

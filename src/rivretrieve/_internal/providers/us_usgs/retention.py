@@ -71,7 +71,7 @@ def read_retention(path: Path) -> HistoricalRetention:
 
 def load_historical_features(selection: HistoricalRetention, evidence_root: Path) -> list[dict[str, object]]:
     """Read selected rows from each original source; fail if its assigned series are missing."""
-    from rivretrieve._internal.providers.usgs_nwis.generate_catalogue import read_modern_metadata
+    from .generate_catalogue import read_modern_metadata
 
     selected = []
     root = evidence_root.resolve()

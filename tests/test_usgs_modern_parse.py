@@ -16,9 +16,9 @@ from rivretrieve._internal.engine import (
     _make_fetch_window,
 )
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.usgs_nwis.config import config
-from rivretrieve._internal.providers.usgs_nwis.metadata import NAMESPACE, source_series
-from rivretrieve._internal.providers.usgs_nwis.parse import parse
+from rivretrieve._internal.providers.us_usgs.config import config
+from rivretrieve._internal.providers.us_usgs.metadata import NAMESPACE, source_series
+from rivretrieve._internal.providers.us_usgs.parse import parse
 from rivretrieve._internal.source_series import PhysicalPredicate, SeriesScope, admission
 from rivretrieve._internal.time_axis import TimeAxis
 
@@ -338,7 +338,7 @@ def test_equal_wall_labels_with_different_published_offsets_are_distinct_instant
 
 
 def test_internal_model_validation_cannot_be_reported_as_a_source_limitation(monkeypatch):
-    import rivretrieve._internal.providers.usgs_nwis.metadata as metadata
+    import rivretrieve._internal.providers.us_usgs.metadata as metadata
     from rivretrieve._internal.issues import FatalContractError
 
     original = metadata.PhysicalFacts
@@ -382,8 +382,8 @@ def test_within_page_fact_change_preserves_distinct_row_facts_and_valid_sibling(
 
 
 def test_parse_memoizes_series_and_facts_per_page_without_repeating_construction(monkeypatch):
-    import rivretrieve._internal.providers.usgs_nwis.metadata as usgs_metadata
-    import rivretrieve._internal.providers.usgs_nwis.parse as usgs_parse
+    import rivretrieve._internal.providers.us_usgs.metadata as usgs_metadata
+    import rivretrieve._internal.providers.us_usgs.parse as usgs_parse
 
     source_series_calls = 0
     real_source_series = usgs_parse.source_series

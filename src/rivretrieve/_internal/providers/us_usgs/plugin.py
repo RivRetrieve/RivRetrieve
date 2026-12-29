@@ -1,12 +1,17 @@
-"""provider declaration : PackagedCatalogue × LiveStages → DeclaredProvider."""
+"""US USGS Water Data runtime provider plugin descriptor."""
+
+from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
+from typing import Final
 
 from rivretrieve._internal.catalogues.verified_json import load_verified_catalogue_json
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.registration import CredentialHeaderBinding, LiveStages, ProviderDeclaration
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.providers.plugin import ProviderPlugin
+from rivretrieve._internal.providers.registration import CredentialHeaderBinding, LiveStages
 from rivretrieve._internal.request_policy import (
     AuthTier,
     ConstraintBasis,
@@ -17,6 +22,9 @@ from rivretrieve._internal.request_policy import (
     QuotaRule,
     RateLimitFeedbackSpec,
 )
+
+PROVIDER_ID: Final[ProviderId] = ProviderId("us_usgs")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.waterdata"
 
 
 def _load_monitoring_locations(catalogue: Path) -> Mapping[str, str]:
@@ -37,14 +45,10 @@ def _load_monitoring_locations(catalogue: Path) -> Mapping[str, str]:
 
 
 def _load_stages() -> type:
-    from rivretrieve._internal.providers.usgs_nwis.config import (
-        config as _config,
-    )
-    from rivretrieve._internal.providers.usgs_nwis.config import (
-        window_declarations as _window_declarations,
-    )
-    from rivretrieve._internal.providers.usgs_nwis.fetch import UsgsNwisRequestPlanner
-    from rivretrieve._internal.providers.usgs_nwis.parse import parse as _parse
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import UsUsgsRequestPlanner
+    from .parse import parse as _parse
 
     class _Stages:
         """USGS live observation stages consumed by the shared engine."""
@@ -52,7 +56,7 @@ def _load_stages() -> type:
         observation_source = "live"
         config = _config()
         window_declarations = _window_declarations()
-        request_planner = UsgsNwisRequestPlanner(
+        request_planner = UsUsgsRequestPlanner(
             monitoring_locations=_load_monitoring_locations(Path(__file__).with_name("catalogue"))
         )
         parse = staticmethod(_parse)
@@ -61,7 +65,7 @@ def _load_stages() -> type:
 
 
 _WATERDATA_POLICY = PublisherServicePolicy(
-    service_id="usgs_nwis.waterdata",
+    service_id=SERVICE_ID,
     host_origins=("https://api.waterdata.usgs.gov",),
     operations=("observations", "catalogue_capture"),
     quotas=(
@@ -124,7 +128,9 @@ _WATERDATA_POLICY = PublisherServicePolicy(
     ),
 )
 
-declaration = ProviderDeclaration(
+PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
+    provider_id=str(PROVIDER_ID),
+    countries=("USA",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     optional_credentials=("USGS_API_KEY",),

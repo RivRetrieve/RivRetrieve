@@ -66,7 +66,7 @@ def test_find_unfiltered_provider_retains_all_stations_in_locations() -> None:
 
 
 def test_narrowed_pushdown_prunes_unmatched_facts_and_stations() -> None:
-    sel = rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D")
+    sel = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D")
     assert {item.product_id for item in sel.known_series} == {"discharge_daily_mean"}
     assert {loc.station_id for loc in sel.locations} == {"07374000"}
     pl_testing.assert_frame_equal(
@@ -81,7 +81,7 @@ def test_find_by_series_id_on_product_wide_and_station_scoped_providers() -> Non
     found_ana = rr.find(series_id=ana_sid)
     assert [item.series_id for item in found_ana.series] == [ana_sid]
 
-    usgs = rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
+    usgs = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D", statistic="mean")
     usgs_sid = usgs.series[0].series_id
     found_usgs = rr.find(series_id=usgs_sid)
     assert [item.series_id for item in found_usgs.series] == [usgs_sid]
@@ -96,7 +96,7 @@ def test_unresolved_explicit_variant_retains_physical_coordinate_routes() -> Non
     assert len(routes["br_ana"]) == 2
 
 
-@pytest.mark.parametrize("provider_id", ["au_bom", "br_ana", "ch_foen", "cz_chmi", "no_nve", "uk_nrfa", "usgs_nwis"])
+@pytest.mark.parametrize("provider_id", ["au_bom", "br_ana", "ch_foen", "cz_chmi", "no_nve", "uk_nrfa", "us_usgs"])
 def test_polars_series_frame_matches_object_materialized_frame(provider_id: str) -> None:
     station = {
         "au_bom": "001101A",
@@ -105,7 +105,7 @@ def test_polars_series_frame_matches_object_materialized_frame(provider_id: str)
         "cz_chmi": "0-203-1-000400",
         "no_nve": "1.46.0",
         "uk_nrfa": "39001",
-        "usgs_nwis": "07374000",
+        "us_usgs": "07374000",
     }[provider_id]
     sel = rr.find(provider=provider_id, station=station)
     fast = rr.series(sel)
@@ -342,12 +342,12 @@ def test_find_single_provider_ignores_provenance_and_metadata_and_stays_lazy(
     from rivretrieve._internal.catalogues.store import DiskCatalogueStore
 
     isolated_cat = _copy_catalogue_without(
-        "usgs_nwis",
+        "us_usgs",
         tmp_path / "usgs_cat",
         drop_prefixes=("provenance",),
         drop_names={"station_metadata.parquet", "croissant.json"},
     )
-    _patch_provider_catalogue_store(monkeypatch, "usgs_nwis", DiskCatalogueStore("usgs_nwis", isolated_cat))
+    _patch_provider_catalogue_store(monkeypatch, "us_usgs", DiskCatalogueStore("us_usgs", isolated_cat))
 
     scan_paths: list[Path] = []
     orig_scan = pl.scan_parquet
@@ -358,7 +358,7 @@ def test_find_single_provider_ignores_provenance_and_metadata_and_stays_lazy(
 
     monkeypatch.setattr(pl, "scan_parquet", _spy_scan)
 
-    sel = rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D")
+    sel = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D")
     assert bool(sel)
     assert scan_paths
     assert all(p.is_relative_to(isolated_cat) for p in scan_paths)
@@ -366,9 +366,9 @@ def test_find_single_provider_ignores_provenance_and_metadata_and_stays_lazy(
     assert all(not p.name.startswith("provenance") for p in scan_paths)
 
     prov_bytes = (
-        files("rivretrieve._internal.providers").joinpath("usgs_nwis", "catalogue", "provenance.json").read_bytes()
+        files("rivretrieve._internal.providers").joinpath("us_usgs", "catalogue", "provenance.json").read_bytes()
     )
-    assert sel.catalogue_provenance_sha256 == {"usgs_nwis": hashlib.sha256(prov_bytes).hexdigest()}
+    assert sel.catalogue_provenance_sha256 == {"us_usgs": hashlib.sha256(prov_bytes).hexdigest()}
 
     assert _is_lazy_field(sel, "known_series")
     assert _is_lazy_field(sel, "inventories")
@@ -446,7 +446,7 @@ print(json.dumps({
 def test_metadata_pushes_station_id_into_scan_parquet(monkeypatch: pytest.MonkeyPatch) -> None:
     import polars as pl
 
-    sel = rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D")
+    sel = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D")
     scan_sources: list[str] = []
     read_sources: list[str] = []
     orig_scan = pl.scan_parquet
@@ -483,11 +483,11 @@ def test_fetch_opens_zero_provenance_files(monkeypatch: pytest.MonkeyPatch, tmp_
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
     isolated_cat = _copy_catalogue_without(
-        "usgs_nwis",
+        "us_usgs",
         tmp_path / "usgs_cat_no_prov",
         drop_prefixes=("provenance",),
     )
-    _patch_provider_catalogue_store(monkeypatch, "usgs_nwis", DiskCatalogueStore("usgs_nwis", isolated_cat))
+    _patch_provider_catalogue_store(monkeypatch, "us_usgs", DiskCatalogueStore("us_usgs", isolated_cat))
 
     class _StubClient:
         def __init__(self, *args, **kwargs) -> None:
@@ -513,9 +513,9 @@ def test_fetch_opens_zero_provenance_files(monkeypatch: pytest.MonkeyPatch, tmp_
 
     monkeypatch.setattr(evidence_encoding, "parse_catalogue_evidence", _forbid_provenance)
 
-    sel = rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D")
+    sel = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D")
     prov_bytes = (
-        files("rivretrieve._internal.providers").joinpath("usgs_nwis", "catalogue", "provenance.json").read_bytes()
+        files("rivretrieve._internal.providers").joinpath("us_usgs", "catalogue", "provenance.json").read_bytes()
     )
     expected_sha = hashlib.sha256(prov_bytes).hexdigest()
 
@@ -552,7 +552,7 @@ def test_fetch_opens_zero_provenance_files(monkeypatch: pytest.MonkeyPatch, tmp_
     orig_hooks_len = None
     assert not any("provenance" in Path(p).name and "catalogue" in p for p in opened_during_fetch)
     assert not any(
-        "/catalogue/" in p and "/usgs_nwis/" not in p and "usgs_cat_no_prov" not in p for p in opened_during_fetch
+        "/catalogue/" in p and "/us_usgs/" not in p and "usgs_cat_no_prov" not in p for p in opened_during_fetch
     )
     assert all(not p.name.startswith("provenance") for p in (*scanned, *read_files))
     assert all(
@@ -1020,7 +1020,7 @@ def _rewrite_zip_bundle(
     ],
 )
 def test_selection_bundle_v6_rejects_tampered_domain_invariants(table_name: str, mutator, match: str) -> None:
-    sel = rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D")
+    sel = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D")
     tampered = _rewrite_zip_bundle(rr.to_bundle(sel), parquet_mutators={table_name: mutator})
     with pytest.raises(ValueError, match=match):
         rr.from_bundle(tampered)
@@ -1034,7 +1034,7 @@ def test_extract_bundle_provenance_enforces_non_null_sha256_provider_scope_and_z
     from rivretrieve._internal import discovery
     from rivretrieve._internal.transport import TransportResponse
 
-    sel = rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D")
+    sel = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D")
     sel_bundle = rr.to_bundle(sel, include_provenance=True)
 
     # 1. Null digest must NOT bypass provenance.json SHA-256 verification on selection bundles.
@@ -1043,8 +1043,8 @@ def test_extract_bundle_provenance_enforces_non_null_sha256_provider_scope_and_z
 
     null_hash_sel = _rewrite_zip_bundle(
         sel_bundle,
-        manifest_mutator=lambda d: d["catalogue_provenance_sha256"].update({"usgs_nwis": None}),
-        json_mutators={"provenance/usgs_nwis/provenance.json": _tamper_prov_desc},
+        manifest_mutator=lambda d: d["catalogue_provenance_sha256"].update({"us_usgs": None}),
+        json_mutators={"provenance/us_usgs/provenance.json": _tamper_prov_desc},
     )
     with pytest.raises(ValueError, match="SHA-256|digest"):
         rr.bundle_provenance(null_hash_sel)
@@ -1057,8 +1057,11 @@ def test_extract_bundle_provenance_enforces_non_null_sha256_provider_scope_and_z
     with pytest.raises(ValueError, match="unexpected|missing"):
         rr.bundle_provenance(extra_zip)
     bad_pub_id = _rewrite_zip_bundle(
-        default_sel,
-        manifest_mutator=lambda d: d.update({"usgs_publication_service": "wrong"}),
+        rr.to_bundle(
+            rr.find(provider="fr_hubeau", station="Y251002001", product="discharge_daily_mean"),
+            include_provenance=False,
+        ),
+        manifest_mutator=lambda d: d.update({"publication_service": "wrong"}),
     )
     with pytest.raises(ValueError, match="publication_service"):
         rr.bundle_provenance(bad_pub_id)
@@ -1090,7 +1093,7 @@ def test_extract_bundle_provenance_enforces_non_null_sha256_provider_scope_and_z
     null_hash_res = _rewrite_zip_bundle(
         res_bundle,
         manifest_mutator=lambda d: d["provenance"].update({"catalogue_provenance_sha256": None}),
-        json_mutators={"provenance/usgs_nwis/provenance.json": _tamper_prov_desc},
+        json_mutators={"provenance/us_usgs/provenance.json": _tamper_prov_desc},
     )
     with pytest.raises(ValueError, match="SHA-256|digest"):
         rr.bundle_provenance(null_hash_res)
@@ -1125,30 +1128,30 @@ def test_to_bundle_validates_on_disk_provenance_symlinks_and_raises_fatal_contra
     from rivretrieve._internal.catalogues.store import DiskCatalogueStore
     from rivretrieve._internal.issues import FatalContractError
 
-    sel = rr.find(provider="usgs_nwis", station="07374000", quantity="discharge", frequency="P1D")
+    sel = rr.find(provider="us_usgs", station="07374000", quantity="discharge", frequency="P1D")
 
     # 1. Corrupt provenance parquet must fail immediately inside to_bundle(..., include_provenance=True).
-    corrupt_cat = _copy_catalogue_without("usgs_nwis", tmp_path / "corrupt_cat")
+    corrupt_cat = _copy_catalogue_without("us_usgs", tmp_path / "corrupt_cat")
     (corrupt_cat / "provenance_facts.parquet").write_bytes(b"not valid parquet")
-    _patch_provider_catalogue_store(monkeypatch, "usgs_nwis", DiskCatalogueStore("usgs_nwis", corrupt_cat))
+    _patch_provider_catalogue_store(monkeypatch, "us_usgs", DiskCatalogueStore("us_usgs", corrupt_cat))
     with pytest.raises(CorruptCatalogArtifactError):
         rr.to_bundle(sel, include_provenance=True)
 
     # 2. Symlink in provenance directory must be rejected.
-    symlink_cat = _copy_catalogue_without("usgs_nwis", tmp_path / "symlink_cat")
+    symlink_cat = _copy_catalogue_without("us_usgs", tmp_path / "symlink_cat")
     facts_file = symlink_cat / "provenance_facts.parquet"
     real_copy = tmp_path / "real_facts.parquet"
     shutil.copy2(facts_file, real_copy)
     facts_file.unlink()
     facts_file.symlink_to(real_copy)
-    _patch_provider_catalogue_store(monkeypatch, "usgs_nwis", DiskCatalogueStore("usgs_nwis", symlink_cat))
+    _patch_provider_catalogue_store(monkeypatch, "us_usgs", DiskCatalogueStore("us_usgs", symlink_cat))
     with pytest.raises(CorruptCatalogArtifactError, match="symlink"):
         rr.to_bundle(sel, include_provenance=True)
 
     # 3. Digest mismatch between selection and packaged provenance must raise FatalContractError.
-    clean_cat = _copy_catalogue_without("usgs_nwis", tmp_path / "clean_cat")
-    _patch_provider_catalogue_store(monkeypatch, "usgs_nwis", DiskCatalogueStore("usgs_nwis", clean_cat))
-    bad_sel = replace(sel, catalogue_provenance_sha256={"usgs_nwis": "0" * 64})
+    clean_cat = _copy_catalogue_without("us_usgs", tmp_path / "clean_cat")
+    _patch_provider_catalogue_store(monkeypatch, "us_usgs", DiskCatalogueStore("us_usgs", clean_cat))
+    bad_sel = replace(sel, catalogue_provenance_sha256={"us_usgs": "0" * 64})
     with pytest.raises(FatalContractError, match="SHA-256"):
         rr.to_bundle(bad_sel, include_provenance=True)
 

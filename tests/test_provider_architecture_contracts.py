@@ -442,7 +442,7 @@ def test_shared_tests_do_not_import_builtin_provider_internals() -> None:
 @pytest.mark.parametrize(
     ("statement", "expected"),
     [
-        ("from rivretrieve._internal.providers.usgs_nwis.config import config", {"usgs_nwis"}),
+        ("from rivretrieve._internal.providers.us_usgs.config import config", {"us_usgs"}),
         ("import rivretrieve._internal.providers.ca_eccc.bulk", {"ca_eccc"}),
         ("from rivretrieve._internal.providers import lt_lhmt", {"lt_lhmt"}),
         ("from rivretrieve._internal.providers.plugin import ProviderPlugin", set()),

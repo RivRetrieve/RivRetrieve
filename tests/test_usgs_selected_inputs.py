@@ -2,7 +2,9 @@
 
 import pytest
 
-from rivretrieve._internal.providers.usgs_nwis import origins
+from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt, RetainedInputReference
+from rivretrieve._internal.catalogues.inputs import select_catalogue_build_inputs
+from rivretrieve._internal.providers.us_usgs import origins
 from tests.test_usgs_selected_provenance import selected_graph
 
 
@@ -11,10 +13,10 @@ def test_selected_native_events_and_support_come_from_declared_roles():
     assert origins.selected_native_acquisition_ids(graph) == ("original-0", "original-1")
     support = origins.station_metadata_supporting_inputs(graph)
     assert support["source.station.baseline_identity"] == (
-        "maintenance/catalogue/usgs_nwis/baseline-monitoring-locations.json",
-        "maintenance/catalogue/usgs_nwis/baseline/recovery.receipt.json",
+        "maintenance/catalogue/us_usgs/baseline-monitoring-locations.json",
+        "maintenance/catalogue/us_usgs/baseline/recovery.receipt.json",
     )
-    assert support["source.legacy_series_claims.input_0"] == ("maintenance/catalogue/usgs_nwis/legacy-native.parquet",)
+    assert not any("legacy-native.parquet" in paths for paths in support.values())
     bad = graph.model_copy(
         update={
             "fact_bindings": tuple(
@@ -26,10 +28,7 @@ def test_selected_native_events_and_support_come_from_declared_roles():
         origins.selected_native_acquisition_ids(bad)
 
 
-def test_receipt_selection_keeps_legacy_derived_table_distinct_from_same_event_recordings():
-    from rivretrieve._internal.acquisition_provenance import RetainedInputReceipt, RetainedInputReference
-    from rivretrieve._internal.catalogues.inputs import select_catalogue_build_inputs
-
+def test_receipt_selection_adopts_modern_native_recordings_and_baseline_support():
     graph = selected_graph()
     refs = []
 
@@ -63,7 +62,7 @@ def test_receipt_selection_keeps_legacy_derived_table_distinct_from_same_event_r
                     "support-" + str(len(refs)),
                     ("f" * 64 if path.endswith("baseline-monitoring-locations.json") else "d" * 64),
                     2 if path.endswith("baseline-monitoring-locations.json") else 1,
-                    "derived_input" if path.endswith(".parquet") else "research_context",
+                    "research_context",
                 )
                 paths.add(path)
     receipt = RetainedInputReceipt(
@@ -77,23 +76,12 @@ def test_receipt_selection_keeps_legacy_derived_table_distinct_from_same_event_r
         graph,
         receipt,
         origins.selected_native_acquisition_ids(graph),
-        (("src/rivretrieve/_internal/providers/usgs_nwis/origins.py", "build_modern_acquisition_provenance"),),
+        (("src/rivretrieve/_internal/providers/us_usgs/origins.py", "build_modern_acquisition_provenance"),),
         supporting_inputs={
             path: tuple(fact for fact, paths in support.items() if path in paths)
             for path in {p for paths in support.values() for p in paths}
         },
     )
-    legacy_facts = set(origins.selected_role_inputs(graph, "legacy_series_claims"))
-    matching = [item for item in adopted.inputs if legacy_facts <= set(item.facts)]
-    assert len(matching) > 1
-    derived = [item for item in matching if item.usage == "reviewed_support" and item.reference.role == "derived_input"]
-    assert len(derived) == 1
-    assert derived[0].reference.artifact_id == next(
-        item.artifact_id
-        for item in refs
-        if item.consumer_path == "maintenance/catalogue/usgs_nwis/legacy-native.parquet"
-    )
-
     baseline_support = [item for item in adopted.inputs if "source.station.baseline_identity" in item.facts]
     assert len(baseline_support) == 2
     assert (

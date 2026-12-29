@@ -433,7 +433,7 @@ Current fetcher exemplars on `main`:
 - **Paginated acquisition (`BatchPaginationSpec`):**
   [`fr_hubeau/fetch.py`](../../src/rivretrieve/_internal/providers/fr_hubeau/fetch.py)
   (default `PaginationStopPolicy.SANITIZE_AND_UNRESOLVED` and `BatchSelector`) and
-  [`usgs_nwis/fetch.py`](../../src/rivretrieve/_internal/providers/usgs_nwis/fetch.py)
+  [`us_usgs/fetch.py`](../../src/rivretrieve/_internal/providers/us_usgs/fetch.py)
   (`PaginationStopPolicy.SANITIZE_ONLY`, `ChainFinalization`, and
   `ObservationPlan.finalize`).
 - **Window subdivision (`WindowSubdivisionSpec`):**
@@ -503,7 +503,7 @@ Choose the parser dispatch path that matches the source structure:
   example [`ba_fhmzbih/parse.py`](../../src/rivretrieve/_internal/providers/ba_fhmzbih/parse.py)).
 - **Dynamic 1:N providers:** implement explicit `parse(...)` (for example
   [`de_pegelonline/parse.py`](../../src/rivretrieve/_internal/providers/de_pegelonline/parse.py),
-  [`usgs_nwis/parse.py`](../../src/rivretrieve/_internal/providers/usgs_nwis/parse.py),
+  [`us_usgs/parse.py`](../../src/rivretrieve/_internal/providers/us_usgs/parse.py),
   and [`ar_ina/parse.py`](../../src/rivretrieve/_internal/providers/ar_ina/parse.py)).
 - **Shared multi-consumer payloads outside `parse_mapped_group`:** implement
   `SharedParseProvider` (`parse_group`) from

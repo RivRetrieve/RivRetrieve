@@ -584,24 +584,14 @@ def catalogue_build_inputs(retained_evidence_root: Path, catalogue_input_receipt
             return select_plugin_build_inputs(plugin, provenance, receipt, retained_evidence_root)
         origins = importlib.import_module(f"rivretrieve._internal.providers.{provenance.provider_id}.origins")
         supporting_inputs = {}
-        supporting_declarations = (
-            origins.station_metadata_supporting_inputs(provenance)
-            if provenance.provider_id == "usgs_nwis"
-            else origins.CATALOGUE_SUPPORTING_INPUTS
-        )
-        for fact, paths in supporting_declarations.items():
+        for fact, paths in origins.CATALOGUE_SUPPORTING_INPUTS.items():
             if fact in provenance.fact_universe:
                 for path in paths:
                     supporting_inputs.setdefault(path, []).append(fact)
-        native_acquisitions = (
-            origins.selected_native_acquisition_ids(provenance)
-            if provenance.provider_id == "usgs_nwis"
-            else origins.NATIVE_TABLE_ACQUISITION_IDS
-        )
         result = select_catalogue_build_inputs(
             provenance,
             receipt,
-            native_acquisitions,
+            origins.NATIVE_TABLE_ACQUISITION_IDS,
             origins.CATALOGUE_BUILD_DECLARATIONS,
             recording_artifact_sha256=verify_recording_envelopes(provenance, receipt, retained_evidence_root),
             supporting_inputs=supporting_inputs,

@@ -47,7 +47,7 @@ def _validate_route_fields(endpoint: object, parameter_code: object, statistic_c
 
 
 @dataclass(frozen=True, slots=True)
-class UsgsNwisSourceCoordinates:
+class UsUsgsSourceCoordinates:
     endpoint: Literal["daily", "continuous"]
     parameter_code: str
     statistic_code: str | None
@@ -62,7 +62,7 @@ class UsgsNwisSourceCoordinates:
 
 
 @dataclass(frozen=True, slots=True)
-class UsgsNwisBatchCoordinates:
+class UsUsgsBatchCoordinates:
     """Source coordinates for one compatible multi-station USGS Water Data request."""
 
     endpoint: Literal["daily", "continuous"]
@@ -94,32 +94,32 @@ _CONFIG = ProviderConfig(
     zone=ZoneValue("unknown"),
     products={
         ProductId("discharge_daily_mean"): ProductConfig(
-            coordinates=SourceCoordinates(UsgsNwisSourceCoordinates("daily", "00060", "00003")),
+            coordinates=SourceCoordinates(UsUsgsSourceCoordinates("daily", "00060", "00003")),
             unit=Unit.FT3_S,
             semantics=Daily(DayDefinition("unknown"), DailyLabelTime("00:00")),
         ),
         ProductId("discharge_instantaneous"): ProductConfig(
-            coordinates=SourceCoordinates(UsgsNwisSourceCoordinates("continuous", "00060", None)),
+            coordinates=SourceCoordinates(UsUsgsSourceCoordinates("continuous", "00060", None)),
             unit=Unit.FT3_S,
             semantics=Instant(),
         ),
         ProductId("stage_daily_mean"): ProductConfig(
-            coordinates=SourceCoordinates(UsgsNwisSourceCoordinates("daily", "00065", "00003")),
+            coordinates=SourceCoordinates(UsUsgsSourceCoordinates("daily", "00065", "00003")),
             unit=Unit.FT,
             semantics=Daily(DayDefinition("unknown"), DailyLabelTime("00:00")),
         ),
         ProductId("stage_daily_max"): ProductConfig(
-            coordinates=SourceCoordinates(UsgsNwisSourceCoordinates("daily", "00065", "00001")),
+            coordinates=SourceCoordinates(UsUsgsSourceCoordinates("daily", "00065", "00001")),
             unit=Unit.FT,
             semantics=Daily(DayDefinition("unknown"), DailyLabelTime("00:00")),
         ),
         ProductId("stage_daily_min"): ProductConfig(
-            coordinates=SourceCoordinates(UsgsNwisSourceCoordinates("daily", "00065", "00002")),
+            coordinates=SourceCoordinates(UsUsgsSourceCoordinates("daily", "00065", "00002")),
             unit=Unit.FT,
             semantics=Daily(DayDefinition("unknown"), DailyLabelTime("00:00")),
         ),
         ProductId("stage_instantaneous"): ProductConfig(
-            coordinates=SourceCoordinates(UsgsNwisSourceCoordinates("continuous", "00065", None)),
+            coordinates=SourceCoordinates(UsUsgsSourceCoordinates("continuous", "00065", None)),
             unit=Unit.FT,
             semantics=Instant(),
         ),
@@ -142,7 +142,7 @@ _CONTINUOUS_WINDOW = WindowDeclaration(
 _WINDOW_DECLARATIONS = ProductWindowDeclarations(
     products={
         product: _CONTINUOUS_WINDOW
-        if isinstance(definition.coordinates.value, UsgsNwisSourceCoordinates)
+        if isinstance(definition.coordinates.value, UsUsgsSourceCoordinates)
         and definition.coordinates.value.endpoint == "continuous"
         else _DATE_WINDOW
         for product, definition in _CONFIG.products.items()

@@ -14,7 +14,7 @@ import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
 from rivretrieve._internal.observations import ObservationDataSchema
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.providers.usgs_nwis.config import config
+from rivretrieve._internal.providers.us_usgs.config import config
 from rivretrieve._internal.source_annotations import CATALOG_SCHEMA
 from rivretrieve._internal.source_series import OutcomeStatus
 from rivretrieve._internal.transport import TransportResponse
@@ -27,7 +27,7 @@ _CONTINUOUS_PRODUCTS = ("discharge_instantaneous", "stage_instantaneous")
 
 
 @pytest.mark.parametrize("product", _DAILY_PRODUCTS)
-def test_daily_routes_emit_usgs_nwis_daily_schema(product: str) -> None:
+def test_daily_routes_emit_us_usgs_daily_schema(product: str) -> None:
     parsed = decode(
         [
             {
@@ -38,10 +38,10 @@ def test_daily_routes_emit_usgs_nwis_daily_schema(product: str) -> None:
         product,
     )
     assert parsed.rows.height == 1
-    assert set(parsed.annotations.observation_tables) == {"usgs_nwis.daily"}
+    assert set(parsed.annotations.observation_tables) == {"us_usgs.daily"}
     assert not parsed.annotations.series_tables
-    table = parsed.annotations.observation_tables["usgs_nwis.daily"]
-    assert table.schema.provider_id == "usgs_nwis"
+    table = parsed.annotations.observation_tables["us_usgs.daily"]
+    assert table.schema.provider_id == "us_usgs"
     assert [field.name for field in table.schema.fields] == ["approval_status", "qualifier"]
     assert [field.dtype for field in table.schema.fields] == ["String", "List(String)"]
     for field in table.schema.fields:
@@ -56,7 +56,7 @@ def test_daily_routes_emit_usgs_nwis_daily_schema(product: str) -> None:
 
 
 @pytest.mark.parametrize("product", _CONTINUOUS_PRODUCTS)
-def test_continuous_routes_emit_usgs_nwis_continuous_schema(product: str) -> None:
+def test_continuous_routes_emit_us_usgs_continuous_schema(product: str) -> None:
     parsed = decode(
         [
             {
@@ -73,9 +73,9 @@ def test_continuous_routes_emit_usgs_nwis_continuous_schema(product: str) -> Non
         product,
     )
     assert parsed.rows.height == 1
-    assert set(parsed.annotations.observation_tables) == {"usgs_nwis.continuous"}
-    table = parsed.annotations.observation_tables["usgs_nwis.continuous"]
-    assert table.schema.provider_id == "usgs_nwis"
+    assert set(parsed.annotations.observation_tables) == {"us_usgs.continuous"}
+    table = parsed.annotations.observation_tables["us_usgs.continuous"]
+    assert table.schema.provider_id == "us_usgs"
     assert [field.name for field in table.schema.fields] == ["approval_status", "qualifier", "method_category"]
     assert [field.dtype for field in table.schema.fields] == ["String", "List(String)", "String"]
     for field in table.schema.fields:
@@ -91,11 +91,11 @@ def test_continuous_routes_emit_usgs_nwis_continuous_schema(product: str) -> Non
 
 def test_shared_fields_identical_across_daily_and_continuous_schemas() -> None:
     daily = decode([feature("discharge_daily_mean")], "discharge_daily_mean").annotations.observation_tables[
-        "usgs_nwis.daily"
+        "us_usgs.daily"
     ]
     cont = decode(
         [feature("discharge_instantaneous", method_category=None)], "discharge_instantaneous"
-    ).annotations.observation_tables["usgs_nwis.continuous"]
+    ).annotations.observation_tables["us_usgs.continuous"]
     daily_fields = {f.name: f for f in daily.schema.fields}
     cont_fields = {f.name: f for f in cont.schema.fields}
     assert daily_fields["approval_status"] == cont_fields["approval_status"]
@@ -113,7 +113,7 @@ def test_shared_fields_identical_across_daily_and_continuous_schemas() -> None:
 )
 def test_qualifier_normalization_shapes(raw_qualifier: object, expected: list[str] | None) -> None:
     parsed = decode([feature(qualifier=raw_qualifier)])
-    table = parsed.annotations.observation_tables["usgs_nwis.daily"]
+    table = parsed.annotations.observation_tables["us_usgs.daily"]
     assert table.rows["qualifier"].to_list() == [expected]
 
 
@@ -131,7 +131,7 @@ def test_null_value_feature_preserves_measured_annotation_and_stable_identity() 
     pl_testing.assert_frame_equal(parsed_prov.rows, parsed_appr.rows)
     assert parsed_prov.rows["value"].to_list() == [None]
     assert parsed_prov.series == parsed_appr.series
-    table_prov = parsed_prov.annotations.observation_tables["usgs_nwis.daily"]
+    table_prov = parsed_prov.annotations.observation_tables["us_usgs.daily"]
     assert table_prov.rows["measured"].to_list() == [True]
     assert table_prov.measurement_indices == (0,)
     assert table_prov.rows["qualifier"].to_list() == [["DISCONTINUED"]]
@@ -144,8 +144,8 @@ def test_exact_duplicate_feature_deduplicates_cleanly() -> None:
     dup = decode([item, {**item, "id": "different-record-revision"}])
     pl_testing.assert_frame_equal(dup.rows, single.rows)
     pl_testing.assert_frame_equal(
-        dup.annotations.observation_tables["usgs_nwis.daily"].rows,
-        single.annotations.observation_tables["usgs_nwis.daily"].rows,
+        dup.annotations.observation_tables["us_usgs.daily"].rows,
+        single.annotations.observation_tables["us_usgs.daily"].rows,
     )
     assert not dup.issues
 
@@ -169,10 +169,10 @@ def test_conflicting_annotation_for_same_series_and_time_isolates_only_offending
     pl_testing.assert_frame_equal(parsed.rows, baseline.rows)
     pl_testing.assert_frame_equal(
         parsed.annotations.observation_tables[
-            f"usgs_nwis.{config().products[ProductId(product)].coordinates.value.endpoint}"
+            f"us_usgs.{config().products[ProductId(product)].coordinates.value.endpoint}"
         ].rows,
         baseline.annotations.observation_tables[
-            f"usgs_nwis.{config().products[ProductId(product)].coordinates.value.endpoint}"
+            f"us_usgs.{config().products[ProductId(product)].coordinates.value.endpoint}"
         ].rows,
     )
     assert any(item.status is OutcomeStatus.UNSUPPORTED for item in parsed.outcomes)
@@ -186,7 +186,7 @@ def test_malformed_method_category_isolates_only_offending_series(bad_method: ob
     parsed = decode([bad, good], "discharge_instantaneous")
     baseline = decode([good], "discharge_instantaneous")
     pl_testing.assert_frame_equal(parsed.rows, baseline.rows)
-    assert parsed.annotations.observation_tables["usgs_nwis.continuous"].rows["method_category"].to_list() == ["Sensor"]
+    assert parsed.annotations.observation_tables["us_usgs.continuous"].rows["method_category"].to_list() == ["Sensor"]
     assert any(item.status is OutcomeStatus.UNSUPPORTED for item in parsed.outcomes)
     assert any(item.code == "unsupported_source_series" for item in parsed.issues)
 
@@ -222,7 +222,7 @@ def _usgs_feature(
 
 def test_public_usgs_annotations_workflows_utc_pick_mixed_bundle_and_store(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
-    sel_all = rr.find(provider="usgs_nwis", station="02196000", quantity="discharge")
+    sel_all = rr.find(provider="us_usgs", station="02196000", quantity="discharge")
     daily_series = next(item for item in sel_all.series if item.product_id == "discharge_daily_mean")
     daily_sel = rr.pick(sel_all, series_id=daily_series.series_id)
 
@@ -296,10 +296,10 @@ def test_public_usgs_annotations_workflows_utc_pick_mixed_bundle_and_store(monke
     utc_projected = utc_cont.to_polars(annotations=True)
     assert utc_projected["time"].to_list() == [datetime(2024, 1, 2, 10, 0)]
     assert utc_projected["method_category"].to_list() == ["Sensor"]
-    native_ann = rr.annotations(cont_res, schema="usgs_nwis.continuous")
+    native_ann = rr.annotations(cont_res, schema="us_usgs.continuous")
     assert native_ann["time"].to_list() == [datetime(2024, 1, 2, 5, 0)]
     assert native_ann["time_zone"].to_list() == ["-05:00"]
-    utc_ann = rr.annotations(utc_cont, schema="usgs_nwis.continuous")
+    utc_ann = rr.annotations(utc_cont, schema="us_usgs.continuous")
     assert utc_ann["time"].to_list() == [datetime(2024, 1, 2, 10, 0)]
     assert utc_ann["time_zone"].to_list() == ["+00:00"]
 
@@ -307,7 +307,7 @@ def test_public_usgs_annotations_workflows_utc_pick_mixed_bundle_and_store(monke
     daily_res = rr.fetch(daily_sel, start="2024-01-01", end="2024-01-04", cache="refresh", on_issue="raise")
     catalog = rr.annotations(daily_res)
     assert catalog.schema == pl.Schema(CATALOG_SCHEMA)
-    assert catalog["schema"].to_list() == ["usgs_nwis.daily", "usgs_nwis.daily"]
+    assert catalog["schema"].to_list() == ["us_usgs.daily", "us_usgs.daily"]
     assert catalog["name"].to_list() == ["approval_status", "qualifier"]
     assert catalog["row_count"].to_list() == [2, 2]
     assert catalog["unmeasured_count"].to_list() == [0, 0]
@@ -322,8 +322,8 @@ def test_public_usgs_annotations_workflows_utc_pick_mixed_bundle_and_store(monke
 
     picked_res = rr.pick(daily_res, series_id=daily_series.series_id)
     pl_testing.assert_frame_equal(
-        rr.annotations(picked_res, schema="usgs_nwis.daily"),
-        rr.annotations(daily_res, schema="usgs_nwis.daily"),
+        rr.annotations(picked_res, schema="us_usgs.daily"),
+        rr.annotations(daily_res, schema="us_usgs.daily"),
     )
 
     # 3. Offline cache reuse & annotation-only refresh
@@ -361,19 +361,19 @@ def test_public_usgs_annotations_workflows_utc_pick_mixed_bundle_and_store(monke
     pl_testing.assert_frame_equal(restored.data, mixed_res.data)
     pl_testing.assert_frame_equal(rr.annotations(restored), rr.annotations(mixed_res))
     pl_testing.assert_frame_equal(
-        rr.annotations(restored, schema="usgs_nwis.daily"),
-        rr.annotations(mixed_res, schema="usgs_nwis.daily"),
+        rr.annotations(restored, schema="us_usgs.daily"),
+        rr.annotations(mixed_res, schema="us_usgs.daily"),
     )
     pl_testing.assert_frame_equal(
-        rr.annotations(restored, schema="usgs_nwis.continuous"),
-        rr.annotations(mixed_res, schema="usgs_nwis.continuous"),
+        rr.annotations(restored, schema="us_usgs.continuous"),
+        rr.annotations(mixed_res, schema="us_usgs.continuous"),
     )
     pl_testing.assert_frame_equal(restored.to_polars(annotations=True), mixed_res.to_polars(annotations=True))
 
 
 def test_rr_fetch_single_page_exact_duplicate_feature_deduplicates_cleanly(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
-    sel = rr.find(provider="usgs_nwis", station="02196000", quantity="discharge", statistic="mean")
+    sel = rr.find(provider="us_usgs", station="02196000", quantity="discharge", statistic="mean")
     daily_series = sel.series[0]
     daily_sel = rr.pick(sel, series_id=daily_series.series_id)
 
@@ -405,7 +405,7 @@ def test_rr_fetch_single_page_exact_duplicate_feature_deduplicates_cleanly(monke
     result = rr.fetch(daily_sel, start="2024-01-01", end="2024-01-04", cache="bypass", on_issue="raise")
     assert result.data.height == 1
     assert not result.issues
-    ann = rr.annotations(result, schema="usgs_nwis.daily")
+    ann = rr.annotations(result, schema="us_usgs.daily")
     assert ann.height == 1
     assert ann["approval_status"].to_list() == ["Approved"]
     assert ann["qualifier"].to_list() == [["Ice"]]
@@ -416,7 +416,7 @@ def test_rr_fetch_single_page_exact_duplicate_feature_deduplicates_cleanly(monke
 
 def test_rr_fetch_single_page_conflicting_annotation_isolates_only_offending_series(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
-    sel = rr.find(provider="usgs_nwis", station="02196000", quantity="discharge", statistic="mean")
+    sel = rr.find(provider="us_usgs", station="02196000", quantity="discharge", statistic="mean")
     assert len(sel.series) >= 2
     bad_series, good_series = sel.series[0], sel.series[1]
 
@@ -464,7 +464,7 @@ def test_rr_fetch_single_page_conflicting_annotation_isolates_only_offending_ser
     monkeypatch.setattr(discovery, "HttpClient", BroadPageTransport)
     result = rr.fetch(sel, start="2024-01-01", end="2024-01-04", cache="bypass", on_issue="ignore")
     assert result.data["series_id"].to_list() == [good_series.series_id]
-    ann = rr.annotations(result, schema="usgs_nwis.daily")
+    ann = rr.annotations(result, schema="us_usgs.daily")
     assert ann["series_id"].to_list() == [good_series.series_id]
     assert ann["approval_status"].to_list() == ["Approved"]
     assert ann["qualifier"].to_list() == [["Ice"]]

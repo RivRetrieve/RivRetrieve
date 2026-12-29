@@ -77,7 +77,7 @@ def test_offline_public_api_mixed_scope(monkeypatch: pytest.MonkeyPatch) -> None
     def forbidden(*args: object, **kwargs: object) -> None:
         raise AssertionError("metadata must stay offline")
 
-    selected = rr.pick(rr.find(), provider=["ca_eccc", "usgs_nwis"], station=["02GA010", "07374000"])
+    selected = rr.pick(rr.find(), provider=["ca_eccc", "us_usgs"], station=["02GA010", "07374000"])
     monkeypatch.setattr(socket.socket, "connect", forbidden)
     monkeypatch.setattr(discovery, "_resolve_credentials", forbidden)
     monkeypatch.setattr(discovery, "dotenv_values", forbidden)
@@ -85,13 +85,13 @@ def test_offline_public_api_mixed_scope(monkeypatch: pytest.MonkeyPatch) -> None
     core = rr.metadata(selected)
     assert core.schema == CORE_METADATA_SCHEMA
     assert core.height == 2
-    assert set(core["provider_id"]) == {"ca_eccc", "usgs_nwis"}
+    assert set(core["provider_id"]) == {"ca_eccc", "us_usgs"}
 
     by_provider = rr.metadata_by_provider(selected)
-    assert set(by_provider) == {"ca_eccc", "usgs_nwis"}
+    assert set(by_provider) == {"ca_eccc", "us_usgs"}
     assert "DRAINAGE_AREA_EFFECT" in by_provider["ca_eccc"].columns
-    assert {"contributing_drainage_area", "vertical_datum_name"} <= set(by_provider["usgs_nwis"].columns)
-    assert "source_scopes" not in by_provider["usgs_nwis"].columns
+    assert {"contributing_drainage_area", "vertical_datum_name"} <= set(by_provider["us_usgs"].columns)
+    assert "source_scopes" not in by_provider["us_usgs"].columns
 
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
@@ -116,8 +116,8 @@ def test_packaged_catalogues_are_strictly_v4_and_reject_v3(tmp_path: Path) -> No
 
 
 def test_usgs_modern_metadata_projects_only_usgs_ogc_monitoring_locations() -> None:
-    from rivretrieve._internal.providers.usgs_nwis.origins import STATION_METADATA_FIELDS
-    from rivretrieve._internal.providers.usgs_nwis.station_metadata import project_modern_station_metadata
+    from rivretrieve._internal.providers.us_usgs.origins import STATION_METADATA_FIELDS
+    from rivretrieve._internal.providers.us_usgs.station_metadata import project_modern_station_metadata
 
     retrieved = RetrievedAt(datetime(2026, 1, 1, tzinfo=UTC))
     modern_native = stamp_native_table(
@@ -206,12 +206,15 @@ def test_usgs_modern_metadata_projects_only_usgs_ogc_monitoring_locations() -> N
     assert_frame_equal(modern_native.data, before)
 
 
-@pytest.mark.parametrize("provider", ["no_nve", "ca_eccc", "usgs_nwis", "pl_imgw"])
+@pytest.mark.parametrize("provider", ["no_nve", "ca_eccc", "us_usgs", "pl_imgw"])
 def test_metadata_definitions_resolve_adopted_nonruntime_source_support(provider: str) -> None:
     from importlib import import_module
 
+    from tests._provenance import canonical_legacy_provenance
+
     origins = import_module(f"rivretrieve._internal.providers.{provider}.origins")
-    provenance = origins.build_acquisition_provenance()
+    builder = getattr(origins, "build_acquisition_provenance", None)
+    provenance = builder() if builder is not None else canonical_legacy_provenance(provider)
     direct = {
         fact: binding
         for binding in provenance.fact_bindings
@@ -347,7 +350,7 @@ def test_wave4_br_ana_ca_eccc_and_th_thaiwater_metadata_declarations() -> None:
 @pytest.mark.parametrize(
     "provider,station,field,dtype,role,raw,numeric,unit,datum",
     [
-        ("usgs_nwis", "07374000", "altitude", "Float64", "elevation", 0.0, "0.00", "feet", "NAVD88"),
+        ("us_usgs", "07374000", "altitude", "Float64", "elevation", 0.0, "0.00", "feet", "NAVD88"),
         (
             "ba_fhmzbih",
             "4024",

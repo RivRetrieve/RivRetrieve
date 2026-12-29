@@ -179,30 +179,29 @@ for the runtime and catalogue boundaries.
 
 ## Publish a USGS catalogue
 
-USGS discovery builds from complete modern time-series metadata and explicitly
-selected monitoring-location recordings. Supply `--modern-metadata`,
-`--monitoring-locations` (the archive's `locations.json`),
-`--retention-manifest`, `--baseline-locations`, `--baseline-sha256`, and
-`--evidence-root`. The retention declaration has `schema_version: 2`,
-`historical_sources` and agency-qualified `retained_station_ids`. Each historical
-source names a `consumer_directory` relative to the evidence root and its exact
-`series_ids`. Each series must resolve in its assigned source without overlapping
-current metadata. Original source acquisitions remain distinct.
+The `us_usgs` provider publishes from USGS Water Data for the Nation (WDFN)
+time-series metadata, selected monitoring-location recordings, the retention
+manifest (`declarations/us_usgs/retention.json`), and the recovered baseline
+location map. Preparation and publication run through the `us_usgs`
+`CatalogueBuildPlugin` CLI (`rivretrieve._internal.providers.us_usgs.generate_catalogue`)
+using `--evidence-root`, `--input-receipt`, and either `--native-only --out`
+(to produce `modern-native.parquet` for archive adoption) or `--build-inputs
+--out` (to publish the certified catalogue).
 
-Use `--native-out` to prepare the derived modern station table for archive
-adoption. It preserves modern names and WGS84 geometry; null geometry remains
-unknown. This table is a transformation of retained responses, not an original
-publisher table. Preparation and publication are separate operations.
+The retention declaration has `schema_version: 2`, `historical_sources`, and
+agency-qualified `retained_station_ids`. Each historical source names a
+`consumer_directory` relative to the evidence root and its exact `series_ids`.
+Each series must resolve in its assigned source without overlapping current
+metadata, keeping original source acquisitions distinct.
 
-Publication uses `--out`, `--native`, `--legacy-native`, `--build-inputs`,
-`--acquisition-provenance` and `--evidence-root`, in addition to the discovery
-inputs above. The publisher verifies the adopted modern and legacy byte
-identities, then compares the rebuilt modern projection with the adopted table.
-Legacy sitefile rows enrich matching agency-qualified identities with areas and
-USGS-issued elevations. They do not determine modern station availability.
-Historical NWIS series claims remain separate from executable modern series.
+The derived modern station table (`modern-native.parquet`) preserves WDFN
+monitoring-location names, coordinates, and curated metadata columns; missing
+geometry remains `crs="unknown"`. Publication verifies the adopted modern native
+table byte identity and compares the rebuilt modern projection against the
+adopted table before writing the packaged catalogue, station metadata, and
+Croissant descriptor.
 
-Library callers of `write_catalogue` supply the same reviewed graph, build inputs,
-modern `native_table` and separate `legacy_table`. They must pass verified inputs.
-Historical acquisitions and descriptors remain historical; retention does not
-assert current publication or observation availability.
+Library callers of `write_catalogue` supply the reviewed provenance graph,
+adopted `build_inputs`, and verified modern `native_table`. Historical
+acquisitions and descriptors remain historical; retention does not assert
+current publication or observation availability.

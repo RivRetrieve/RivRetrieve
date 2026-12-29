@@ -11,6 +11,8 @@ from rivretrieve._internal.catalogues.native import NativeTable
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField, build_station_metadata_v4
 from rivretrieve._internal.issues import FatalContractError
 
+from .plugin import PROVIDER_ID
+
 
 def project_modern_station_metadata(
     modern_native: NativeTable,
@@ -25,4 +27,6 @@ def project_modern_station_metadata(
     matched = modern_native.data.join(stations.select("station_id"), on="station_id", how="semi")
     if matched.filter(pl.col("agency_code").is_null() | (pl.col("agency_code") != "USGS")).height:
         raise FatalContractError("USGS modern station metadata permits only USGS agency_code records")
-    return build_station_metadata_v4("usgs_nwis", modern_native, stations, Field(NativeColumn("station_id")), fields)
+    return build_station_metadata_v4(
+        str(PROVIDER_ID), modern_native, stations, Field(NativeColumn("station_id")), fields
+    )

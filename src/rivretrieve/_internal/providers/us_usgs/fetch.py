@@ -25,12 +25,7 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.page_acquisition import PageAcquisition
-from rivretrieve._internal.primitives import ProductId, ProviderId
-from rivretrieve._internal.providers.usgs_nwis.config import (
-    UsgsNwisBatchCoordinates,
-    UsgsNwisSourceCoordinates,
-)
-from rivretrieve._internal.providers.usgs_nwis.parse import interpret_batch_page, interpret_page
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.request_planning import (
     BatchPageStep,
     BatchPaginationSpec,
@@ -63,6 +58,13 @@ from rivretrieve._internal.transport import (
     RedirectPolicy,
     TransportRequest,
 )
+
+from .config import (
+    UsUsgsBatchCoordinates,
+    UsUsgsSourceCoordinates,
+)
+from .parse import interpret_batch_page, interpret_page
+from .plugin import PROVIDER_ID, SERVICE_ID
 
 _BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/"
 _PAGE_LIMIT = 50_000
@@ -162,14 +164,14 @@ def _pack_row_budgeted_batches(
 
     def _estimate_url(candidate: tuple[_ChainTarget, ...]) -> int:
         if len(candidate) == 1:
-            coords: UsgsNwisSourceCoordinates | UsgsNwisBatchCoordinates = UsgsNwisSourceCoordinates(
+            coords: UsUsgsSourceCoordinates | UsUsgsBatchCoordinates = UsUsgsSourceCoordinates(
                 endpoint=endpoint,
                 parameter_code=parameter_code,
                 statistic_code=statistic_code,
                 monitoring_location_id=candidate[0].location,
             )
         else:
-            coords = UsgsNwisBatchCoordinates(
+            coords = UsUsgsBatchCoordinates(
                 endpoint=endpoint,
                 parameter_code=parameter_code,
                 statistic_code=statistic_code,
@@ -185,7 +187,7 @@ def _pack_row_budgeted_batches(
     return packed
 
 
-class UsgsNwisRequestPlanner:
+class UsUsgsRequestPlanner:
     """Plan row-budgeted multi-station and paginated USGS Water Data requests."""
 
     def __init__(self, monitoring_locations: Mapping[str, str]) -> None:
@@ -209,7 +211,7 @@ class UsgsNwisRequestPlanner:
         if not needs:
             return ObservationPlan()
 
-        policy = effective_service_policy("usgs_nwis.waterdata")
+        policy = effective_service_policy(SERVICE_ID)
         batch_size = (
             policy.batch_size if (policy is not None and policy.batch_size is not None) else _DEFAULT_BATCH_SIZE
         )
@@ -328,11 +330,11 @@ class UsgsNwisRequestPlanner:
             first = batch[0]
             base_coords = _coordinates(first.need.product, config)
             if len(batch) == 1:
-                req_coords: UsgsNwisSourceCoordinates | UsgsNwisBatchCoordinates = replace(
+                req_coords: UsUsgsSourceCoordinates | UsUsgsBatchCoordinates = replace(
                     base_coords, monitoring_location_id=first.location
                 )
             else:
-                req_coords = UsgsNwisBatchCoordinates(
+                req_coords = UsUsgsBatchCoordinates(
                     endpoint=base_coords.endpoint,
                     parameter_code=base_coords.parameter_code,
                     statistic_code=base_coords.statistic_code,
@@ -674,7 +676,7 @@ class UsgsNwisRequestPlanner:
                     acquisition_axis=first.window.axis,
                     access_context=f"usgs:{first.selector}" if first.selector is not None else "default",
                     failure_targets=failure_targets,
-                    service_id="usgs_nwis.waterdata",
+                    service_id=SERVICE_ID,
                     pagination=spec,
                 )
             )
@@ -765,18 +767,18 @@ class UsgsNwisRequestPlanner:
         return ObservationPlan(requests=tuple(requests), finalize=_finalize_plan)
 
 
-def _coordinates(product: ProductId, config: ProviderConfig) -> UsgsNwisSourceCoordinates:
+def _coordinates(product: ProductId, config: ProviderConfig) -> UsUsgsSourceCoordinates:
     try:
         coordinates = config.products[product].coordinates.value
     except KeyError as error:
-        raise FatalContractError(f"usgs_nwis product is absent from provider config: {product}") from error
-    if not isinstance(coordinates, UsgsNwisSourceCoordinates):
-        raise FatalContractError(f"usgs_nwis product has invalid source coordinates: {product}")
+        raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product}") from error
+    if not isinstance(coordinates, UsUsgsSourceCoordinates):
+        raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product}")
     return coordinates
 
 
 def _request(
-    coordinates: UsgsNwisSourceCoordinates | UsgsNwisBatchCoordinates,
+    coordinates: UsUsgsSourceCoordinates | UsUsgsBatchCoordinates,
     window: RenderedWindow,
     selector: str | None,
     *,
@@ -784,7 +786,7 @@ def _request(
 ) -> TransportRequest:
     if window.stop is None:
         raise FatalContractError("USGS requests require closed rendered bounds")
-    if isinstance(coordinates, UsgsNwisBatchCoordinates):
+    if isinstance(coordinates, UsUsgsBatchCoordinates):
         location_param: str | None = ",".join(loc for _station, loc in coordinates.monitoring_locations)
     else:
         location_param = coordinates.monitoring_location_id
@@ -859,6 +861,6 @@ def _issue(station: str, product: ProductId, reason: str, series_id: str | None 
         severity="error",
         code="source.acquisition_incomplete",
         message=reason,
-        provider_id=ProviderId("usgs_nwis"),
+        provider_id=PROVIDER_ID,
         details={"station_id": station, "product_id": product, "series_id": series_id},
     )

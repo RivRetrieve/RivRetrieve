@@ -20,14 +20,8 @@ from pydantic import ValidationError
 
 from rivretrieve._internal.engine import Payload, ProviderConfig, ZoneValue
 from rivretrieve._internal.issues import FatalContractError, Issue
-from rivretrieve._internal.primitives import ProductId, ProviderId
+from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.provider_series import build_rows_frame
-from rivretrieve._internal.providers.usgs_nwis.annotations import (
-    USGS_NWIS_CONTINUOUS_SCHEMA,
-    USGS_NWIS_DAILY_SCHEMA,
-)
-from rivretrieve._internal.providers.usgs_nwis.config import UsgsNwisBatchCoordinates, UsgsNwisSourceCoordinates
-from rivretrieve._internal.providers.usgs_nwis.metadata import NAMESPACE, source_series
 from rivretrieve._internal.source_annotations import (
     AnnotationBundle,
     AnnotationSchema,
@@ -42,6 +36,14 @@ from rivretrieve._internal.source_series import (
     SourceSeries,
     stable_id,
 )
+
+from .annotations import (
+    US_USGS_CONTINUOUS_SCHEMA,
+    US_USGS_DAILY_SCHEMA,
+)
+from .config import UsUsgsBatchCoordinates, UsUsgsSourceCoordinates
+from .metadata import NAMESPACE, source_series
+from .plugin import PROVIDER_ID
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _TIMESTAMP = re.compile(
@@ -132,7 +134,7 @@ def _next_href_from_document(document: Mapping[str, Any]) -> str | None:
 class _PairAccum:
     station: str
     product: ProductId
-    coordinates: UsgsNwisSourceCoordinates
+    coordinates: UsUsgsSourceCoordinates
     location: str
     payload: Payload
     window: SeriesWindow
@@ -166,7 +168,7 @@ class _PairAccum:
         cls,
         station: str,
         product: ProductId,
-        coordinates: UsgsNwisSourceCoordinates,
+        coordinates: UsUsgsSourceCoordinates,
         payload: Payload,
         content_hash: str,
     ) -> _PairAccum:
@@ -186,7 +188,7 @@ class _PairAccum:
             window.model_dump_json(),
         )
         daily = coordinates.endpoint == "daily"
-        schema = USGS_NWIS_DAILY_SCHEMA if daily else USGS_NWIS_CONTINUOUS_SCHEMA
+        schema = US_USGS_DAILY_SCHEMA if daily else US_USGS_CONTINUOUS_SCHEMA
         known: dict[str, SourceSeries] = {}
         for item in payload.known_series:
             known.setdefault(item.series_id, item)
@@ -227,7 +229,7 @@ def _decode_feature_into_accum(
         if isinstance(raw_identifier, str) and raw_identifier.strip():
             sid = acc.raw_id_to_sid.get(raw_identifier)
             if sid is None:
-                sid = stable_id("usgs_nwis", acc.station, NAMESPACE, raw_identifier)
+                sid = stable_id(str(PROVIDER_ID), acc.station, NAMESPACE, raw_identifier)
                 acc.raw_id_to_sid[raw_identifier] = sid
 
         raw_loc = properties.get("monitoring_location_id")
@@ -389,7 +391,7 @@ def _finalize_accum(acc: _PairAccum) -> ParsedSeries:
                     severity="warning",
                     code="unsupported_source_series",
                     message=reason,
-                    provider_id=ProviderId("usgs_nwis"),
+                    provider_id=PROVIDER_ID,
                     details={"station_id": acc.station, "product_id": acc.product, "series_id": sid},
                 )
             )
@@ -482,14 +484,14 @@ def _decode_document(
 
 def _validated_product_route(
     product: ProductId,
-    coordinates: UsgsNwisSourceCoordinates | UsgsNwisBatchCoordinates,
+    coordinates: UsUsgsSourceCoordinates | UsUsgsBatchCoordinates,
     provider_config: ProviderConfig,
 ) -> None:
     try:
         configured = provider_config.products[product].coordinates.value
     except KeyError as error:
         raise FatalContractError(f"USGS product is absent from provider configuration: {product}") from error
-    if not isinstance(configured, UsgsNwisSourceCoordinates):
+    if not isinstance(configured, UsUsgsSourceCoordinates):
         raise FatalContractError("USGS payload has invalid source coordinates")
     if (coordinates.endpoint, coordinates.parameter_code, coordinates.statistic_code) != (
         configured.endpoint,
@@ -510,7 +512,7 @@ def interpret_page(
         raise FatalContractError("USGS payload requires exactly one station-product pair")
     station, product = payload.station_products[0]
     coordinates = payload.source_coordinates.value
-    if not isinstance(coordinates, UsgsNwisSourceCoordinates):
+    if not isinstance(coordinates, UsUsgsSourceCoordinates):
         raise FatalContractError("USGS payload has invalid source coordinates")
     _validated_product_route(product, coordinates, provider_config)
     content_hash = hashlib.sha256(payload.content).hexdigest()
@@ -542,8 +544,8 @@ def interpret_batch_page(
 ) -> UsgsBatchPageInterpretation:
     """Decode one multi-station USGS GeoJSON page in a single pass keyed by pair."""
     coordinates = payload.source_coordinates.value
-    if not isinstance(coordinates, UsgsNwisBatchCoordinates):
-        raise FatalContractError("USGS batched page requires UsgsNwisBatchCoordinates")
+    if not isinstance(coordinates, UsUsgsBatchCoordinates):
+        raise FatalContractError("USGS batched page requires UsUsgsBatchCoordinates")
     station_to_location = dict(coordinates.monitoring_locations)
     batch_locations = set(station_to_location.values())
     content_hash = hashlib.sha256(payload.content).hexdigest()
@@ -556,7 +558,7 @@ def interpret_batch_page(
         location = station_to_location.get(station)
         if not location:
             raise FatalContractError("USGS payload lacks its resolved source monitoring location")
-        pair_coords = UsgsNwisSourceCoordinates(
+        pair_coords = UsUsgsSourceCoordinates(
             endpoint=coordinates.endpoint,
             parameter_code=coordinates.parameter_code,
             statistic_code=coordinates.statistic_code,
@@ -613,7 +615,7 @@ def interpret_batch_page(
 
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
     """Parse one exact publisher page; acquisition establishes chain completeness."""
-    if isinstance(payload.source_coordinates.value, UsgsNwisBatchCoordinates):
+    if isinstance(payload.source_coordinates.value, UsUsgsBatchCoordinates):
         if len(payload.station_products) != 1:
             raise FatalContractError("USGS parse requires a narrowed single station-product payload")
         pair_key = payload.station_products[0]
