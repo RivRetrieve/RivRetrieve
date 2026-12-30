@@ -70,15 +70,15 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "197de58b541a74a943d674fe2fe22525e5bcb8fe16b5d21a75e85a2bc6a00c28",
-      "contentSize": "17818 B"
+      "sha256": "7d427cbc1972a8b7ba56a7c52f16669e584a13b0a0e9dde9dc3d2e0746e6638b",
+      "contentSize": "17815 B"
     },
     {
       "@id": "provenance.json",
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "cd1b4306f5890ff2a464c411e451cd965d5ffea4c141af1ccb23cb67719c6c55",
+      "sha256": "74da36779c6439e1b3f792af68a894dc3bf37cab5658e88c8c9de08231747304",
       "contentSize": "47143 B"
     },
     {
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "80c150f81be7529b72fabff14bdcf16a423e01b7b5d57df4b19d4eb29ad29a1a",
+      "sha256": "182fcd34f28e473dcde478874f3c8e81a6e938b47d933848b20ec8f8db13815e",
       "contentSize": "118 B"
     },
     {
@@ -166,8 +166,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "metadata_fields.json",
       "encodingFormat": "application/json",
-      "sha256": "0edf3a21376a06f7d53e641325003fef92671423bca6b72078a4b0dcaa639f66",
-      "contentSize": "8853 B"
+      "sha256": "e12f2b63002cbd11df637090bdd28f7092b23dc5173c06e0915fbaec3ed5a13c",
+      "contentSize": "9105 B"
     }
   ],
   "recordSet": [
@@ -1245,7 +1245,7 @@
           }
         }
       ],
-      "description": "Station metadata from Vlaamse Milieumaatschappij (VMM) via Waterinfo.be (https://vmm.vlaanderen.be/disclaimer; Modellicentie voor gratis hergebruik Vlaanderen v1.0). Curated non-PII station-and-basin discovery attributes from KiWIS getStationList (datasource=1) are retained verbatim (including multi-owner dataowner and site_no classifications); personal contact details, street addresses, telemetry/alarm thresholds, and sparse elevations (populated on 3 stations) are withheld. Attribution: Bij hergebruik van de data vermeld je steeds als bron de VMM-website (https://waterinfo.vlaanderen.be)."
+      "description": "Station metadata from Vlaamse Milieumaatschappij (VMM) via Waterinfo.be (https://vmm.vlaanderen.be/disclaimer; Modellicentie voor gratis hergebruik Vlaanderen v1.0). Curated non-PII station-and-basin discovery attributes from KiWIS getStationList (datasource=1, snapshot 2026-12-30) are retained verbatim (including multi-owner dataowner and site_no classifications, and CATCHMENT_SIZE values including 100x hectare-magnitude entries on legacy HIS_* and three active stations); personal contact details, street addresses, telemetry/alarm thresholds, and sparse elevations (populated on 3 stations) are withheld. Attribution: Bij hergebruik van de data vermeld je steeds als bron de VMM-website (https://waterinfo.vlaanderen.be)."
     },
     {
       "@id": "provenance_facts",
