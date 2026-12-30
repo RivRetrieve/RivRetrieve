@@ -124,12 +124,15 @@ glitches on `2301` *Riegel-Pumpwerksteg* and `47540` *Stefansweiler Mühle* in
   - **`2/255`** active stations — `1118` (*Königsbronn*, *Leerausbach*) and
     `1462` (*Wendlingen-Kläranlage*, *Neckar*) — carry literal placeholder North
     Pole coordinates `(0.0, 90.0)` in UDO 4.0 KML (while both actively report
-    `Q` and `W` on `tagesaktuelle-werte`). Retain both stations and map
-    `(0.0, 90.0)` to `latitude=None`, `longitude=None`, `crs="unknown"` via
-    shared `ConstantCrsConversion(..., crs="EPSG:4326", on_missing="unknown")`
-    (matching `de_pegelonline`'s mixed `EPSG:4326` / `unknown` pattern; never
-    emit `(0.0, 90.0)` as real WGS84 coordinates and never import third-party or
-    NIWIS coordinates).
+    `Q` and `W` on `tagesaktuelle-werte`). Retain both stations; during offline
+    `--native-only` materialization into `native.parquet`, null the `(0.0, 90.0)`
+    placeholder pair to `latitude=None`, `longitude=None` so `origins.py` maps
+    `latitude` / `longitude` directly and derives `crs="unknown"` via shared
+    `ConstantCrsConversion(..., coordinate_columns=(NativeColumn("longitude"),
+    NativeColumn("latitude")), crs="EPSG:4326", on_missing="unknown",
+    require_complete_pair=True)` (matching `de_pegelonline`'s mixed `EPSG:4326`
+    / `unknown` pattern; never emit `(0.0, 90.0)` as real WGS84 coordinates and
+    never import third-party or NIWIS coordinates).
 - **Format v4 station metadata (`STATION_METADATA_FIELDS` in `origins.py` +
   `declarations/de_bw/station_metadata.json`):**
   - Declare the two verified core columns directly in `origins.py` (omitting a
@@ -158,17 +161,24 @@ glitches on `2301` *Riegel-Pumpwerksteg* and `47540` *Stefansweiler Mühle* in
   - Declare `4` products matching Step 1's two stateless UDO 4.0 `EXPORTVIEWS`
     routes × two quantities:
     - `daily_discharge` (`landespegel-bw-tagesmittelwert`, `parameter-id=1`,
-      `observed_property="discharge"`, unit `"m3/s"`),
+      `observed_property="discharge"`, native `source_unit="m³/s"` → canonical
+      unit `"m3/s"`),
     - `daily_stage` (`landespegel-bw-tagesmittelwert`, `parameter-id=2`,
-      `observed_property="stage"`, unit `"m"`),
+      `observed_property="stage"`, native `source_unit="cm"` → canonical unit
+      `"m"`),
     - `15min_discharge` (`landespegel-bw-tagesaktuelle-werte`, `parameter-id=1`,
-      `observed_property="discharge"`, unit `"m3/s"`),
+      `observed_property="discharge"`, native `source_unit="m³/s"` → canonical
+      unit `"m3/s"`),
     - `15min_stage` (`landespegel-bw-tagesaktuelle-werte`, `parameter-id=2`,
-      `observed_property="stage"`, unit `"m"`).
-  - Keep unestablished Step 3 semantic fields (`frequency` / `statistic` /
-    `period_type` / `period_anchor` / `time_zone` / `vertical_reference` /
-    `vertical_datum` / `day_definition` where not yet formally proven in Step 3)
-    honestly conservative (`"unknown"` / `NOT_ESTABLISHED`), supplying
+      `observed_property="stage"`, native `source_unit="cm"` → canonical unit
+      `"m"`).
+  - Populate `quantity` and `source_unit` (witnessed in Step 1 `EXPORTVIEWS`
+    responses) in Step 2 `PhysicalFacts`, while keeping unestablished Step 3
+    `PhysicalFacts` fields (`frequency`, `statistic`, `temporal_support`,
+    `timestamp_anchor`, `time_zone`, `vertical_reference`, `vertical_datum`,
+    `day_definition`) and the corresponding `products.parquet` columns
+    (`frequency`, `statistic`, `period_type`, `period_anchor`) honestly
+    conservative (`NOT_ESTABLISHED` / `"unknown"`), supplying
     `BuiltCatalogue.source_descriptions` directly in Step 2 (without premature
     `config.py`) and updating them in Step 3 (`#1687`).
   - Populate `station_products.parquet` (`255 × 4 = 1,020` rows) honestly:
@@ -260,8 +270,12 @@ glitches on `2301` *Riegel-Pumpwerksteg* and `47540` *Stefansweiler Mühle* in
      `available` / `14` `unknown` for 15-min `Q`; `249` `available` / `6`
      `unknown` for 15-min `W`), catalogue discovery (`rr.find(provider="de_bw", ...)`),
      and `rr.metadata_fields("de_bw")`, and update existing all-provider test
-     registries (`tests/test_package.py`, `tests/test_station_metadata_areas.py`,
-     `tests/test_catalogue_evidence.py`) for `de_bw`.
+     registries and `43` → `44` provider-count assertions for `de_bw` across:
+     `tests/test_package.py`, `tests/test_station_metadata_areas.py`,
+     `tests/test_catalogue_evidence.py` (both v2-legacy exclusion sets),
+     `tests/test_catalogue_origin_certification.py` (`_expected_declarations()`
+     and `_assert_reviewed_crs()`), `tests/test_catalogue_lazy_pushdown.py`,
+     `tests/test_frequency.py`, and `tests/test_provider_service_policies.py`.
    - Verify passing `tests/test_catalogue_lazy_pushdown.py`,
      `tests/test_provider_architecture_contracts.py`, `tests/test_package.py`,
      `tests/test_station_metadata_areas.py`, `tests/test_catalogue_evidence.py`,
