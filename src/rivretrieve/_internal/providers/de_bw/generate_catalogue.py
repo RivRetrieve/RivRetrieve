@@ -400,6 +400,13 @@ def _read_selection_and_originals(
             "rips_meta_html",
             "rips_meta_csw_xml",
             "udo_workbook_html",
+            "series_daily_3329_q",
+            "series_daily_76191_q",
+            "series_daily_1137_w",
+            "series_15min_1137_w",
+            "series_daily_76170_q",
+            "series_daily_105_q_csv",
+            "series_15min_105_q_csv",
         }
     )
 
