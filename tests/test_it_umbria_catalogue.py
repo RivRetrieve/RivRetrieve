@@ -443,27 +443,53 @@ def test_read_catalogue_sources_verifies_native_parity_and_notelegali_statements
             {
                 "kind": "portata_storico_daily_zip",
                 "body": p_rel,
-                "recording": _rec("r-portata", p_rel, "https://dati.regione.umbria.it/p.zip", "application/zip", "2026-12-30T13:40:06+00:00"),
+                "recording": _rec(
+                    "r-portata",
+                    p_rel,
+                    "https://dati.regione.umbria.it/p.zip",
+                    "application/zip",
+                    "2026-12-30T13:40:06+00:00",
+                ),
             },
             {
                 "kind": "livello_storico_daily_zip",
                 "body": l_rel,
-                "recording": _rec("r-livello", l_rel, "https://dati.regione.umbria.it/l.zip", "application/zip", "2026-12-30T13:40:07+00:00"),
+                "recording": _rec(
+                    "r-livello",
+                    l_rel,
+                    "https://dati.regione.umbria.it/l.zip",
+                    "application/zip",
+                    "2026-12-30T13:40:07+00:00",
+                ),
             },
             {
                 "kind": "elenco_stazioni",
                 "body": e_rel,
-                "recording": _rec("r-elenco", e_rel, "https://dati.regione.umbria.it/e.csv", "text/csv", "2026-12-30T13:40:04+00:00"),
+                "recording": _rec(
+                    "r-elenco", e_rel, "https://dati.regione.umbria.it/e.csv", "text/csv", "2026-12-30T13:40:04+00:00"
+                ),
             },
             {
                 "kind": "terms_notelegali",
                 "body": n_rel,
-                "recording": _rec("r-terms", n_rel, "https://dati.regione.umbria.it/notelegali/", "text/html", "2026-12-30T13:39:57+00:00"),
+                "recording": _rec(
+                    "r-terms",
+                    n_rel,
+                    "https://dati.regione.umbria.it/notelegali/",
+                    "text/html",
+                    "2026-12-30T13:39:57+00:00",
+                ),
             },
             {
                 "kind": "sir_stazioni_meteo_rdf",
                 "body": r_rel,
-                "recording": _rec("r-rdf", r_rel, "https://dati.regione.umbria.it/s.rdf", "application/rdf+xml", "2026-12-30T14:34:28+00:00"),
+                "recording": _rec(
+                    "r-rdf",
+                    r_rel,
+                    "https://dati.regione.umbria.it/s.rdf",
+                    "application/rdf+xml",
+                    "2026-12-30T14:34:28+00:00",
+                ),
             },
         ],
         "publication_acquisitions": [

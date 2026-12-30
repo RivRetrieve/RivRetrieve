@@ -75,8 +75,8 @@ __all__ = [
 # 3 Lake Trasimeno gauges, 1 hydroelectric diversion canal/tunnel, 1 flood-retention basin.
 EXCLUDED_NON_RIVER_IDS: frozenset[str] = frozenset(
     {
-        "74200",   # Polvese 1 (Isola Polvese pier, Lake Trasimeno)
-        "75000",   # S.Savino (Lake Trasimeno shoreline)
+        "74200",  # Polvese 1 (Isola Polvese pier, Lake Trasimeno)
+        "75000",  # S.Savino (Lake Trasimeno shoreline)
         "485300",  # Monte del Lago (Lake Trasimeno shoreline)
         "151800",  # Canale Medio Nera (hydroelectric diversion canal/tunnel)
         "407200",  # Cassa Molino di Bagni (flood-retention basin)
@@ -141,9 +141,7 @@ def _parse_finite_float(raw: str, *, label: str) -> float:
     return value
 
 
-def _extract_zip_stations(
-    zip_bytes: bytes, *, label: str
-) -> dict[str, tuple[str, str, float, float]]:
+def _extract_zip_stations(zip_bytes: bytes, *, label: str) -> dict[str, tuple[str, str, float, float]]:
     rows = _read_single_csv_from_zip(zip_bytes, label=label)
     stations: dict[str, tuple[str, str, float, float]] = {}
     for row in rows:
@@ -157,9 +155,7 @@ def _extract_zip_stations(
         entry = (name, comune, lat, lon)
         existing = stations.get(sid)
         if existing is not None and existing != entry:
-            raise FatalContractError(
-                f"{label}: conflicting station metadata for {sid!r}: {existing!r} vs {entry!r}"
-            )
+            raise FatalContractError(f"{label}: conflicting station metadata for {sid!r}: {existing!r} vs {entry!r}")
         stations[sid] = entry
     return stations
 
@@ -185,25 +181,21 @@ def station_native_table(
     *,
     retrieved_at: RetrievedAt,
 ) -> NativeTable:
-    """Build the deterministic Step 2 native table from verified daily storico ZIPs and Elenco Stazioni."""
+    """Build the deterministic ``it_umbria`` native table from verified daily storico ZIPs and Elenco Stazioni."""
     portata_stations = _extract_zip_stations(portata_zip_bytes, label="portata_storico")
     livello_stations = _extract_zip_stations(livello_zip_bytes, label="livello_storico")
     elenco_by_id = _parse_elenco_stazioni(elenco_stazioni_bytes)
 
-    all_ids = set(portata_stations) | set(livello_stations)
-    for sid in sorted(all_ids, key=int):
-        if (
-            sid in portata_stations
-            and sid in livello_stations
-            and portata_stations[sid] != livello_stations[sid]
-        ):
+    sorted_ids = sorted(set(portata_stations) | set(livello_stations), key=lambda item: int(item))
+    for sid in sorted_ids:
+        if sid in portata_stations and sid in livello_stations and portata_stations[sid] != livello_stations[sid]:
             raise FatalContractError(
                 f"it_umbria station {sid!r} disagrees between portata and livello ZIPs: "
                 f"{portata_stations[sid]!r} vs {livello_stations[sid]!r}"
             )
 
     kept_rows: list[dict[str, object]] = []
-    for sid in sorted(all_ids, key=int):
+    for sid in sorted_ids:
         if sid in EXCLUDED_NON_RIVER_IDS:
             if sid in portata_stations:
                 raise FatalContractError(f"Excluded non-river station {sid!r} unexpectedly has discharge")
@@ -402,12 +394,7 @@ def _read_selection_and_originals(
         elif kind not in allowed_support_kinds:
             raise FatalContractError(f"Unsupported it_umbria capture kind {kind!r}")
 
-    if (
-        retrieved_at is None
-        or portata_zip_bytes is None
-        or livello_zip_bytes is None
-        or elenco_stazioni_bytes is None
-    ):
+    if retrieved_at is None or portata_zip_bytes is None or livello_zip_bytes is None or elenco_stazioni_bytes is None:
         raise FatalContractError("it_umbria selection missing required storico ZIP or Elenco Stazioni captures")
 
     native = station_native_table(

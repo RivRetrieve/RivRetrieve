@@ -46,12 +46,8 @@ VERIFIED_TERMS = (
     "seguente indirizzo: https://creativecommons.org/licenses/by/4.0/legalcode.it."
 )
 
-PORTATA_DATASET_URL = (
-    "https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-portata-storico"
-)
-LIVELLO_DATASET_URL = (
-    "https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico"
-)
+PORTATA_DATASET_URL = "https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-portata-storico"
+LIVELLO_DATASET_URL = "https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico"
 STAZIONI_DATASET_URL = "https://dati.regione.umbria.it/dataset/sir_stazioni_meteo"
 
 _LAT_COL = NativeColumn("LATITUDINE")
