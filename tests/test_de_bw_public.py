@@ -116,7 +116,7 @@ def test_public_fetch_all_four_products_conversion_sentinels_negatives_to_utc_an
 
     def _handler(key: tuple[str, str, str], _call_no: int) -> tuple[int, bytes, datetime]:
         url, sid, pid = key
-        if url.endswith("/landespegel-bw-tagesmittelwert") and sid == "105" and pid == "1":
+        if url == f"{BASE_URL}/landespegel-bw-tagesmittelwert" and sid == "105" and pid == "1":
             return (
                 200,
                 _daily_bytes(
@@ -131,7 +131,7 @@ def test_public_fetch_all_four_products_conversion_sentinels_negatives_to_utc_an
                 ),
                 today_q["ret"],
             )
-        if url.endswith("/landespegel-bw-tagesmittelwert") and sid == "1137" and pid == "2":
+        if url == f"{BASE_URL}/landespegel-bw-tagesmittelwert" and sid == "1137" and pid == "2":
             return (
                 200,
                 _daily_bytes(
@@ -146,7 +146,7 @@ def test_public_fetch_all_four_products_conversion_sentinels_negatives_to_utc_an
                 ),
                 retrieved_at,
             )
-        if url.endswith("/landespegel-bw-tagesaktuelle-werte") and sid == "105" and pid == "1":
+        if url == f"{BASE_URL}/landespegel-bw-tagesaktuelle-werte" and sid == "105" and pid == "1":
             return (
                 200,
                 _subdaily_bytes(
@@ -155,11 +155,12 @@ def test_public_fetch_all_four_products_conversion_sentinels_negatives_to_utc_an
                         ("26.12.2026 00:00", "7,33"),
                         ("26.12.2026 00:15", "-999"),
                         ("26.12.2026 00:30", "7,22"),
+                        ("26.12.2026 00:45", "- 0,006"),
                     ],
                 ),
                 retrieved_at,
             )
-        if url.endswith("/landespegel-bw-tagesaktuelle-werte") and sid == "1137" and pid == "2":
+        if url == f"{BASE_URL}/landespegel-bw-tagesaktuelle-werte" and sid == "1137" and pid == "2":
             return (
                 200,
                 _subdaily_bytes(
@@ -178,9 +179,21 @@ def test_public_fetch_all_four_products_conversion_sentinels_negatives_to_utc_an
     transport = _StubHttpClient(_handler)
     monkeypatch.setattr(discovery, "HttpClient", lambda: transport)
 
-    # 1. Fetch all four products across 105 (Q) and 1137 (W)
+    # 1. Inspect metadata/series and fetch all four products across 105 (Q) and 1137 (W)
     sel_105 = rr.find(provider="de_bw", station="105", quantity="discharge")
     sel_1137 = rr.find(provider="de_bw", station="1137", quantity="stage")
+    meta_105 = rr.metadata(sel_105)
+    assert meta_105["station_id"].to_list() == ["105"]
+    assert meta_105["station_name"].to_list() == ["Kirchen-Hausen"]
+    series_105 = rr.series(sel_105).sort("product_id")
+    assert series_105["product_id"].to_list() == ["15min_discharge", "daily_discharge"]
+    assert series_105["time_zone_state"].unique().to_list() == ["source_silent"]
+    assert series_105["vertical_datum_state"].unique().to_list() == ["not_established"]
+    series_1137 = rr.series(sel_1137).sort("product_id")
+    assert series_1137["product_id"].to_list() == ["15min_stage", "daily_stage"]
+    assert series_1137["time_zone_state"].unique().to_list() == ["source_silent"]
+    assert series_1137["vertical_datum_state"].unique().to_list() == ["source_silent"]
+
     res_105 = rr.fetch(sel_105, start="2026-12-25", end="2026-12-30", cache="reuse")
     res_1137 = rr.fetch(sel_1137, start="2026-12-25", end="2026-12-28", cache="reuse")
 
@@ -201,34 +214,57 @@ def test_public_fetch_all_four_products_conversion_sentinels_negatives_to_utc_an
         datetime(2026, 12, 28, 0, 0),
         datetime(2026, 12, 30, 0, 0),
     ]
-    assert dq["value"].to_list()[0] == pytest.approx(1080.0)
-    assert dq["value"].to_list()[1] is None  # -999 sentinel preserved on timestamp
-    assert dq["value"].to_list()[2] == pytest.approx(0.946)
-    assert dq["value"].to_list()[4] == pytest.approx(7.30)
+    dq_vals = dq["value"].to_list()
+    assert dq_vals[0] == pytest.approx(1080.0)
+    assert dq_vals[1] is None  # -999 sentinel preserved on timestamp
+    assert dq_vals[2] == pytest.approx(0.946)
+    assert dq_vals[3] == pytest.approx(7.10)
+    assert dq_vals[4] == pytest.approx(7.30)
 
     q15 = res_105.data.filter(pl.col("product_id") == "15min_discharge").sort("time")
     assert q15["unit"].unique().to_list() == ["m3/s"]
-    assert q15["value"].to_list()[0] == pytest.approx(7.33)
-    assert q15["value"].to_list()[1] is None
-    assert q15["value"].to_list()[2] == pytest.approx(7.22)
+    assert q15["time"].to_list() == [
+        datetime(2026, 12, 26, 0, 0),
+        datetime(2026, 12, 26, 0, 15),
+        datetime(2026, 12, 26, 0, 30),
+        datetime(2026, 12, 26, 0, 45),
+    ]
+    q15_vals = q15["value"].to_list()
+    assert q15_vals[0] == pytest.approx(7.33)
+    assert q15_vals[1] is None
+    assert q15_vals[2] == pytest.approx(7.22)
+    assert q15_vals[3] == pytest.approx(-0.006)  # valid negative discharge preserved verbatim
 
     dw = res_1137.data.filter(pl.col("product_id") == "daily_stage").sort("time")
     assert dw["unit"].unique().to_list() == ["m"]
-    assert dw["value"].to_list()[0] == pytest.approx(-0.0379)  # -3.79 cm -> -0.0379 m
-    assert dw["value"].to_list()[1] == pytest.approx(-0.00823)  # -0.823 cm -> -0.00823 m
-    assert dw["value"].to_list()[2] is None
-    assert dw["value"].to_list()[3] == pytest.approx(0.124)
+    assert dw["time"].to_list() == [
+        datetime(2026, 12, 25, 0, 0),
+        datetime(2026, 12, 26, 0, 0),
+        datetime(2026, 12, 27, 0, 0),
+        datetime(2026, 12, 28, 0, 0),
+    ]
+    dw_vals = dw["value"].to_list()
+    assert dw_vals[0] == pytest.approx(-0.0379)  # -3.79 cm -> -0.0379 m
+    assert dw_vals[1] == pytest.approx(-0.00823)  # -0.823 cm -> -0.00823 m
+    assert dw_vals[2] is None
+    assert dw_vals[3] == pytest.approx(0.124)
 
     w15 = res_1137.data.filter(pl.col("product_id") == "15min_stage").sort("time")
     assert w15["unit"].unique().to_list() == ["m"]
+    assert w15["time"].to_list() == [
+        datetime(2026, 12, 26, 0, 0),
+        datetime(2026, 12, 26, 0, 15),
+    ]
     assert w15["value"].to_list() == pytest.approx([-0.136, -0.007])
 
-    # 2. Historical-only daily cache reuse -> 0 outbound HTTP requests
+    # 2. Historical-only daily cache reuse via rr.pick() -> identical rows with 0 outbound HTTP requests
     transport.requests.clear()
-    sel_105_daily = rr.find(provider="de_bw", station="105", quantity="discharge", frequency="P1D")
+    daily_q_series_id = series_105.filter(pl.col("product_id") == "daily_discharge")["series_id"].to_list()
+    sel_105_daily = _pick(sel_105, daily_q_series_id)
     res_hist = rr.fetch(sel_105_daily, start="2026-12-25", end="2026-12-28", cache="reuse")
     assert transport.requests == []
-    assert res_hist.data.height == 4
+    expected_hist = dq.filter(pl.col("time") <= datetime(2026, 12, 28, 0, 0))
+    assert res_hist.data.sort("time").equals(expected_hist)
 
     # 3. Mutating intraday today daily mean refreshes and replaces stale 7.30 with 7.27
     today_q["val"] = "7,27"
@@ -250,7 +286,7 @@ def test_public_fetch_rolling_15min_retention_empty_non_caching_and_partial_fail
     def _handler(key: tuple[str, str, str], _call_no: int) -> tuple[int, bytes, datetime]:
         url, sid, pid = key
         # 1. Rolling 15min_stage on 105: Dec 26 ages out on second call
-        if url.endswith("/landespegel-bw-tagesaktuelle-werte") and sid == "105" and pid == "2":
+        if url == f"{BASE_URL}/landespegel-bw-tagesaktuelle-werte" and sid == "105" and pid == "2":
             sub_calls["n"] += 1
             if sub_calls["n"] == 1:
                 return (
@@ -274,18 +310,20 @@ def test_public_fetch_rolling_15min_retention_empty_non_caching_and_partial_fail
                 datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC),
             )
         # 2. Empty HTTP 200 values: [] on 76167 daily_stage -> UNRESOLVED, never cached as EMPTY
-        if url.endswith("/landespegel-bw-tagesmittelwert") and sid == "76167" and pid == "2":
+        if url == f"{BASE_URL}/landespegel-bw-tagesmittelwert" and sid == "76167" and pid == "2":
             empty_calls["n"] += 1
             return (200, _daily_bytes(76167, [], dimension="cm"), datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC))
-        # 3. Partial-failure isolation: 105 daily_discharge succeeds while 3329 returns HTTP 500
-        if url.endswith("/landespegel-bw-tagesmittelwert") and sid == "105" and pid == "1":
+        # 3. Partial-failure isolation: 105 daily_discharge succeeds while 3329 returns HTTP 500 and 1137 returns HTTP 400
+        if url == f"{BASE_URL}/landespegel-bw-tagesmittelwert" and sid == "105" and pid == "1":
             return (
                 200,
                 _daily_bytes(105, [("25.12.2026 00:00", "7,00")]),
                 datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC),
             )
-        if url.endswith("/landespegel-bw-tagesmittelwert") and sid == "3329" and pid == "1":
+        if url == f"{BASE_URL}/landespegel-bw-tagesmittelwert" and sid == "3329" and pid == "1":
             return (500, b"Internal Server Error", datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC))
+        if url == f"{BASE_URL}/landespegel-bw-tagesmittelwert" and sid == "1137" and pid == "1":
+            return (400, b"Bad Request", datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC))
         raise AssertionError(f"Unexpected request key: {key!r}")
 
     transport = _StubHttpClient(_handler)
@@ -311,12 +349,18 @@ def test_public_fetch_rolling_15min_retention_empty_non_caching_and_partial_fail
     assert all(o.status is OutcomeStatus.UNRESOLVED for o in e1.outcomes)
     assert all(o.status is OutcomeStatus.UNRESOLVED for o in e2.outcomes)
 
-    # C. HTTP 500 on 3329 isolates while sibling 105 succeeds cleanly
-    sel_pair = rr.find(provider="de_bw", station=["105", "3329"], quantity="discharge", frequency="P1D")
-    res_pair = rr.fetch(sel_pair, start="2026-12-25", end="2026-12-25", cache="bypass", on_issue="ignore")
-    assert res_pair.data["station_id"].to_list() == ["105"]
-    assert res_pair.data["value"].to_list() == pytest.approx([7.0])
-    by_station_status = {o.station_id: o.status for o in res_pair.outcomes}
-    assert by_station_status["105"] is OutcomeStatus.SUCCESS
-    assert by_station_status["3329"] is OutcomeStatus.FAILED
-    assert any(issue.severity == "error" and issue.code == "source.request_failed" for issue in res_pair.issues)
+    # C. HTTP 400/500 on 1137/3329 isolate while sibling 105 succeeds cleanly
+    sel_trio = rr.find(provider="de_bw", station=["105", "1137", "3329"], quantity="discharge", frequency="P1D")
+    res_trio = rr.fetch(sel_trio, start="2026-12-25", end="2026-12-25", cache="bypass", on_issue="ignore")
+    assert res_trio.data["station_id"].to_list() == ["105"]
+    assert res_trio.data["time"].to_list() == [datetime(2026, 12, 25, 0, 0)]
+    assert res_trio.data["value"].to_list() == pytest.approx([7.0])
+    by_station_status = {o.station_id: o.status for o in res_trio.outcomes}
+    assert by_station_status == {
+        "105": OutcomeStatus.SUCCESS,
+        "1137": OutcomeStatus.FAILED,
+        "3329": OutcomeStatus.FAILED,
+    }
+    error_issues = [issue for issue in res_trio.issues if issue.severity == "error"]
+    assert len(error_issues) == 2
+    assert all(issue.code == "source.request_failed" for issue in error_issues)
