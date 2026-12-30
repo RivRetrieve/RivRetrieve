@@ -610,3 +610,42 @@ def test_read_catalogue_sources_verifies_native_parity_and_notelegali_statements
     tampered_bytes = (tmp_path / native_rel).read_bytes()
     with pytest.raises(FatalContractError, match="differs from selected original reconstruction"):
         read_catalogue_sources(tmp_path, selection_path=sel_rel, input_receipt=_make_receipt(tampered_bytes))
+
+
+def test_packaged_catalogue_discovery_and_metadata_fields() -> None:
+    """Verify packaged Format v4 it_umbria catalogue discovery via public API."""
+    import rivretrieve as rr
+
+    selection = rr.find(provider="it_umbria")
+    assert len(selection.locations) == 52
+    assert len(selection.series) == 285
+    product_ids = {s.product_id for s in selection.series}
+    assert product_ids == {
+        "discharge_daily_mean",
+        "discharge_daily_min",
+        "discharge_daily_max",
+        "stage_daily_mean",
+        "stage_daily_min",
+        "stage_daily_max",
+    }
+    discharge_stations = {s.station_id for s in selection.series if s.product_id == "discharge_daily_mean"}
+    stage_stations = {s.station_id for s in selection.series if s.product_id == "stage_daily_mean"}
+    assert len(discharge_stations) == 43
+    assert len(stage_stations) == 52
+    assert "74000" in discharge_stations
+    assert EXCLUDED_NON_RIVER_IDS.isdisjoint(stage_stations)
+
+    fields = rr.metadata_fields("it_umbria")
+    assert fields.filter(fields["in_extra"])["column"].to_list() == ["COMUNE", "PROVINCIA", "LOCALITA"]
+
+    core_meta = rr.metadata(selection)
+    assert core_meta.height == 52
+    assert core_meta["station_name"].null_count() == 0
+    assert core_meta["water_body_name"].null_count() == 52
+    assert core_meta["elevation_m"].null_count() == 52
+    assert core_meta["drainage_area_km2"].null_count() == 52
+
+    full_meta = rr.metadata(selection, extra=True)
+    assert full_meta["COMUNE"].null_count() == 0
+    assert full_meta["PROVINCIA"].null_count() == 1
+    assert full_meta["LOCALITA"].null_count() == 2
