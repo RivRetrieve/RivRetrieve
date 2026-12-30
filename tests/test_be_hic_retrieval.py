@@ -97,7 +97,6 @@ def test_config_window_declarations_and_planner_contracts() -> None:
             assert decl.granularity == "iso-instant"
             assert decl.size is None
 
-    # Planner skips getTimeseriesList when known_series supplies KiWIS.ts_id, and plans cmdtide Tide Number.
     planner = BeHicRequestPlanner()
     fw = _make_fetch_window(
         WindowEndpoint.from_datetime(datetime(2024, 7, 1)),
@@ -126,7 +125,6 @@ def test_config_window_declarations_and_planner_contracts() -> None:
     assert "Tide Number" in params["returnfields"]
     assert "ts_type_name" not in params["md_returnfields"]
 
-    # Uncatalogued need plans a getTimeseriesList lookup with datasource=4.
     uncat_need = ConsumerNeed(
         station="dem02a-1066",
         product=ProductId("discharge_daily_mean"),
@@ -150,7 +148,6 @@ def test_config_window_declarations_and_planner_contracts() -> None:
 def test_parse_values_quality_tide_nulls_and_sorting() -> None:
     cfg = config()
 
-    # 1. Daily discharge: UTC 23:00 -> CET 00:00+01:00, unsorted rows sorted, null/-1 preserved.
     daily_body = json.dumps(
         [
             {
@@ -194,7 +191,6 @@ def test_parse_values_quality_tide_nulls_and_sorting() -> None:
     assert q_rows["quality_code_name"].to_list() == ["Mcal_G_1", None]
     assert q_rows["measured"].to_list() == [True, True]
 
-    # 2. Tidal cmdtide emits both be_hic.quality and be_hic.tide.
     tide_body = json.dumps(
         [
             {
@@ -229,7 +225,6 @@ def test_parse_values_quality_tide_nulls_and_sorting() -> None:
     t_rows = parsed_tide.annotations.observation_tables[BE_HIC_TIDE_SCHEMA.schema_id].rows
     assert t_rows["tide_number"].to_list() == [20240706, 20240707]
 
-    # 3. Empty data list produces OutcomeStatus.EMPTY with no annotations.
     empty_body = json.dumps(
         [
             {
@@ -317,7 +312,6 @@ def test_resolve_timeseries_list_handles_no_matches_dedup_and_parameter_disambig
     spec_q = PRODUCT_BY_ID["discharge_daily_mean"]
     assert resolve_timeseries_list(b'[["message"], ["No matches."]]', "INVALID", spec_q) is None
 
-    # Deduplicates identical ts_id (zes29f-1066 shared across 156169 & 260592) and ignores other parameters.
     payload = json.dumps(
         [
             ["ts_id", "ts_name", "station_no", "stationparameter_name", "parametertype_name", "ts_unitsymbol"],
@@ -328,7 +322,6 @@ def test_resolve_timeseries_list_handles_no_matches_dedup_and_parameter_disambig
     ).encode()
     assert resolve_timeseries_list(payload, "zes29f-1066", spec_q) == "83735010"
 
-    # Lookup returning No matches parses cleanly to OutcomeStatus.NO_MATCH.
     no_match = parse(
         _payload(
             "zes21a-1066",

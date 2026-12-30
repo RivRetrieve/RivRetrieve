@@ -222,7 +222,6 @@ def test_be_hic_page_retrieval_and_annotation_examples_match_recorded_responses(
         exec(compile(code_intro, "be_hic.md:retrieval", "exec"), namespace)
     assert output.getvalue() == expected_intro
 
-    # Example 2 reuses rr & pl from the session
     import polars as pl
 
     namespace["pl"] = pl

@@ -208,7 +208,6 @@ def test_station_native_deduplicates_shared_ts_id_and_excludes_out_of_group_stat
     ts_rows = [
         _ts_row("dem02a-1066", "62312010", ptype="Q", param="Q", ts_name="DagGem", unit="m³/s"),
         _ts_row("zes29f-1066", "83735010", ptype="Q", param="Q", ts_name="DagGem", unit="m³/s"),
-        # Exact same ts_id repeated from group 260592
         _ts_row("zes29f-1066", "83735010", ptype="Q", param="Q", ts_name="DagGem", unit="m³/s"),
         _ts_row("leibos-9999", "119040010", ptype="Q", param="Q", ts_name="DagGem", unit="m³/s"),
     ]

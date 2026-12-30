@@ -109,7 +109,6 @@ def _parse_utc_timestamp(raw_value: object, *, index: int) -> datetime:
         ) from error
     if parsed.utcoffset() != timedelta(0):
         raise UnsupportedSourceStructureError(f"KiWIS row {index} Timestamp {raw_value!r} must carry zero UTC offset")
-    # Express UTC observation instants on HIC's fixed CET (+01:00) grid (station_utcoffset="-60").
     return (parsed + _FIXED_CET_OFFSET).replace(tzinfo=None)
 
 
@@ -211,7 +210,7 @@ def _validate_block(
 
     raw_rows = block.get("rows")
     if raw_rows is not None:
-        if isinstance(raw_rows, int):
+        if type(raw_rows) is int:
             expected_count = raw_rows
         elif isinstance(raw_rows, str) and raw_rows.isascii() and raw_rows.isdigit():
             expected_count = int(raw_rows)
@@ -315,7 +314,6 @@ def resolve_timeseries_list(
     header = document[0]
     if header == ["error"] or (header and header[0] == "error"):
         raise UnsupportedSourceStructureError("KiWIS getTimeseriesList returned an error header")
-    # HIC KiWIS returns [["message"], ["No matches."]] when no series matches station_no/ts_name.
     if header == ["message"] and len(document) == 2 and document[1] == ["No matches."]:
         return None
 

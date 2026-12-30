@@ -216,7 +216,6 @@ def test_recorded_public_all_11_products_and_edge_cases_replay_via_find_pick_fet
         assert res.data["unit"].unique().to_list() == cat_df["unit"].to_list()
         assert [o.status for o in res.outcomes] == [OutcomeStatus.SUCCESS]
 
-    # DST Spring & Autumn continuity, 1888 null/-1 + tide_number, 1911/1968 reach, NLD cross-border, 90d/1825d chunks.
     dst_s = rr.fetch(
         _select_products("dem02a-1066", "discharge_hourly_mean"),
         start="2024-03-30",

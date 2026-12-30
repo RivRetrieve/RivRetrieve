@@ -94,8 +94,8 @@ access and searches the packaged station and series catalogue offline, while
 `rr.fetch` requests observations over HTTPS under the shared request policy
 (`rr.policy("be_hic")`; see [Request policies](../request-policies.md)). HIC
 Manual section 2.2 instructs users to send requests sequentially with a pause
-between calls (`minimum_interval_seconds=1.0`, `max_in_flight=1`) and warns that
-parallel scripts overload the service. HIC also documents authenticated TYPE 2
+between calls and warns that parallel scripts overload the service. HIC also
+documents authenticated TYPE 2
 and TYPE 3 OAuth2 client-credentials access (`https://hicwsauth.vlaanderen.be/auth`)
 for partner organizations; RivRetrieve currently implements anonymous TYPE 1
 access only.
@@ -192,13 +192,11 @@ Station metadata (`rr.metadata(selection)`) exposes core fields from KiWIS
 - `elevation_m` and `elevation_datum` are `null` because KiWIS does not publish
   station ground elevation on `datasource=4`
 
-Passing `extra=True` appends 17 additional non-PII KiWIS station discovery
-columns (`Portal_Bekken`, `Portal_Rivier`, `Portal_StationType`, `object_type`,
-`dataowner`, `dataprovider`, `site_no`, `site_name`,
-`Stationsnummer_voor_migratie`, `Stationsnaam_voor_migratie`,
-`station_gauge_datum`, `station_gauge_datum_postfix`, `Normaalpeil_H`,
-`TidalReferenceStation`, `TidalTimeDifferenceHW`, `TidalTimeDifferenceLW`, and
-`station_timezone`).
+Passing `extra=True` appends `17` additional non-PII KiWIS station discovery
+columns (including basin, owner, migration IDs, gauge datum, and tidal
+reference attributes). Inspect all declared columns and descriptions offline
+with `rr.metadata_fields("be_hic")` or see
+[Fields by provider](../station-metadata.md#fields-by-provider).
 
 Coordinates (`latitude` and `longitude`) come verbatim from KiWIS WGS 84 columns
 (`crs="EPSG:4326"`), verified within `1e-6` degrees of both Belgian Lambert 2008
@@ -216,10 +214,10 @@ water temperature from `2001-01-01` at `zes19a-SF-B-1066`.
 HIC KiWIS caps single responses at `250,000` values (returning HTTP `500
 DatasourceError` above that limit) and can time out with nginx HTTP `502` on
 large high-resolution spans. RivRetrieve automatically splits high-resolution
-`Pv` and `Pv.10` requests into `90`-day chunks and hourly `60Gem` requests into
-`1,825`-day (`5`-year) chunks, while retrieving daily `DagGem` and tidal
-`Pv.HWLW`/`Pv.HW`/`Pv.LW` series in single spans. Use `cache="reuse"` when
-fetching multi-year high-resolution records so repeated runs read locally.
+`Pv`/`Pv.10` and hourly `60Gem` requests across bounded spans, while retrieving
+daily `DagGem` and tidal `Pv.HWLW`/`Pv.HW`/`Pv.LW` series in single spans. Use
+`cache="reuse"` when fetching multi-year high-resolution records so repeated
+runs read locally.
 
 ## Time, missing values, and data status
 
