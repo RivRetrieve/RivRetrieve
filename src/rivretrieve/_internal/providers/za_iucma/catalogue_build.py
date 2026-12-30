@@ -91,7 +91,7 @@ def _build(
         station_products=generated.station_products,
         acquisition_provenance=generated.acquisition_provenance,
         source_descriptions=generated.source_descriptions,
-        extra_files={"series_uuids.json": build_series_uuids_bytes(prepared.native_table)},
+        extra_files={"station_codes.json": build_series_uuids_bytes(prepared.native_table)},
     )
 
 
@@ -100,7 +100,7 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
     origins={"stations": STATION_CATALOGUE_ORIGINS},
     station_metadata_fields=STATION_METADATA_FIELDS,
     station_metadata_notice=STATION_METADATA_NOTICE,
-    extra_packaged_files=("series_uuids.json",),
+    extra_packaged_files=("station_codes.json",),
     declaration_locations=CATALOGUE_BUILD_DECLARATIONS,
     private_declarations={_SELECTION_PATH: f"declarations/{PROVIDER_ID}/catalogue.json"},
     native_acquisition_ids=NATIVE_TABLE_ACQUISITION_IDS,

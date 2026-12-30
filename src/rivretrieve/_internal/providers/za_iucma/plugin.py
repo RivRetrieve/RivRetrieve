@@ -26,21 +26,21 @@ _VALID_PRODUCTS = frozenset({"discharge_12min_dws", "discharge_12min_zednet", "d
 
 @lru_cache(maxsize=2)
 def _load_series_uuids(catalogue: Path) -> Mapping[tuple[str, str], str]:
-    """Verify and load packaged ``series_uuids.json`` against ``croissant.json`` digest."""
-    raw = load_verified_catalogue_json(catalogue, "series_uuids.json", label=str(PROVIDER_ID))
+    """Verify and load packaged ``station_codes.json`` against ``croissant.json`` digest."""
+    raw = load_verified_catalogue_json(catalogue, "station_codes.json", label=str(PROVIDER_ID))
 
     parsed: dict[tuple[str, str], str] = {}
     for station_id, product_map in raw.items():
         if not isinstance(station_id, str) or not station_id or not isinstance(product_map, dict):
-            raise FatalContractError(f"{PROVIDER_ID} series_uuids.json invalid entry for {station_id!r}")
+            raise FatalContractError(f"{PROVIDER_ID} station_codes.json invalid entry for {station_id!r}")
         for product_id, uuid_value in product_map.items():
             if product_id not in _VALID_PRODUCTS:
                 raise FatalContractError(
-                    f"{PROVIDER_ID} series_uuids.json unexpected product {product_id!r} for {station_id!r}"
+                    f"{PROVIDER_ID} station_codes.json unexpected product {product_id!r} for {station_id!r}"
                 )
             if not isinstance(uuid_value, str) or _UUID_RE.fullmatch(uuid_value.lower()) is None:
                 raise FatalContractError(
-                    f"{PROVIDER_ID} series_uuids.json invalid UUID {uuid_value!r} for {station_id!r}/{product_id!r}"
+                    f"{PROVIDER_ID} station_codes.json invalid UUID {uuid_value!r} for {station_id!r}/{product_id!r}"
                 )
             parsed[(station_id, product_id)] = uuid_value.lower()
     return MappingProxyType(parsed)

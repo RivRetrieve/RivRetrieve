@@ -150,16 +150,8 @@ def get_product_spec(product_id: str) -> ZaIucmaProductSpec:
 def physical_facts(product_id: str) -> PhysicalFacts:
     """Return memoized ``PhysicalFacts`` for one admitted ``za_iucma`` product."""
     spec = get_product_spec(product_id)
-    facts_id = stable_id(
-        PROVIDER_ID,
-        spec.product_id,
-        spec.variant,
-        spec.source_unit,
-        spec.frequency,
-        spec.statistic,
-    )
-    return PhysicalFacts(
-        facts_id=facts_id,
+    draft = PhysicalFacts(
+        facts_id="pending",
         quantity=known("discharge", _SERIES_MEANING_EVIDENCE),
         source_unit=known(spec.source_unit, _SERIES_MEANING_EVIDENCE),
         normalized_unit=spec.normalized_unit,
@@ -176,6 +168,8 @@ def physical_facts(product_id: str) -> PhysicalFacts:
         clipping_axis=spec.clipping_axis,
         label_time=spec.label_time,
     )
+    facts_id = stable_id(draft.model_dump_json(exclude={"facts_id"}))
+    return draft.model_copy(update={"facts_id": facts_id})
 
 
 @lru_cache(maxsize=512)

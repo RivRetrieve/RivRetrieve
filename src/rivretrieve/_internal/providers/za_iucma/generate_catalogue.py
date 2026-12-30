@@ -248,7 +248,7 @@ def station_native_table(
 
 
 def build_series_uuids_bytes(native_table: NativeTable) -> bytes:
-    """Serialize the packaged ``series_uuids.json`` lookup mapping verified against ``croissant.json``."""
+    """Serialize the packaged ``station_codes.json`` lookup mapping verified against ``croissant.json``."""
     mapping: dict[str, dict[str, str]] = {}
     for row in native_table.data.sort("feature_id").to_dicts():
         station_id = str(row["feature_id"])
