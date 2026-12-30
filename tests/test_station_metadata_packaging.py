@@ -345,6 +345,13 @@ null_elev = rr.metadata(rr.find(provider="uk_nrfa", station="15046")).row(0, nam
 assert null_elev["elevation_m"] is None
 assert null_elev["elevation_datum"] == "Ordnance Datum"
 
+za_iucma_summary = rr.metadata(rr.find(provider="za_iucma", station="X3H001"), extra=True).row(0, named=True)
+assert za_iucma_summary["station_name"] == "Sabie at Sabie"
+assert za_iucma_summary["water_body_name"] is None
+assert za_iucma_summary["drainage_area_km2"] is None
+assert za_iucma_summary["elevation_m"] is None
+assert za_iucma_summary["sub_basin"] == "Sabie-Sand"
+
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=core_schema))
 assert rr.metadata_by_provider(empty) == {}

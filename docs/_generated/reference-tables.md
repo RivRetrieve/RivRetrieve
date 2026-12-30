@@ -159,6 +159,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `at_ehyd` | live | none | 746 | 4837 | 3369 | 0 |
 | `au_bom` | live | none | 8120 | 94412 | 51748 | 0 |
 | `ba_fhmzbih` | live | none | 60 | 132 | 48 | 0 |
+| `be_hic` | live | none | 259 | 893 | 0 | 1956 |
 | `be_vmm` | live | none | 1333 | 14853 | 0 | 82456 |
 | `be_wal` | live | none | 338 | 8198 | 0 | 12758 |
 | `bg_nimh` | live | none | 68 | 136 | 0 | 0 |
@@ -198,6 +199,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `uk_ea` | live | none | 2984 | 0 | 12502 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
 | `us_usgs` | live | `USGS_API_KEY` (optional) | 29625 | 63469 | 0 | 114281 |
+| `za_iucma` | live | none | 48 | 100 | 0 | 0 |
 
 ### Packaged access coordinates
 
@@ -259,6 +261,17 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ba_fhmzbih` | `discharge_reported` | `m3/s` |
 | `ba_fhmzbih` | `stage_reported` | `m` |
 | `ba_fhmzbih` | `water_temperature_reported` | `degC` |
+| `be_hic` | `discharge_daily_mean` | `m3/s` |
+| `be_hic` | `discharge_high_resolution` | `m3/s` |
+| `be_hic` | `discharge_hourly_mean` | `m3/s` |
+| `be_hic` | `stage_daily_mean` | `m` |
+| `be_hic` | `stage_high_resolution` | `m` |
+| `be_hic` | `stage_hourly_mean` | `m` |
+| `be_hic` | `stage_tidal_10min` | `m` |
+| `be_hic` | `stage_tidal_high` | `m` |
+| `be_hic` | `stage_tidal_high_low` | `m` |
+| `be_hic` | `stage_tidal_low` | `m` |
+| `be_hic` | `water_temperature_high_resolution` | `degC` |
 | `be_vmm` | `discharge_15min` | `m3/s` |
 | `be_vmm` | `discharge_daily_max` | `m3/s` |
 | `be_vmm` | `discharge_daily_mean` | `m3/s` |
@@ -681,3 +694,6 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `us_usgs` | `stage_daily_mean` | `m` |
 | `us_usgs` | `stage_daily_min` | `m` |
 | `us_usgs` | `stage_instantaneous` | `m` |
+| `za_iucma` | `discharge_12min_dws` | `m3/s` |
+| `za_iucma` | `discharge_12min_zednet` | `m3/s` |
+| `za_iucma` | `discharge_daily_merged` | `m3/s` |

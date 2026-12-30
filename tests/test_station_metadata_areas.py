@@ -28,6 +28,7 @@ SOURCE_FIELDS = {
     "at_ehyd": ("hzbnr", {"orogr.Einzugsgebiet [km²]": "km²"}),
     "au_bom": ("station_no", {}),
     "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": "km²"}),
+    "be_hic": ("station_no", {}),
     "be_vmm": ("station_no", {"CATCHMENT_SIZE": "km2"}),
     "be_wal": ("station_no", {"CATCHMENT_SIZE": "km2"}),
     "bg_nimh": ("station_id", {}),
@@ -81,6 +82,7 @@ SOURCE_FIELDS = {
     "us_usgs": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
     "uk_ea": ("notation", {"catchmentArea": "km2"}),
     "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
+    "za_iucma": ("feature_id", {}),
 }
 
 

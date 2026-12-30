@@ -12,7 +12,7 @@ they do not assert continuous observations or complete national network coverage
 No station coordinates or station CRS assumptions enter this figure.
 Planned countries are fetchers in the legacy kratzert/RivRetrieve-Python repository,
 merged or in open pull requests, that have no provider here yet, plus unblocked candidate
-countries tracked in #870 and South Africa.
+countries tracked in #870.
 """
 
 from __future__ import annotations
@@ -41,7 +41,6 @@ PLANNED_COUNTRY = {
     "PRT": "Portugal",
     "RWA": "Rwanda",
     "TWN": "Taiwan",
-    "ZAF": "South Africa",
 }
 # Countries with unblocked open provider:port issues (#870) that are not legacy fetchers.
 RESEARCHED_COUNTRY = {

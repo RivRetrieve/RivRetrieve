@@ -135,6 +135,7 @@ established. A dash means the provider declares no field for that role.
 | [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | `aufgelassen`, `dienststelle`, `errichtet`, `hd`, `messstellenart` |
 | [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | `DATA_OWNER`, `DATA_OWNER_NAME`, `REGULATION_NAME`, `WDTF_REGULATION`, `site_no`, `station_georefsystem`, `station_longname` |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `metadata_station_name` | `metadata_river_name` | `metadata_CATCHMENT_SIZE` (km²) | — | `metadata_catchment_name`, `metadata_site_no` |
+| [`be_hic`](providers/be_hic.md) | `station_name` | `river_name` | — | — | `Normaalpeil_H`, `Portal_Bekken`, `Portal_Rivier`, `Portal_StationType`, `Stationsnaam_voor_migratie`, `Stationsnummer_voor_migratie`, `TidalReferenceStation`, `TidalTimeDifferenceHW`, `TidalTimeDifferenceLW`, `dataowner`, `dataprovider`, `object_type`, `site_name`, `site_no`, `station_gauge_datum`, `station_gauge_datum_postfix`, `station_timezone` |
 | [`be_vmm`](providers/be_vmm.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | `Portal_Bekken`, `STA_TOWN`, `WTO_OBJECT`, `dataowner`, `dataprovider`, `object_type`, `river_code`, `site_name`, `site_no`, `station_gauge_datum`, `station_gauge_datum_unit`, `station_georefsystem`, `station_longname`, `station_status` |
 | [`be_wal`](providers/be_wal.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | `ADMINISTRATEUR`, `BASSIN_GESTION_WEB`, `BV_DCE`, `CATEGORIE_COURS_DEAU`, `COMMUNE_LOCALITE`, `DISTHYDRO`, `ISIN_COMMUNE`, `PAYS`, `PROVINCE`, `REGION`, `RESEAUX`, `STABILITE_JAUGE`, `STATEL`, `STA_PUBINT`, `TYPE_STATION`, `object_type`, `river_code`, `site_name`, `site_no`, `station_longname`, `station_status`, `station_timezone` |
 | [`bg_nimh`](providers/bg_nimh.md) | `пункт` | `река` | — | — | `БАСЕЙН`, `водно тяло`, `стар № ХМС`, `честота (воден стоеж)` |
@@ -174,6 +175,7 @@ established. A dash means the provider declares no field for that role.
 | [`uk_ea`](providers/uk_ea.md) | `label` | `riverName` | `catchmentArea` (km2) | — | `RLOIid`, `colocatedStation`, `dataQualityMessage`, `dateClosed`, `dateOpened`, `nrfaStationID`, `stationGuid`, `stationReference`, `status`, `statusReason`, `wiskiID` |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `name` | `river` | `catchment-area` (km²) | `station-level` (m) | `benchmark`, `closed`, `factors-affecting-runoff`, `feh-pooling`, `feh-qmed`, `hydrometric-area`, `live-data`, `location`, `measuring-authority-id`, `measuring-authority-station-id`, `nhmp`, `opened`, `station-type` |
 | [`us_usgs`](providers/us_usgs.md) | `monitoring_location_name` | — | `drainage_area` (sq mi) | `altitude` (feet) | `altitude_accuracy` (feet); `altitude_method_code`, `altitude_method_name`, `basin_code`, `country_code`, `county_code`, `county_name`, `district_code`, `horizontal_position_method_code`, `horizontal_positional_accuracy_code`, `hydrologic_unit_code`, `id`, `original_horizontal_datum`, `site_type`, `site_type_code`, `state_code`, `state_name`, `time_zone_abbreviation`, `uses_daylight_savings`, `vertical_datum_name`; `contributing_drainage_area` (sq mi) |
+| [`za_iucma`](providers/za_iucma.md) | `feature_name` | — | — | — | `sub_basin` |
 <!-- fields-by-provider:end -->
 
 The overview table lists field names and units only. What a field means is defined
@@ -291,6 +293,33 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `metadata_CATCHMENT_SIZE` | `drainage_area_km2` | Yes | `String` | `km²` | Not documented | - |
 | `metadata_catchment_name` | - | Yes | `String` | - | Not documented | - |
 | `metadata_site_no` | - | Yes | `String` | - | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>be_hic</code> (19 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `station_name` | `station_name` | No | `String` | `kiwis_station_list` | Published HIC station display name (typically location and river/waterway). | [Agency docs](https://hicws.vlaanderen.be/Manual_for_the_use_of_webservices_HIC.pdf) |
+| `river_name` | `water_body_name` | No | `String` | `kiwis_station_list` | Published KiWIS river or navigable waterway name (null where HIC leaves river_name blank or '---'). | [Agency docs](https://hicws.vlaanderen.be/Manual_for_the_use_of_webservices_HIC.pdf) |
+| `Portal_Bekken` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `Portal_Rivier` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `Portal_StationType` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `object_type` | - | Yes | `String` | `kiwis_station_list` | Semicolon-delimited KiWIS station object-type tags (for example Surface water, Tidal station, Sediment station). | [Agency docs](https://hicws.vlaanderen.be/Manual_for_the_use_of_webservices_HIC.pdf) |
+| `dataowner` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `dataprovider` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `site_no` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `site_name` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `Stationsnummer_voor_migratie` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `Stationsnaam_voor_migratie` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `station_gauge_datum` | - | Yes | `String` | `kiwis_station_list` | HIC KiWIS staff-gauge datum reference in m TAW (0.0 on most stations; published water levels are directly referenced to 0 m TAW). | [Agency docs](https://hicws.vlaanderen.be/) |
+| `station_gauge_datum_postfix` | - | Yes | `String` | `kiwis_station_list` | Vertical datum postfix ('TAW', Tweede Algemene Waterpassing) for station_gauge_datum and water level series. | [Agency docs](https://hicws.vlaanderen.be/) |
+| `Normaalpeil_H` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `TidalReferenceStation` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `TidalTimeDifferenceHW` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `TidalTimeDifferenceLW` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
+| `station_timezone` | - | Yes | `String` | `kiwis_station_list` | Not documented | - |
 
 </details>
 
@@ -1127,6 +1156,16 @@ No provider-specific station metadata fields are declared in the packaged catalo
 | `vertical_datum` | `elevation_datum` | No | `String` | - | - | Not documented | - |
 
 </details>
+
+<details>
+<summary><code>za_iucma</code> (2 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `feature_name` | `station_name` | No | `String` | `waterdss_gis_flowgauges` | Official IUCMA Water DSS flow-gauge name from IUCMA/FlowGauges (typically '<River> at <Location>' or dam-outflow/canal description). | [Agency docs](https://riverops.iucma.co.za/dashboard/timeseriesview) |
+| `sub_basin` | - | Yes | `String` | `waterdss_jstree` | Inkomati-Usuthu Water Management Area sub-basin group in IUCMA Water DSS (Crocodile, Inkomati, Sabie-Sand, or Usuthu). | [Agency docs](https://riverops.iucma.co.za/dashboard/timeseriesview) |
+
+</details>
 <!-- field-guides-by-provider:end -->
 
 ## Work with drainage areas, names, and missing values
@@ -1420,6 +1459,10 @@ packaged catalogue descriptor offline; metadata notices appear in its
   `Arpa Piemonte - Geoportale` for FLORA/RESBA).
 - [LHMT's terms](providers/lt_lhmt.md#terms-and-citation) require source attribution
   and apply CC BY-SA 4.0 unless stated otherwise. Adaptations must follow the licence's share-alike conditions.
+- [Waterinfo HIC's terms](providers/be_hic.md#terms-and-citation) reserve all intellectual
+  property rights, state data are intended for information and non-commercial purposes,
+  and require attribution (`Flanders Hydraulics Research. Measurements and forecasts from
+  the database of the Hydrological Information Centre [DATA]. [date of retrieval: dd/mm/jjjj].`).
 - [SPW Hydrométrie's terms](providers/be_wal.md#terms-and-citation) require attribution
   (`Sources des données : Service public de Wallonie` or `Sources des données : SPW`),
   permit free end-user download without credentials, and require SPW authorization for
