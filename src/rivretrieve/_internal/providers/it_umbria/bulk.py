@@ -23,7 +23,6 @@ from rivretrieve._internal.providers.registration import (
     BulkTransfer,
     DownloadedBulkArtifact,
 )
-from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 from rivretrieve._internal.source_series import SourceSeries
 from rivretrieve._internal.store import (
     ENGINE_COLUMN_TYPES,
@@ -59,6 +58,15 @@ from rivretrieve._internal.store.resources import (
 )
 
 from .config import IT_UMBRIA_LIVELLO_FILENAME, IT_UMBRIA_PORTATA_FILENAME
+from .plugin import (
+    IT_UMBRIA_ALLOWED_HOST as IT_UMBRIA_ALLOWED_HOST,
+)
+from .plugin import (
+    IT_UMBRIA_BULK_POLICY as IT_UMBRIA_BULK_POLICY,
+)
+from .plugin import (
+    IT_UMBRIA_SERVICE_ID as IT_UMBRIA_SERVICE_ID,
+)
 from .plugin import PROVIDER_ID
 from .series import (
     EXCLUDED_NON_RIVER_IDS,
@@ -68,29 +76,11 @@ from .series import (
     source_series,
 )
 
-IT_UMBRIA_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.ckan_bulk"
-IT_UMBRIA_ALLOWED_HOST: Final[str] = "dati.regione.umbria.it"
 IT_UMBRIA_PORTATA_PACKAGE_URL: Final[str] = (
     "https://dati.regione.umbria.it/api/3/action/package_show?id=servizio-idrografico-dati-idrometro-portata-storico"
 )
 IT_UMBRIA_LIVELLO_PACKAGE_URL: Final[str] = (
     "https://dati.regione.umbria.it/api/3/action/package_show?id=servizio-idrografico-dati-idrometro-livello-storico"
-)
-
-IT_UMBRIA_BULK_POLICY: Final[PublisherServicePolicy] = PublisherServicePolicy(
-    service_id=IT_UMBRIA_SERVICE_ID,
-    host_origins=(f"https://{IT_UMBRIA_ALLOWED_HOST}",),
-    operations=("bulk_index", "bulk_download"),
-    recommendations=OperatingRecommendation(
-        minimum_interval_seconds=0.5,
-        max_in_flight=2,
-        stream_read_timeout_seconds=120.0,
-        stream_chunk_bytes=262_144,
-        reason=(
-            "Polite bounded parallel CKAN package discovery and streamed daily storico ZIP download "
-            "for Regione Umbria Servizio Idrografico (no numeric rate limit published)."
-        ),
-    ),
 )
 
 IT_UMBRIA_ROWS_PER_BATCH: Final[int] = 32_768
