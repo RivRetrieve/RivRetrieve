@@ -164,6 +164,16 @@ _SAMPLE_CSW_XML = (
     f"<gmd:MD_Metadata><gmd:otherConstraints>{_VERIFIED_RIPS_ACCESS}</gmd:otherConstraints></gmd:MD_Metadata>".encode()
 )
 _SAMPLE_WORKBOOK_HTML = b"<html><body>landespegel-bw-tagesmittelwert landespegel-bw-tagesaktuelle-werte</body></html>"
+_SAMPLE_SERIES_WITNESS = json.dumps(
+    {
+        "columns": ["messstellen_id", "messzeitpunkt", "messwert", "dimension"],
+        "values": [
+            [105, "29.12.2026 00:00", "-999", "m³/s"],
+            [105, "30.12.2026 00:00", "1080", "m³/s"],
+        ],
+    },
+    ensure_ascii=False,
+).encode("utf-8")
 
 
 def test_station_native_table_filters_bodensee_nulls_north_pole_and_keeps_clean_kml_names() -> None:
@@ -254,6 +264,9 @@ def test_de_bw_offline_catalogue_plugin_round_trip(tmp_path: Path) -> None:
     terms_file = builder.write_input(f"{prefix}/web/de-bw-terms-uis-nutzungsvereinbarung.body", _SAMPLE_TERMS_HTML)
     csw_file = builder.write_input(f"{prefix}/web/de-bw-rips-meta-pegel-csw-xml.body", _SAMPLE_CSW_XML)
     wb_file = builder.write_input(f"{prefix}/web/de-bw-udo-landespegel-workbook-html.body", _SAMPLE_WORKBOOK_HTML)
+    w_series_file = builder.write_input(
+        f"{prefix}/series_v1/web/de-bw-series-daily-3329-q.body", _SAMPLE_SERIES_WITNESS
+    )
 
     def _cap(
         kind: str, staged, rec_id: str, url: str, media_type: str, retrieved_at: str = "2026-12-30T14:28:09+00:00"
@@ -348,6 +361,14 @@ def test_de_bw_offline_catalogue_plugin_round_trip(tmp_path: Path) -> None:
                 "text/html",
                 "2026-12-30T14:28:04+00:00",
             ),
+            _cap(
+                "series_daily_3329_q",
+                w_series_file,
+                "de-bw-series-daily-3329-q",
+                "https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel-bw-tagesmittelwert?filter.messstellen-id=3329&filter.parameter-id=1&dataType=json",
+                "application/json",
+                "2026-12-30T17:23:24+00:00",
+            ),
         ],
         "publication_acquisitions": [
             {
@@ -385,6 +406,19 @@ def test_de_bw_offline_catalogue_plugin_round_trip(tmp_path: Path) -> None:
                     "de-bw-terms-uis-nutzungsvereinbarung",
                 ],
             },
+            {
+                "acquisition_id": "acq_de_bw_series_meaning",
+                "method": "http_request",
+                "instant_type": "retrieval",
+                "description": "Step 3 LUBW UDO 4.0 EXPORTVIEWS series-meaning witness capture",
+                "requested_from": [
+                    "https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel-bw-tagesmittelwert?filter.messstellen-id=3329&filter.parameter-id=1&dataType=json",
+                ],
+                "retrieved_at_start": "2026-12-30T17:23:24+00:00",
+                "recording_ids": [
+                    "de-bw-series-daily-3329-q",
+                ],
+            },
         ],
         "source_bindings": [
             {
@@ -407,6 +441,14 @@ def test_de_bw_offline_catalogue_plugin_round_trip(tmp_path: Path) -> None:
                 ],
                 "source_id": "de_bw",
                 "acquisition_id": "acq_de_bw_terms",
+            },
+            {
+                "fact_group": "series_meaning",
+                "facts": [
+                    "source.product.series_meaning_witnesses",
+                ],
+                "source_id": "de_bw",
+                "acquisition_id": "acq_de_bw_series_meaning",
             },
         ],
         "statements": [
@@ -490,8 +532,8 @@ def test_de_bw_offline_catalogue_plugin_round_trip(tmp_path: Path) -> None:
         "daily_stage",
     ]
     assert products["unit"].to_list() == ["m3/s", "m", "m3/s", "m"]
-    assert products["frequency"].unique().to_list() == ["unknown"]
-    assert products["statistic"].unique().to_list() == ["unknown"]
+    assert products["frequency"].to_list() == ["PT15M", "PT15M", "P1D", "P1D"]
+    assert products["statistic"].unique().to_list() == ["mean"]
 
     sp = pl.read_parquet(out_dir / "station_products.parquet")
     assert sp.height == 24  # 6 stations * 4 products
@@ -541,8 +583,11 @@ def test_de_bw_packaged_discovery_and_metadata_fields() -> None:
     assert by_id["47540"]["station_name"] == "Stefansweiler Mühle"
     assert by_id["76167"]["station_name"] == "Bleibach-WKA (Add.)"
 
-    # Packaged station_products availability counts across all 4 products
+    # Packaged products and station_products availability counts across all 4 products
     cat_dir = Path(str(files("rivretrieve._internal.providers").joinpath("de_bw", "catalogue")))
+    products = pl.read_parquet(cat_dir / "products.parquet").sort("product_id")
+    assert products["frequency"].to_list() == ["PT15M", "PT15M", "P1D", "P1D"]
+    assert products["statistic"].unique().to_list() == ["mean"]
     sp = pl.read_parquet(cat_dir / "station_products.parquet")
     assert sp.height == 1_020
     assert sp.filter(pl.col("product_id") == "daily_discharge")["availability"].unique().to_list() == ["unknown"]

@@ -123,7 +123,10 @@ _CATALOGUE_SOURCE_FACTS: dict[str, tuple[str, ...]] = {
         "source.station.udo_inventory",
         "source.station.crs_epsg4326",
     ),
-    "product": ("source.product.exportviews",),
+    "product": (
+        "source.product.exportviews",
+        "source.product.series_meaning_witnesses",
+    ),
     "station_product": (
         "source.station.udo_inventory",
         "source.station_product.tagesaktuelle_q",
@@ -200,6 +203,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_CATALOGUE_ORIGINS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "SERIES_SPECS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "product_facts"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "source_descriptions"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
