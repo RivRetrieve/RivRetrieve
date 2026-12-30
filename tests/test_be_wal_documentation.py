@@ -213,7 +213,7 @@ def test_be_wal_page_selection_discovery_and_catalogue_claims_are_offline(
     )
     assert "[SPW Hydrométrie's terms](providers/be_wal.md#terms-and-citation)" in station_metadata_doc
     assert (
-        "| Belgium (Wallonia) | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |"
+        "| Belgium | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |"
         in (ROOT / "README.md").read_text()
     )
 
