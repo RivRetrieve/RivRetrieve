@@ -518,11 +518,11 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_sir` | `discharge_daily` | `m3/s` |
 | `it_sir` | `stage_daily` | `m` |
 | `it_sir` | `stage_daily_historical` | `m` |
+| `it_umbria` | `discharge_daily_avgday` | `m3/s` |
 | `it_umbria` | `discharge_daily_max` | `m3/s` |
-| `it_umbria` | `discharge_daily_mean` | `m3/s` |
 | `it_umbria` | `discharge_daily_min` | `m3/s` |
+| `it_umbria` | `stage_daily_avgday` | `m` |
 | `it_umbria` | `stage_daily_max` | `m` |
-| `it_umbria` | `stage_daily_mean` | `m` |
 | `it_umbria` | `stage_daily_min` | `m` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
