@@ -71,13 +71,13 @@ Expose validated historical archives and operational rolling live `647i-nhxk` as
 
 | `product_id` / `variant` | Source tables | Active stations | `quantity` | `source_unit` → `normalized_unit` | `statistic` |
 | --- | --- | ---: | --- | --- | --- |
-| `stage_validated` | `xubc-puka`, `gsyu-uxt3`, `3e8b-w7ay` | `72` | `stage` | `cm` → `cm` (engine converts to `m`) | `SOURCE_SILENT` |
+| `stage_validated` | `xubc-puka`, `gsyu-uxt3`, `3e8b-w7ay` | `72` *(in `3e8b-w7ay`; full archive union reconciled in Step 2)* | `stage` | `cm` → `cm` (engine converts to `m`) | `SOURCE_SILENT` |
 | `stage_live` | `647i-nhxk` | `80` | `stage` | `cm` → `cm` (engine converts to `m`) | `KNOWN("mean")` |
 | `discharge_validated` | `3iu8-z7xf`, `rdbp-83r6`, `ujnt-2rtf` | `35` | `discharge` | `m3/s` → `m3/s` | `SOURCE_SILENT` |
 | `discharge_live` | `647i-nhxk` | `35` (`32` currently reporting) | `discharge` | `m3/s` → `m3/s` | `KNOWN("mean")` |
 
 - Separating `*_validated` from `*_live` preserves the validation boundary, avoids mixing incompatible `stato` code systems (`1..255` vs `VA`/`NA`) and `idoperatore` schemas, keeps the ~5–17 month upstream archive-to-live gap transparent, and prevents silent overlap conflicts when future semiannual archive batches catch up to `647i-nhxk`.
-- `SourceIdentity`: `namespace="it_lombardia.socrata.v1"`, `origin="mapping"`, distinct `published_id` per product (e.g., `stage_validated`, `stage_live`, `discharge_validated`, `discharge_live`), `variant=product_id`, `series_id=stable_id(PROVIDER_ID, station_id, namespace, published_id)`. Construct `PhysicalFacts` directly (matching `it_umbria`/`it_piemonte`/`it_arpae`, because `SeriesMapping.physical_facts()` only emits `KNOWN` or `NOT_ESTABLISHED` and cannot express `EvidenceState.SOURCE_SILENT`), and reuse `reuse_known_series` from `rivretrieve._internal.source_series` when resolving series during parsing.
+- `SourceIdentity`: `namespace="it_lombardia.socrata.v1"`, `origin="mapping"`, distinct `published_id` per product (e.g., `stage_validated`, `stage_live`, `discharge_validated`, `discharge_live`), `variant=product_id`, `series_id=stable_id(PROVIDER_ID, station_id, namespace, published_id)`. Construct `PhysicalFacts` directly (matching `it_sir`/`it_piemonte`/`it_arpae`, because `SeriesMapping.physical_facts()` only emits `KNOWN` or `NOT_ESTABLISHED` and cannot express `EvidenceState.SOURCE_SILENT`), populate `EvidenceFact.evidence` and `SourceIdentity.evidence` with Step 2-compatible `catalogue:it_lombardia:source.*` handles (including on `SOURCE_SILENT` facts as in `it_sir/series.py`, noting `facts_id` stabilizes once Step 2 binds `origins.py`), and reuse `reuse_known_series` from `rivretrieve._internal.source_series` when resolving series during parsing.
 
 ### 3.2 Complete `PhysicalFacts` Contract
 
@@ -123,7 +123,8 @@ Declare two observation `AnnotationSchema`s (`AnnotationScope.OBSERVATION`) with
    - **Structural enforcement:** Because `*_live` declares `statistic = KNOWN("mean")`, any live row carrying `idoperatore != "1"` (e.g. `3` max or `4` cumulative) must fail closed with `UnsupportedSourceStructureError` (`source.unsupported_structure`) rather than silently mislabeling a non-mean observation as `mean`.
 
 3. **Pure offline row parsing (in `src/rivretrieve/_internal/providers/it_lombardia/series.py`):**
-   - Parse naive Socrata `floating_timestamp` strings (`YYYY-MM-DDTHH:MM:SS.fff` / ISO-8601 without offset) with explicit `time_zone="+01:00"`. Fail closed with `UnsupportedSourceStructureError` on invalid timestamps, missing required columns, non-finite/non-numeric `valore` tokens, unknown/malformed row structures, or unexpected `idoperatore != "1"` on `*_live`.
+   - Define `PROVIDER_ID = "it_lombardia"` locally in `series.py` / `__init__.py` (do not import from `.plugin` until Step 2 adds `plugin.py`).
+   - Parse naive Socrata `floating_timestamp` strings (`YYYY-MM-DDTHH:MM:SS.fff` / ISO-8601 without offset) with explicit `time_zone="+01:00"`. Because Socrata `/resource/<id>.json` omits keys whose SQL value is `NULL` on a per-row basis, treat an omitted or `null` `valore` key as an unmeasured slot (`measured=False`), while failing closed with `UnsupportedSourceStructureError` on omitted/null `idsensore` or `data` (and omitted/null `idoperatore` or `idoperatore != "1"` on `*_live`), invalid timestamps, non-finite/non-numeric `valore` tokens, or malformed row structures.
    - Reuse `reuse_known_series` and emit native rows + `ObservationAnnotationTable.from_slot_rows` tables cleanly separated from network/fetch logic so Step 4/5 `LiveStages` parsing can call these helpers directly without duplication.
 
 ---
@@ -138,7 +139,7 @@ Declare two observation `AnnotationSchema`s (`AnnotationScope.OBSERVATION`) with
    - Live `647i-nhxk` `GROUP BY stato,idoperatore` witnesses for active stage (`80`) and discharge (`35`) sensors proving `100%` `idoperatore="1"` and `100%` `-999` on `NA` rows;
    - DST continuity witnesses (`2024-03-31` & `2024-10-27` on `3e8b-w7ay` sensor `8394`; `2026-10-25` on `647i-nhxk` sensor `10805`);
    - Mixed 5-min / 10-min cadence witnesses (`30523`/`22525` on `3e8b-w7ay`, `ujnt-2rtf`, `647i-nhxk`, plus per-sensor `647i-nhxk` counts for active stage & discharge) and duplicate-timestamp witnesses (`22511` `ujnt-2rtf`, `8546` `3e8b-w7ay`).
-2. **Extend `research/it-lombardia-source-access.md`:** Append a Step 3 section documenting all empirical `stato`/`idoperatore` tables, `PhysicalFacts` decisions, unmeasured-slot masking rationale, verbatim negative-discharge and dry-bed (`stato=7`) findings, DST proof, cadence findings, and Step 2/4 handoff notes.
+2. **Extend `research/it-lombardia-source-access.md`:** Append a Step 3 section documenting all empirical `stato`/`idoperatore` tables, a complete audit of all `43` rows in `codici_qualità*.csv` (confirming whether any additional zero-row unavailable codes such as `141`/`153` belong in the unmeasured-slot set alongside `151`/`152`/`155`/`160`/`161`/`201`/`202`/`254`/`255`), `PhysicalFacts` decisions, unmeasured-slot masking rationale, verbatim negative-discharge and dry-bed (`stato=7`) findings, DST proof, cadence findings, and Step 2/4 handoff notes.
 3. **Register collection in `inventory/collections.json`**, pass `archive validate` and `pytest -q`, obtain independent review, and merge into `main`.
 
 ### Phase B — `RivRetrieve/RivRetrieve` (PR to `port/it-lombardia`, never `main`, independently reviewed)
@@ -167,4 +168,4 @@ Declare two observation `AnnotationSchema`s (`AnnotationScope.OBSERVATION`) with
   - No user docs or `README.md` changes (Step 7 `#1699`).
 - **Open to implementation:**
   - Exact Python helper/dataclass names and internal function signatures in `series.py`, provided they cleanly serve both Step 2 catalogue publication and Step 4–5 `LiveStages` parsing (`reuse_known_series`, `from_slot_rows`).
-  - Handling of any undocumented non-empty `stato` code on `*_live` (fail closed vs preserve) and whether a lightweight source-verification test in `RivRetrieve/verification-evidence` is added in Step 3 or combined with Step 2's catalogue verifier in `#1694`.
+  - Handling of null/empty or undocumented `stato` codes on `*_validated` and `*_live` (fail closed vs preserve as annotation) and whether a lightweight source-verification test in `RivRetrieve/verification-evidence` is added in Step 3 or combined with Step 2's catalogue verifier in `#1694`.
