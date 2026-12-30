@@ -123,6 +123,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "us_usgs": (177_750, 0, 0),
         "uk_ea": (12_502, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
+        "za_iucma": (100, 0, 0),
     }
     expected_station_product_columns = (
         "provider_id",
@@ -270,6 +271,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
             "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
         ),
+        "za_iucma": (None, None),
     }
     assert set(expected_station_products) == set(BUILTIN_PROVIDER_IDS)
     assert set(expected_provider_terms) == set(BUILTIN_PROVIDER_IDS)

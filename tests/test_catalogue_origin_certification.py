@@ -59,6 +59,10 @@ from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
 from rivretrieve._internal.providers.it_sir.origins import SirMixedCoordinateConversion, SirMixedCrsConversion
+from rivretrieve._internal.providers.za_iucma.origins import (
+    SridToEpsgCrsConversion,
+    WktMultipointCoordinateConversion,
+)
 
 ROOT = Path(__file__).parents[1]
 RECEIPTS_PATH = Path("tests/test_data/catalogue_origin_evidence_receipts.json")
@@ -810,6 +814,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude"),
             "longitude": field("longitude"),
             "crs": field("crs"),
+        },
+        (ProviderId("za_iucma"), "stations"): {
+            "provider_id": authored("za_iucma"),
+            "station_id": field("feature_id"),
+            "latitude": field("geometry", WktMultipointCoordinateConversion()),
+            "longitude": field("geometry", WktMultipointCoordinateConversion()),
+            "crs": field("srid", SridToEpsgCrsConversion()),
         },
     }
 

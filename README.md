@@ -20,7 +20,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from forty-three different providers in thirty-three countries.
+from forty-four different providers in thirty-four countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -74,6 +74,7 @@ for how to supply them.
 | Peru | Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI) | `pe_senamhi` | 270 | Open |
 | Poland | Institute of Meteorology and Water Management (IMGW) | `pl_imgw` | 1,301 | Bulk download |
 | Slovenia | Agencija Republike Slovenije za okolje (ARSO) | `si_arso` | 615 | Open |
+| South Africa | Inkomati-Usuthu Catchment Management Agency (IUCMA), Water DSS | `za_iucma` | 48 | Open |
 | Spain | Agència Catalana de l'Aigua (ACA), Catalonia | `es_aca` | 91 | Open |
 | Spain | MITECO & CEDEX (Anuario de Aforos) | `es_cedex` | 1,479 | Bulk download |
 | Sweden | Swedish Meteorological and Hydrological Institute (SMHI) | `se_smhi` | 878 | Open |
@@ -93,6 +94,7 @@ See the [Tuscany provider guide](https://rivretrieve.github.io/providers/it_sir/
 SENAMHI retains 771 station identities; 270 have selectable series in this snapshot.
 Slovenia's `si_arso` catalogue retains 619 river and canal station identities; 615 have selectable series in this snapshot.
 See the [Slovenian provider guide](https://rivretrieve.github.io/providers/si_arso/) for network scope, coordinate transformations and sentinel drainage areas.
+South Africa's `za_iucma` covers the Inkomati-Usuthu Water Management Area; see the [South Africa (IUCMA) provider guide](https://rivretrieve.github.io/providers/za_iucma/) for parallel real-time feeds, merged daily discharge, and terms status.
 See the [German NIWIS provider guide](https://rivretrieve.github.io/providers/de_niwis/) for per-station licensing (including `cc by-sa 3.0` on 10 gauges) and overlap with `de_pegelonline`, `de_bayern`, and `de_rlp`.
 Spain's `es_aca` covers Catalonia's internal river basins; see the [Catalonia (ACA) provider guide](https://rivretrieve.github.io/providers/es_aca/) for scope, series variants, and attribution terms.
 Spain's `es_cedex` catalogue retains 1,508 river station identities; 1,479 have selectable series in this snapshot.
@@ -107,7 +109,7 @@ A federal-waterway station in Bavaria can appear under both `de_bayern` and `de_
 
 Afghanistan, Armenia, Benin, Burkina Faso, Cameroon, Chad,
 Greece, Guinea, Indonesia, Ivory Coast, Malaysia,
-Mali, Mexico, New Zealand, Niger, Nigeria, Portugal, Rwanda, South Africa,
+Mali, Mexico, New Zealand, Niger, Nigeria, Portugal, Rwanda,
 South Korea, Sri Lanka and Taiwan.
 
 Some of these have a fetcher in the legacy

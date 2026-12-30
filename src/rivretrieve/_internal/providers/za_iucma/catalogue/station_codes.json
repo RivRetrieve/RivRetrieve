@@ -1,0 +1,198 @@
+{
+  "W5H006": {
+    "discharge_12min_dws": "a14ec59f-8f7f-4d51-b0c9-db77ae8027e6"
+  },
+  "W5H022": {
+    "discharge_12min_zednet": "70d4cc85-be3d-45ce-a5f5-4e0dd73f53bb",
+    "discharge_daily_merged": "6e9905a7-d87a-4125-b1c7-b306d66a9b32"
+  },
+  "W5H026": {
+    "discharge_12min_zednet": "b040e6c8-f9d6-44eb-a740-00319c506307",
+    "discharge_daily_merged": "ed90bf01-795d-40bd-94c6-d6ec53c24fed"
+  },
+  "X1H001": {
+    "discharge_12min_dws": "d3773432-d71a-459b-bf1a-df1a6feab380",
+    "discharge_12min_zednet": "ae073da3-eb82-4321-bb69-35d01a44ae75",
+    "discharge_daily_merged": "81b46c3f-a3fe-4dca-91cf-694b8512020f"
+  },
+  "X1H003": {
+    "discharge_12min_dws": "7d405077-ef91-464b-aeb3-ebba64877327",
+    "discharge_12min_zednet": "21dfa1b5-2658-415a-aec3-edf8365bc498",
+    "discharge_daily_merged": "ea0f0b52-7cc5-46ae-9161-2dd7a55b986f"
+  },
+  "X1H014": {
+    "discharge_12min_dws": "57834324-09cb-4fc6-bbb3-4d3781cf3020"
+  },
+  "X1H016": {
+    "discharge_12min_dws": "dc2314a9-54a3-4fae-9b02-3deed76fb39f"
+  },
+  "X1H017": {
+    "discharge_12min_dws": "2618c5b2-b5d4-4e7e-908d-fb047b27f948"
+  },
+  "X1H018": {
+    "discharge_12min_dws": "66cd9312-5dd4-441b-80c3-ed476392df1d"
+  },
+  "X1H033": {
+    "discharge_12min_dws": "d8f27f3f-f115-4c4b-8c0b-752d67fe9dc0"
+  },
+  "X1H036": {
+    "discharge_12min_dws": "34f4f7d0-0c48-4c3f-8ca5-cdf90cad11a5",
+    "discharge_12min_zednet": "bd369ab6-4d01-468f-be9a-5508168ce89a",
+    "discharge_daily_merged": "f4d69373-3b97-498d-a97b-9aaf38bd68cf"
+  },
+  "X1H040": {
+    "discharge_12min_dws": "dcd4c900-74ee-47ad-8248-d2fd3e5929f2"
+  },
+  "X1H052": {
+    "discharge_12min_dws": "94bf0d08-f1f6-4410-9c76-f6df6bc9308b"
+  },
+  "X1H053": {
+    "discharge_12min_dws": "77d97463-b83a-40fa-95bf-84cc440a02da",
+    "discharge_12min_zednet": "f2ed7880-b1c4-49fd-aef7-5d878075c768",
+    "discharge_daily_merged": "e649d21f-2ee0-4b1c-aea5-cacf5a0425e9"
+  },
+  "X1H054": {
+    "discharge_12min_zednet": "989f232f-d305-4523-ab89-cae59ce2411f"
+  },
+  "X2H005": {
+    "discharge_12min_dws": "c1cdc277-cf32-4dea-a56e-86070488e2d3",
+    "discharge_12min_zednet": "31a8845c-1c26-4e55-abb5-238406a9b42c",
+    "discharge_daily_merged": "0293a480-0293-45d3-9867-27ae11c83e85"
+  },
+  "X2H006": {
+    "discharge_12min_dws": "4def0b5f-611c-4530-b998-cb0d942e7992",
+    "discharge_12min_zednet": "c9d97aa1-be51-4662-b006-0c5c8340c928",
+    "discharge_daily_merged": "8d87fc69-0f2f-478f-9e20-d79ba09e1df4"
+  },
+  "X2H008": {
+    "discharge_12min_dws": "8763d2c8-fdef-4bde-bb53-fe64446c87f6",
+    "discharge_12min_zednet": "3b865044-9be3-43f9-ae5a-846336937521",
+    "discharge_daily_merged": "4678ccdd-27dd-4223-aae9-90b5fa9628e3"
+  },
+  "X2H010": {
+    "discharge_12min_dws": "0812a61f-cacc-4116-9b40-b147ba7c0a8f",
+    "discharge_12min_zednet": "e7435b87-e8f1-462d-b21b-4308ba91a82a",
+    "discharge_daily_merged": "6c778f06-00ef-4ef7-9f44-3d12e53fe242"
+  },
+  "X2H012": {
+    "discharge_12min_dws": "2d9696fa-8ac6-4241-937f-1fff11a6f981"
+  },
+  "X2H013": {
+    "discharge_12min_dws": "6b303232-557b-4715-a9f5-4869653821d8",
+    "discharge_12min_zednet": "c845dca1-e6e1-42a0-8bf9-8506cf0cdaf9",
+    "discharge_daily_merged": "a5b35244-a03d-46e2-a347-3044ddad00db"
+  },
+  "X2H014": {
+    "discharge_12min_dws": "2420d5dc-f143-4684-b338-c09d422e39eb",
+    "discharge_12min_zednet": "44f16336-d874-4720-8fa4-8bb6011142db",
+    "discharge_daily_merged": "63560d3f-58cd-4719-a217-465c77e2aca1"
+  },
+  "X2H015": {
+    "discharge_12min_dws": "22579b5f-7532-495e-860e-5d0affb5abe1",
+    "discharge_12min_zednet": "31f75750-06a3-4c91-a317-8f54fcfdd111",
+    "discharge_daily_merged": "adb80c8b-049c-44ab-82c0-9490bff48633"
+  },
+  "X2H016": {
+    "discharge_12min_dws": "205f4023-a989-498e-8493-545e058aacf1",
+    "discharge_12min_zednet": "d4fddfc4-1a2d-4d1a-8707-2d3353f390f7",
+    "discharge_daily_merged": "72d15243-3033-4c0f-a62e-4aedafa2d886"
+  },
+  "X2H022": {
+    "discharge_12min_dws": "eca3b0f8-9c65-44a3-9b89-fd6869ca6213",
+    "discharge_12min_zednet": "b8258c05-1fb5-49ae-9736-dd31e27067f5",
+    "discharge_daily_merged": "47b85871-3f49-43bd-b12c-91e4e7933c04"
+  },
+  "X2H024": {
+    "discharge_12min_dws": "09607b8b-fc56-4607-884a-f6b667bc49fa",
+    "discharge_12min_zednet": "73ef13e3-6a53-426d-92f1-5261fe7c7d68",
+    "discharge_daily_merged": "f9539144-ca43-4c0b-bc1e-1c00c03024ec"
+  },
+  "X2H031": {
+    "discharge_12min_zednet": "9e4375a1-9ddf-4d34-ad19-9325046d7c87",
+    "discharge_daily_merged": "cb7b50dd-e530-4bcd-bbe5-a5336543d8fe"
+  },
+  "X2H032": {
+    "discharge_12min_dws": "255a4361-9173-4ebd-9c94-c99d5fb6bf98"
+  },
+  "X2H035": {
+    "discharge_12min_dws": "26ab4076-cb2e-4db1-aed2-60375a7be634"
+  },
+  "X2H036": {
+    "discharge_12min_dws": "528a53c7-09e9-4e26-9d0e-43309a9fb1fb",
+    "discharge_12min_zednet": "07fbaab9-50bd-4cc5-8b7d-116edfb84b17",
+    "discharge_daily_merged": "b19db3dd-acf7-4047-87a4-c9f0acb0aba6"
+  },
+  "X2H046": {
+    "discharge_12min_dws": "d9b96a1a-05cc-43df-b05c-8183a49e1cf7",
+    "discharge_12min_zednet": "fc774d0d-15a0-4356-92aa-980edffe29dd",
+    "discharge_daily_merged": "02977cf2-723b-4a4e-ac80-c2d5fbea70d2"
+  },
+  "X2H047": {
+    "discharge_12min_dws": "22747dd0-6674-4045-8328-ff91e9454fd5"
+  },
+  "X2H059": {
+    "discharge_12min_zednet": "26ce22ea-c4d5-44b8-9072-6ee24667900f",
+    "discharge_daily_merged": "6ede84db-cc56-4602-8af1-57dc56babb43"
+  },
+  "X2H065": {
+    "discharge_12min_dws": "3cb406bd-30d0-4cd8-b8f4-6bfe46103e12"
+  },
+  "X2H067": {
+    "discharge_12min_dws": "9016ebde-2169-4222-b777-bf5c99633f41"
+  },
+  "X2H068": {
+    "discharge_12min_dws": "b6d17c69-ee6c-472b-b924-0b5cc26d041f"
+  },
+  "X2H070": {
+    "discharge_12min_zednet": "92da4c20-1db2-4854-be7e-fbe72045993e",
+    "discharge_daily_merged": "5ce0b272-4cac-453d-ade6-9d6dcdc37ad4"
+  },
+  "X2H072": {
+    "discharge_12min_zednet": "0265a408-fbac-44f0-80a7-6c312d811ea2",
+    "discharge_daily_merged": "79f1fed0-aa36-40f5-993b-59f677d50e22"
+  },
+  "X2H096": {
+    "discharge_12min_dws": "ae36b46a-2cf9-47bb-bb4f-305d0de7b3b2",
+    "discharge_12min_zednet": "a7a01c14-b356-4d9b-85ee-99edb70e048f",
+    "discharge_daily_merged": "9edc2eef-84cd-4c80-a34c-e299e92a377e"
+  },
+  "X2H097": {
+    "discharge_12min_dws": "7fbed9f3-5847-4a9e-8827-8773452663f9"
+  },
+  "X3H001": {
+    "discharge_12min_dws": "cca163b1-5253-4662-9ac6-cb7556d8ff2b",
+    "discharge_12min_zednet": "4b61afce-e4d7-4347-9095-2890c83878ab",
+    "discharge_daily_merged": "a1c433ad-ec2b-479b-85ad-4b8bf1df655c"
+  },
+  "X3H004": {
+    "discharge_12min_dws": "c8c8fc9b-45fd-4e93-acb3-54beba266cb8",
+    "discharge_12min_zednet": "794b7ef8-f5a4-4b00-8eb6-b767d91db42a",
+    "discharge_daily_merged": "b80fd147-e2f6-4df5-ad49-caa1a28b54af"
+  },
+  "X3H008": {
+    "discharge_12min_dws": "286c51b2-debe-49f0-8356-26a8eeec69bd",
+    "discharge_12min_zednet": "7f1185e3-81fb-42c9-bdf7-a32e577c3d2d",
+    "discharge_daily_merged": "6dca27ce-313c-4204-b7da-e0e2c042028c"
+  },
+  "X3H011": {
+    "discharge_12min_dws": "34ed874b-1c2f-4db0-9e5f-d1eb49da2332",
+    "discharge_12min_zednet": "55b1a58c-7809-4eab-bf13-2617349e3cce",
+    "discharge_daily_merged": "e0a049f6-eebf-437b-a7a4-8a0b2a4dde1d"
+  },
+  "X3H015": {
+    "discharge_12min_dws": "bdf7f33a-7b13-4f98-b89f-204f11d01343",
+    "discharge_12min_zednet": "48d1eb19-b791-4599-8f80-7a2c8f3ca526",
+    "discharge_daily_merged": "839e6f98-8bb7-42a7-8eb4-8ac5875daa44"
+  },
+  "X3H020": {
+    "discharge_12min_dws": "6fdac48c-1360-4077-bddd-0f9438ca5ffa"
+  },
+  "X3H021": {
+    "discharge_12min_dws": "abb9c068-ec13-4fe5-a71f-b10b12df0fbf",
+    "discharge_12min_zednet": "a6b8be60-08e9-43df-855e-70f6fc73ad4f",
+    "discharge_daily_merged": "89cf8e21-bf80-44ae-915a-e5aeea75d92c"
+  },
+  "X3H023": {
+    "discharge_12min_zednet": "84c3fc2e-0c05-48d5-88ef-a95e6cee68c8"
+  }
+}
