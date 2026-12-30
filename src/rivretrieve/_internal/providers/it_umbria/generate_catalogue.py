@@ -54,7 +54,7 @@ from .origins import (
     build_acquisition_provenance,
 )
 from .plugin import PROVIDER_ID
-from .series import SERIES_SPECS, SeriesSpec, product_facts
+from .series import EXCLUDED_NON_RIVER_IDS, SERIES_SPECS, SeriesSpec, product_facts
 from .series import source_descriptions as it_umbria_source_descriptions
 
 __all__ = [
@@ -70,18 +70,6 @@ __all__ = [
     "selected_supporting_inputs",
     "station_native_table",
 ]
-
-# Five verified non-river stage-only stations inside livello-storico:
-# 3 Lake Trasimeno gauges, 1 hydroelectric diversion canal/tunnel, 1 flood-retention basin.
-EXCLUDED_NON_RIVER_IDS: frozenset[str] = frozenset(
-    {
-        "74200",  # Polvese 1 (Isola Polvese pier, Lake Trasimeno)
-        "75000",  # S.Savino (Lake Trasimeno shoreline)
-        "485300",  # Monte del Lago (Lake Trasimeno shoreline)
-        "151800",  # Canale Medio Nera (hydroelectric diversion canal/tunnel)
-        "407200",  # Cassa Molino di Bagni (flood-retention basin)
-    }
-)
 
 PRODUCT_SPECS: tuple[SeriesSpec, ...] = SERIES_SPECS
 
