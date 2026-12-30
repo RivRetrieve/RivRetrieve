@@ -316,14 +316,14 @@ def test_build_catalogue_and_station_metadata_v4_contracts() -> None:
     assert generated.stations.height == 4
     assert set(generated.stations["crs"].to_list()) == {"EPSG:4326"}
 
-    # 6 daily statistic products
+    # 6 daily statistic products (AVGDAY renamed to *_avgday with statistic=NOT_ESTABLISHED)
     assert len(PRODUCT_SPECS) == 6
     assert generated.products.height == 6
     assert set(generated.products["product_id"].to_list()) == {
-        "discharge_daily_mean",
+        "discharge_daily_avgday",
         "discharge_daily_min",
         "discharge_daily_max",
-        "stage_daily_mean",
+        "stage_daily_avgday",
         "stage_daily_min",
         "stage_daily_max",
     }
@@ -336,15 +336,24 @@ def test_build_catalogue_and_station_metadata_v4_contracts() -> None:
     assert generated.provider_info["license"] == "CC-BY 4.0"
     assert generated.provider_info["citation"] == VERIFIED_CITATION
 
-    # All 6 Step 3 PhysicalFacts remain NOT_ESTABLISHED pending Step 3 (#1670)
+    # Step 3 settled PhysicalFacts states
     for spec in PRODUCT_SPECS:
         facts = product_facts(spec.product_id)
-        assert facts.temporal_support.state is EvidenceState.NOT_ESTABLISHED
-        assert facts.day_definition.state is EvidenceState.NOT_ESTABLISHED
-        assert facts.timestamp_anchor.state is EvidenceState.NOT_ESTABLISHED
-        assert facts.time_zone.state is EvidenceState.NOT_ESTABLISHED
-        assert facts.vertical_reference.state is EvidenceState.NOT_ESTABLISHED
-        assert facts.vertical_datum.state is EvidenceState.NOT_ESTABLISHED
+        assert facts.temporal_support.state is EvidenceState.KNOWN
+        assert facts.temporal_support.value == "calendar_day"
+        assert facts.day_definition.state is EvidenceState.SOURCE_SILENT
+        assert facts.timestamp_anchor.state is EvidenceState.SOURCE_SILENT
+        assert facts.time_zone.state is EvidenceState.SOURCE_SILENT
+        if spec.quantity == "stage":
+            assert facts.vertical_reference.state is EvidenceState.SOURCE_SILENT
+            assert facts.vertical_datum.state is EvidenceState.SOURCE_SILENT
+        else:
+            assert facts.vertical_reference.state is EvidenceState.NOT_ESTABLISHED
+            assert facts.vertical_datum.state is EvidenceState.NOT_ESTABLISHED
+        if spec.value_column == "AVGDAY":
+            assert facts.statistic.state is EvidenceState.NOT_ESTABLISHED
+        else:
+            assert facts.statistic.state is EvidenceState.KNOWN
 
     # Format v4 curated station metadata
     metadata_df, field_catalog = build_station_metadata_v4(
@@ -647,19 +656,23 @@ def test_packaged_catalogue_discovery_and_metadata_fields() -> None:
     assert len(selection.series) == 285
     product_ids = {s.product_id for s in selection.series}
     assert product_ids == {
-        "discharge_daily_mean",
+        "discharge_daily_avgday",
         "discharge_daily_min",
         "discharge_daily_max",
-        "stage_daily_mean",
+        "stage_daily_avgday",
         "stage_daily_min",
         "stage_daily_max",
     }
-    discharge_stations = {s.station_id for s in selection.series if s.product_id == "discharge_daily_mean"}
-    stage_stations = {s.station_id for s in selection.series if s.product_id == "stage_daily_mean"}
+    discharge_stations = {s.station_id for s in selection.series if s.product_id == "discharge_daily_avgday"}
+    stage_stations = {s.station_id for s in selection.series if s.product_id == "stage_daily_avgday"}
     assert len(discharge_stations) == 43
     assert len(stage_stations) == 52
     assert "74000" in discharge_stations
     assert EXCLUDED_NON_RIVER_IDS.isdisjoint(stage_stations)
+
+    # AVGDAY must NOT match statistic="mean" queries; min matches 43 + 52 = 95 series
+    assert len(rr.find(provider="it_umbria", statistic="mean").series) == 0
+    assert len(rr.find(provider="it_umbria", statistic="min").series) == 95
 
     fields = rr.metadata_fields("it_umbria")
     assert fields.filter(fields["in_extra"])["column"].to_list() == ["COMUNE", "PROVINCIA", "LOCALITA"]

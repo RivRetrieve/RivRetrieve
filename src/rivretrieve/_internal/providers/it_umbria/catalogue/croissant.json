@@ -54,8 +54,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "322c2a9e750968bdafc8663604f27b59fa8ec1f6120ad99fb17c5254b4df936e",
-      "contentSize": "3763 B"
+      "sha256": "b46d25628d529c701953c8b440e31598dac305d5dfb95cbf1e22799b6233fd83",
+      "contentSize": "3842 B"
     },
     {
       "@id": "stations.parquet",
@@ -70,15 +70,15 @@
       "@type": "cr:FileObject",
       "contentUrl": "station_products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "3c39c7bae8646bab3eee4572416641fc5fe7e9ad3f859035797b51c07fd49313",
-      "contentSize": "4623 B"
+      "sha256": "0bc63da4a78c394e56960f404438baa130543c9bdf576a46da521d9116eaecc5",
+      "contentSize": "4636 B"
     },
     {
       "@id": "provenance.json",
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "3034242eeda100d4c191f5969b1deece388e54b7729bf0d2351a57d135ff7ac6",
+      "sha256": "006a2e6a2e5790b95cf3a3c75f8616d6d954d34aa931870adc74fec601885aae",
       "contentSize": "35579 B"
     },
     {
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "8c0fd210013da87e5689ebf2b0c70b60f932c9fdaf09ea98a236e4314be27a93",
+      "sha256": "93d0277f4f85341f87b12381c3f0cd3bfee6acc5cd714e6b80ea6d97829bf42d",
       "contentSize": "118 B"
     },
     {
@@ -134,16 +134,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "physical_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "e9619dcdf3b5b20eb5cd9168812c9ca0bb0eada5fc91a32011c4bf60329e365c",
-      "contentSize": "18725 B"
+      "sha256": "71907cde846fd8884808bc05db326e80fb77ba5306fa3244285c04019502a0b3",
+      "contentSize": "22043 B"
     },
     {
       "@id": "source_series.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "source_series.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "7010e5a439ef25212feea8572d7676e4417f3c3cfc31ab4d73f2cd68cc7b8009",
-      "contentSize": "7447 B"
+      "sha256": "dc753ff3f012a27c5e4072eac0d0cfbffa3b79d9d7c976fef7b2975255637f5d",
+      "contentSize": "7745 B"
     },
     {
       "@id": "series_claims.parquet",
