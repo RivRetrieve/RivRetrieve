@@ -59,6 +59,37 @@ CKAN_STORICO_NAMESPACE = f"{PROVIDER_ID}.ckan_storico.v1"
 
 ArchiveKind = Literal["portata", "livello"]
 
+# Five verified non-river stage-only stations inside livello-storico:
+# 3 Lake Trasimeno gauges, 1 hydroelectric diversion canal/tunnel, 1 flood-retention basin.
+EXCLUDED_NON_RIVER_IDS: frozenset[str] = frozenset(
+    {
+        "74200",  # Polvese 1 (Isola Polvese pier, Lake Trasimeno)
+        "75000",  # S.Savino (Lake Trasimeno shoreline)
+        "485300",  # Monte del Lago (Lake Trasimeno shoreline)
+        "151800",  # Canale Medio Nera (hydroelectric diversion canal/tunnel)
+        "407200",  # Cassa Molino di Bagni (flood-retention basin)
+    }
+)
+
+STORICO_HEADER: tuple[str, ...] = (
+    "ID_SENSORE_DETTAGLIO",
+    "ID_TIPOLOGIA_SENSORE",
+    "STRUMENTO",
+    "TIPO_STRUMENTO",
+    "UNITA_MISURA",
+    "ID_STAZIONE",
+    "COMUNE",
+    "NOME_STAZIONE",
+    "LATITUDINE",
+    "LONGITUDINE",
+    "ANNO",
+    "MESE",
+    "GIORNO",
+    "AVGDAY",
+    "MINDAY",
+    "MAXDAY",
+)
+
 REQUIRED_STORICO_COLUMNS: tuple[str, ...] = (
     "ID_SENSORE_DETTAGLIO",
     "ID_TIPOLOGIA_SENSORE",
@@ -542,11 +573,13 @@ def parse_storico_zip(
 
 __all__ = [
     "CKAN_STORICO_NAMESPACE",
+    "EXCLUDED_NON_RIVER_IDS",
     "PROVIDER_ID",
     "REQUIRED_STORICO_COLUMNS",
     "SERIES_SPECS",
     "SPECS_BY_ARCHIVE_KIND",
     "SPECS_BY_PRODUCT_ID",
+    "STORICO_HEADER",
     "ArchiveKind",
     "ParsedStoricoBatch",
     "SeriesSpec",
