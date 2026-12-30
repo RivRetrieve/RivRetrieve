@@ -223,6 +223,7 @@ def test_complete_ordered_provenance_roundtrip(provider):
     [
         "ar_snih",
         "at_ehyd",
+        "be_hic",
         "be_wal",
         "bg_nimh",
         "co_ideam",
@@ -800,6 +801,7 @@ def _assert_metadata_source_extensions_and_restore_original(provenance):
         not in {
             "ar_snih",
             "at_ehyd",
+            "be_hic",
             "be_wal",
             "bg_nimh",
             "ch_foen",
@@ -841,6 +843,7 @@ def test_historical_projection_preserves_sources_and_validates_metadata(provider
         not in {
             "ar_snih",
             "at_ehyd",
+            "be_hic",
             "be_wal",
             "bg_nimh",
             "ch_foen",
