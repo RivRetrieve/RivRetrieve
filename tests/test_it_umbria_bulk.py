@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
+import sys
 import zipfile
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
@@ -540,3 +543,176 @@ def test_compile_it_umbria_rejects_bad_zip_symlink_and_low_disk_space(tmp_path: 
                 free_space_probe=lambda _path: 1,
             )
         )
+
+
+def test_it_umbria_plugin_lazy_imports_and_compile_vintage_guard(tmp_path: Path) -> None:
+    """Importing it_umbria.plugin must stay free of eager bulk, config, or maintainer imports."""
+    script = (
+        "import sys; "
+        "import rivretrieve._internal.providers.it_umbria.plugin as p; "
+        "bad = [m for m in ("
+        "'rivretrieve._internal.providers.it_umbria.bulk', "
+        "'rivretrieve._internal.providers.it_umbria.config', "
+        "'rivretrieve._internal.providers.it_umbria.generate_catalogue', "
+        "'rivretrieve._internal.providers.it_umbria.catalogue_build'"
+        ") if m in sys.modules]; "
+        "assert not bad, bad; "
+        "assert p.PLUGIN.provider_id == 'it_umbria'"
+    )
+    completed = subprocess.run([sys.executable, "-c", script], check=False, capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stderr
+
+    from rivretrieve._internal.providers.it_umbria import plugin
+    from rivretrieve._internal.providers.registration import BulkCompileRequest
+
+    p_zip = _write_zip(tmp_path / f"v-{bulk.IT_UMBRIA_PORTATA_FILENAME}", "p.csv", _sample_portata_csv())
+    l_zip = _write_zip(tmp_path / f"v-{bulk.IT_UMBRIA_LIVELLO_FILENAME}", "l.csv", _sample_livello_csv())
+    with pytest.raises(ValueError, match="source_vintage"):
+        plugin._compile(
+            BulkCompileRequest(
+                publisher_artifacts=(
+                    DownloadedBulkArtifact(p_zip, _PORTATA_URL, date(2026, 12, 28)),
+                    DownloadedBulkArtifact(l_zip, _LIVELLO_URL, date(2026, 12, 28)),
+                ),
+                destination=StoreRoot(tmp_path / "store-vintage"),
+                built_at=datetime(2026, 12, 30, 12, 0, tzinfo=UTC),
+                compiler_version="0.1.0",
+            )
+        )
+
+
+def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise rr.policy, rr.download, cache_status, audit_cache, find, fetch, bundle, refresh, rollback, clear."""
+    import rivretrieve as rr
+    from rivretrieve._internal import bulk as bulk_shared
+    from rivretrieve._internal import discovery
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.observations import ReceiptAuthorship, StoreExcerptReceipt
+    from rivretrieve._internal.providers.it_umbria.origins import VERIFIED_CITATION, VERIFIED_LICENSE
+    from rivretrieve._internal.selection import UnknownStationError
+    from rivretrieve._internal.source_series import OutcomeStatus
+    from rivretrieve._internal.store import StorePresence
+
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
+
+    # Policy inspection offline
+    policy = rr.policy("it_umbria")
+    svc = policy.service("it_umbria.ckan_bulk")
+    assert svc.minimum_interval_seconds == 0.5
+    assert svc.max_in_flight == 2
+    assert svc.stream_read_timeout_seconds == 120.0
+    assert svc.stream_chunk_bytes == 262_144
+
+    # Initial cache absence
+    assert rr.cache_status("it_umbria").presence is StorePresence.ABSENT
+
+    portata_zip = _make_zip_bytes("portata.csv", _sample_portata_csv())
+    livello_zip = _make_zip_bytes("livello.csv", _sample_livello_csv())
+    payloads = {
+        bulk.IT_UMBRIA_PORTATA_PACKAGE_URL: _ckan_payload([{"format": "ZIP", "url": _PORTATA_URL}]),
+        bulk.IT_UMBRIA_LIVELLO_PACKAGE_URL: _ckan_payload([{"format": "ZIP", "url": _LIVELLO_URL}]),
+        _PORTATA_URL: portata_zip,
+        _LIVELLO_URL: livello_zip,
+    }
+    fail_http = False
+    http_methods: list[str] = []
+
+    class FakeHttpClient:
+        def send(self, request):
+            http_methods.append(str(request.method))
+            assert str(request.method).upper() == "GET"
+            if fail_http:
+                return SimpleNamespace(status_code=503, content=b"unavailable")
+            return SimpleNamespace(status_code=200, content=payloads[request.url])
+
+    monkeypatch.setattr(discovery, "HttpClient", FakeHttpClient)
+    monkeypatch.setattr(bulk_shared, "HttpClient", FakeHttpClient)
+
+    # Download, compile, inspect status & audit
+    rr.download("it_umbria")
+    assert set(http_methods) == {"GET"}
+    status = rr.cache_status("it_umbria")
+    assert status.presence is StorePresence.PRESENT
+    assert status.source_vintage is None
+    assert rr.audit_cache("it_umbria").rows_checked == 21
+
+    # statistic="mean" must return empty (AVGDAY is midrange with statistic="unknown")
+    assert len(rr.find(provider="it_umbria", statistic="mean").series) == 0
+
+    # Excluded non-river stations must raise UnknownStationError on discovery
+    for excluded_id in ("74200", "151800"):
+        with pytest.raises(UnknownStationError):
+            rr.find(provider="it_umbria", station=excluded_id)
+
+    # Discharge retrieval: offline (zero HTTP calls), mc/s -> m3/s conversion, NA published_null, verbatim negative extreme, CC-BY 4.0 provenance
+    http_methods.clear()
+    q_sel = rr.find(provider="it_umbria", station=["77000", "496000"], quantity="discharge")
+    assert len(q_sel.series) == 6
+    q_res = rr.fetch(q_sel, start="2023-12-31", end="2024-01-02", receipts=True, on_issue="raise")
+    assert http_methods == []
+    assert q_res.data["unit"].unique().to_list() == ["m3/s"]
+    assert q_res.data["time_zone"].unique().to_list() == ["unknown"]
+    assert q_res.provenance.source_vintage is None
+    assert q_res.provenance.license == VERIFIED_LICENSE
+    assert q_res.provenance.citation == VERIFIED_CITATION
+
+    st77_avg = q_res.data.filter(
+        (pl.col("station_id") == "77000") & (pl.col("product_id") == "discharge_daily_avgday")
+    ).sort("time")
+    assert st77_avg["time"].to_list() == [datetime(2024, 1, 1), datetime(2024, 1, 2)]
+    assert st77_avg["value"].to_list() == [pytest.approx(26.25), None]
+
+    st496_avg = q_res.data.filter(
+        (pl.col("station_id") == "496000") & (pl.col("product_id") == "discharge_daily_avgday")
+    )
+    assert st496_avg["value"].to_list() == [pytest.approx(-0.395)]
+
+    # Store excerpt receipt preserves PUBLISHED_NULL & source_unit="mc/s"
+    assert q_res.receipts is not None
+    excerpt_entries = [e for e in q_res.receipts.entries if isinstance(e, StoreExcerptReceipt)]
+    assert excerpt_entries
+    assert all(e.authorship is ReceiptAuthorship.STORE_EXCERPT and e.source_vintage is None for e in excerpt_entries)
+    ex_df = pl.concat([pl.read_parquet(io.BytesIO(e.content)) for e in excerpt_entries])
+    st77_ex = ex_df.filter((pl.col("station_id") == "77000") & (pl.col("product") == "discharge_daily_avgday")).sort(
+        "time"
+    )
+    assert st77_ex["value_state"].to_list() == [ValueState.PUBLISHED_VALUE.value, ValueState.PUBLISHED_NULL.value]
+    assert st77_ex["source_unit"].unique().to_list() == ["mc/s"]
+
+    # Stage retrieval: verbatim extremes (-291.8, +2621.44), NA published_null, and 913200
+    h_sel = rr.find(provider="it_umbria", station=["451200", "913200"], quantity="stage")
+    h_res = rr.fetch(h_sel, start="2023-05-01", end="2024-01-02", on_issue="raise")
+    assert h_res.data["unit"].unique().to_list() == ["m"]
+    assert h_res.data.filter((pl.col("station_id") == "451200") & (pl.col("product_id") == "stage_daily_min"))[
+        "value"
+    ].min() == pytest.approx(-291.8)
+    assert h_res.data.filter((pl.col("station_id") == "451200") & (pl.col("product_id") == "stage_daily_max"))[
+        "value"
+    ].max() == pytest.approx(2621.44)
+
+    # Empty date window returns OutcomeStatus.EMPTY
+    empty_res = rr.fetch(q_sel, start="1950-01-01", end="1950-01-31", on_issue="ignore")
+    assert empty_res.data.is_empty()
+    assert all(o.status is OutcomeStatus.EMPTY for o in empty_res.outcomes)
+
+    # Bundle round-trip
+    restored = rr.from_bundle(rr.to_bundle(q_res))
+    assert restored.data.equals(q_res.data)
+    assert restored.provenance.source_vintage is None
+
+    # cache="refresh" refuses explicitly on BulkStore
+    with pytest.raises(FatalContractError, match=r'rivretrieve\.download\("it_umbria"\)'):
+        rr.fetch(q_sel, start="2024-01-01", end="2024-01-01", cache="refresh")
+
+    # Failed re-download preserves existing committed valid store
+    fail_http = True
+    with pytest.raises(FatalContractError, match="HTTP 503"):
+        rr.download("it_umbria")
+    still_ok = rr.fetch(q_sel, start="2023-12-31", end="2023-12-31", on_issue="raise")
+    assert still_ok.data.filter(
+        (pl.col("station_id") == "496000") & (pl.col("product_id") == "discharge_daily_avgday")
+    )["value"].to_list() == [pytest.approx(-0.395)]
+
+    # Clear cache transitions to ABSENT
+    rr.clear_cache("it_umbria")
+    assert rr.cache_status("it_umbria").presence is StorePresence.ABSENT

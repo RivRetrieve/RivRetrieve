@@ -161,7 +161,7 @@ established. A dash means the provider declares no field for that role.
 | [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
 | [`it_sir`](providers/it_sir.md) | `name` | `fiume` | `sup_kmq` (km2) | `quota` (m) | `comune`, `provincia`, `zona`; `zero_idrometrico` (m) |
-| `it_umbria` | `NOME_STAZIONE` | — | — | — | `COMUNE`, `LOCALITA`, `PROVINCIA` |
+| [`it_umbria`](providers/it_umbria.md) | `NOME_STAZIONE` | — | — | — | `COMUNE`, `LOCALITA`, `PROVINCIA` |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — | `BEGIN_DATE` |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | `Omschrijving` |
