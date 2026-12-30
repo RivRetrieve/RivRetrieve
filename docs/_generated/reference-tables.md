@@ -159,6 +159,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `at_ehyd` | live | none | 746 | 4837 | 3369 | 0 |
 | `au_bom` | live | none | 8120 | 94412 | 51748 | 0 |
 | `ba_fhmzbih` | live | none | 60 | 132 | 48 | 0 |
+| `be_vmm` | live | none | 1333 | 14853 | 0 | 82456 |
 | `be_wal` | live | none | 338 | 8198 | 0 | 12758 |
 | `bg_nimh` | live | none | 68 | 136 | 0 | 0 |
 | `br_ana` | live | `ANA_IDENTIFICADOR`, `ANA_SENHA` | 17914 | 6 | 107478 | 0 |
@@ -258,6 +259,79 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `ba_fhmzbih` | `discharge_reported` | `m3/s` |
 | `ba_fhmzbih` | `stage_reported` | `m` |
 | `ba_fhmzbih` | `water_temperature_reported` | `degC` |
+| `be_vmm` | `discharge_15min` | `m3/s` |
+| `be_vmm` | `discharge_daily_max` | `m3/s` |
+| `be_vmm` | `discharge_daily_mean` | `m3/s` |
+| `be_vmm` | `discharge_daily_min` | `m3/s` |
+| `be_vmm` | `discharge_historical_hourly` | `m3/s` |
+| `be_vmm` | `discharge_hourly` | `m3/s` |
+| `be_vmm` | `discharge_hydrological_yearly_max` | `m3/s` |
+| `be_vmm` | `discharge_hydrological_yearly_mean` | `m3/s` |
+| `be_vmm` | `discharge_hydrological_yearly_min` | `m3/s` |
+| `be_vmm` | `discharge_monthly_max` | `m3/s` |
+| `be_vmm` | `discharge_monthly_mean` | `m3/s` |
+| `be_vmm` | `discharge_monthly_min` | `m3/s` |
+| `be_vmm` | `discharge_yearly_max` | `m3/s` |
+| `be_vmm` | `discharge_yearly_mean` | `m3/s` |
+| `be_vmm` | `discharge_yearly_min` | `m3/s` |
+| `be_vmm` | `stage_15min` | `m` |
+| `be_vmm` | `stage_daily_max` | `m` |
+| `be_vmm` | `stage_daily_mean` | `m` |
+| `be_vmm` | `stage_daily_min` | `m` |
+| `be_vmm` | `stage_downstream_15min` | `m` |
+| `be_vmm` | `stage_downstream_daily_max` | `m` |
+| `be_vmm` | `stage_downstream_daily_mean` | `m` |
+| `be_vmm` | `stage_downstream_daily_min` | `m` |
+| `be_vmm` | `stage_downstream_hourly` | `m` |
+| `be_vmm` | `stage_downstream_hydrological_yearly_max` | `m` |
+| `be_vmm` | `stage_downstream_hydrological_yearly_mean` | `m` |
+| `be_vmm` | `stage_downstream_hydrological_yearly_min` | `m` |
+| `be_vmm` | `stage_downstream_monthly_max` | `m` |
+| `be_vmm` | `stage_downstream_monthly_mean` | `m` |
+| `be_vmm` | `stage_downstream_monthly_min` | `m` |
+| `be_vmm` | `stage_downstream_yearly_max` | `m` |
+| `be_vmm` | `stage_downstream_yearly_mean` | `m` |
+| `be_vmm` | `stage_downstream_yearly_min` | `m` |
+| `be_vmm` | `stage_historical_daily_mean` | `m` |
+| `be_vmm` | `stage_historical_hourly` | `m` |
+| `be_vmm` | `stage_hourly` | `m` |
+| `be_vmm` | `stage_hydrological_yearly_max` | `m` |
+| `be_vmm` | `stage_hydrological_yearly_mean` | `m` |
+| `be_vmm` | `stage_hydrological_yearly_min` | `m` |
+| `be_vmm` | `stage_monthly_max` | `m` |
+| `be_vmm` | `stage_monthly_mean` | `m` |
+| `be_vmm` | `stage_monthly_min` | `m` |
+| `be_vmm` | `stage_upstream_15min` | `m` |
+| `be_vmm` | `stage_upstream_daily_max` | `m` |
+| `be_vmm` | `stage_upstream_daily_mean` | `m` |
+| `be_vmm` | `stage_upstream_daily_min` | `m` |
+| `be_vmm` | `stage_upstream_hourly` | `m` |
+| `be_vmm` | `stage_upstream_hydrological_yearly_max` | `m` |
+| `be_vmm` | `stage_upstream_hydrological_yearly_mean` | `m` |
+| `be_vmm` | `stage_upstream_hydrological_yearly_min` | `m` |
+| `be_vmm` | `stage_upstream_monthly_max` | `m` |
+| `be_vmm` | `stage_upstream_monthly_mean` | `m` |
+| `be_vmm` | `stage_upstream_monthly_min` | `m` |
+| `be_vmm` | `stage_upstream_yearly_max` | `m` |
+| `be_vmm` | `stage_upstream_yearly_mean` | `m` |
+| `be_vmm` | `stage_upstream_yearly_min` | `m` |
+| `be_vmm` | `stage_yearly_max` | `m` |
+| `be_vmm` | `stage_yearly_mean` | `m` |
+| `be_vmm` | `stage_yearly_min` | `m` |
+| `be_vmm` | `water_temperature_15min` | `degC` |
+| `be_vmm` | `water_temperature_daily_max` | `degC` |
+| `be_vmm` | `water_temperature_daily_mean` | `degC` |
+| `be_vmm` | `water_temperature_daily_min` | `degC` |
+| `be_vmm` | `water_temperature_hourly` | `degC` |
+| `be_vmm` | `water_temperature_hydrological_yearly_max` | `degC` |
+| `be_vmm` | `water_temperature_hydrological_yearly_mean` | `degC` |
+| `be_vmm` | `water_temperature_hydrological_yearly_min` | `degC` |
+| `be_vmm` | `water_temperature_monthly_max` | `degC` |
+| `be_vmm` | `water_temperature_monthly_mean` | `degC` |
+| `be_vmm` | `water_temperature_monthly_min` | `degC` |
+| `be_vmm` | `water_temperature_yearly_max` | `degC` |
+| `be_vmm` | `water_temperature_yearly_mean` | `degC` |
+| `be_vmm` | `water_temperature_yearly_min` | `degC` |
 | `be_wal` | `discharge_complete` | `m3/s` |
 | `be_wal` | `discharge_daily_max` | `m3/s` |
 | `be_wal` | `discharge_daily_mean` | `m3/s` |

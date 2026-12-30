@@ -135,6 +135,7 @@ established. A dash means the provider declares no field for that role.
 | [`at_ehyd`](providers/at_ehyd.md) | `messstelle`, `name` | `gewaesser`, `gewasser` | `orogr.Einzugsgebiet [km²]` (km²) | — | `aufgelassen`, `dienststelle`, `errichtet`, `hd`, `messstellenart` |
 | [`au_bom`](providers/au_bom.md) | `station_name` | — | — | — | `DATA_OWNER`, `DATA_OWNER_NAME`, `REGULATION_NAME`, `WDTF_REGULATION`, `site_no`, `station_georefsystem`, `station_longname` |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `metadata_station_name` | `metadata_river_name` | `metadata_CATCHMENT_SIZE` (km²) | — | `metadata_catchment_name`, `metadata_site_no` |
+| [`be_vmm`](providers/be_vmm.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | `Portal_Bekken`, `STA_TOWN`, `WTO_OBJECT`, `dataowner`, `dataprovider`, `object_type`, `river_code`, `site_name`, `site_no`, `station_gauge_datum`, `station_gauge_datum_unit`, `station_georefsystem`, `station_longname`, `station_status` |
 | [`be_wal`](providers/be_wal.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — | `ADMINISTRATEUR`, `BASSIN_GESTION_WEB`, `BV_DCE`, `CATEGORIE_COURS_DEAU`, `COMMUNE_LOCALITE`, `DISTHYDRO`, `ISIN_COMMUNE`, `PAYS`, `PROVINCE`, `REGION`, `RESEAUX`, `STABILITE_JAUGE`, `STATEL`, `STA_PUBINT`, `TYPE_STATION`, `object_type`, `river_code`, `site_name`, `site_no`, `station_longname`, `station_status`, `station_timezone` |
 | [`bg_nimh`](providers/bg_nimh.md) | `пункт` | `река` | — | — | `БАСЕЙН`, `водно тяло`, `стар № ХМС`, `честота (воден стоеж)` |
 | [`br_ana`](providers/br_ana.md) | `Estacao_Nome` | `Rio_Nome` | — | — | `Altitude`, `Area_Drenagem`, `Bacia_Nome`, `Codigo_Adicional`, `Municipio_Codigo`, `Municipio_Nome`, `Operadora_Codigo`, `Operadora_Sigla`, `Operando`, `Responsavel_Codigo`, `Responsavel_Sigla`, `Rio_Codigo`, `Sub_Bacia_Codigo`, `Sub_Bacia_Nome`, `Tipo_Estacao_Desc_Liquida`, `Tipo_Estacao_Escala`, `Tipo_Estacao_Qual_Agua`, `Tipo_Estacao_Registrador_Nivel`, `Tipo_Estacao_Sedimentos`, `Tipo_Estacao_Telemetrica`, `Tipo_Rede_Basica`, `Tipo_Rede_Captacao`, `Tipo_Rede_Classe_Vazao`, `Tipo_Rede_Curso_Dagua`, `Tipo_Rede_Energetica`, `Tipo_Rede_Estrategica`, `Tipo_Rede_Navegacao`, `Tipo_Rede_Qual_Agua`, `Tipo_Rede_Sedimentos`, `UF_Estacao`, `UF_Nome_Estacao`, `codigobacia` |
@@ -290,6 +291,31 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `metadata_CATCHMENT_SIZE` | `drainage_area_km2` | Yes | `String` | `km²` | Not documented | - |
 | `metadata_catchment_name` | - | Yes | `String` | - | Not documented | - |
 | `metadata_site_no` | - | Yes | `String` | - | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>be_vmm</code> (17 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `station_name` | `station_name` | No | `String` | - | `kiwis_station_list` | Published VMM Waterinfo station name from KiWIS getStationList. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `river_name` | `water_body_name` | No | `String` | - | `kiwis_station_list` | Published river or watercourse name from KiWIS getStationList. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `CATCHMENT_SIZE` | `drainage_area_km2` | No | `Float64` | `km2` | `kiwis_station_list` | Upstream catchment drainage area parsed from KiWIS CATCHMENT_SIZE strings in km². | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `station_longname` | - | Yes | `String` | - | `kiwis_station_list` | Alternative or extended KiWIS station label when populated. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `Portal_Bekken` | - | Yes | `String` | - | `kiwis_station_list` | Flemish hydrographic river basin (bekken) displayed on Waterinfo.be. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `river_code` | - | Yes | `String` | - | `kiwis_station_list` | VMM watercourse identifier code. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `WTO_OBJECT` | - | Yes | `String` | - | `kiwis_station_list` | Watercourse or hydrological object label in VMM station custom attributes. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `site_no` | - | Yes | `String` | - | `kiwis_station_list` | VMM KiWIS monitoring network site code (e.g. AOW_LIMNIGRAFEN, AOW_SAMENWERKING, ARW_MPS, EXT_OVL, EXT_WALLONIE, EXT_NL). | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `site_name` | - | Yes | `String` | - | `kiwis_station_list` | Human-readable VMM KiWIS monitoring network site name. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `object_type` | - | Yes | `String` | - | `kiwis_station_list` | Semicolon-delimited KiWIS station classification tags (e.g. Surface Water, VMM IoT station, Water Quality). | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `dataowner` | - | Yes | `String` | - | `kiwis_station_list` | Data-owning organization for the station (e.g. VMM, VMM-ARW, Flemish provinces, polders, SPW, BIM, Dutch water boards). | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `dataprovider` | - | Yes | `String` | - | `kiwis_station_list` | Publishing data provider reported in KiWIS custom attributes (VMM). | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `station_status` | - | Yes | `String` | - | `kiwis_station_list` | Station operational status (Active or Closed) when populated. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `STA_TOWN` | - | Yes | `String` | - | `kiwis_station_list` | Municipality or town name when populated in station custom attributes. | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `station_gauge_datum` | - | Yes | `String` | - | `kiwis_station_list` | Verbatim current KiWIS gauge-zero datum value (snapshot; historical datum shifts are handled internally by KiWIS Absolute Value). | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `station_gauge_datum_unit` | - | Yes | `String` | - | `kiwis_station_list` | Verbatim gauge-zero vertical datum label (TAW for Tweede Algemene Waterpassing, or unset when absent/placeholder '---'). | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
+| `station_georefsystem` | - | Yes | `String` | - | `kiwis_station_list` | Native projected coordinate reference system reported alongside WGS84 coordinates (Belge Lambert 72). | [Agency docs](https://www.waterinfo.vlaanderen.be/default.aspx?path=Public/Over%20waterinfo/FAQ%20open%20data) |
 
 </details>
 
