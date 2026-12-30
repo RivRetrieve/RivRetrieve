@@ -220,8 +220,8 @@ def build_acquisition_provenance(
 
 
 CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
-    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
     (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
+    (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "NATIVE_TABLE_ACQUISITION_IDS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "CATALOGUE_SUPPORTING_INPUTS"),
