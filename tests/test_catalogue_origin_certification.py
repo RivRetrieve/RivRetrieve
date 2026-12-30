@@ -526,6 +526,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("metadata_station_longitude", FloatConversion()),
             "crs": unpublished("https://vodostaji.voda.ba/data/internet/stations/stations.json"),
         },
+        (ProviderId("be_hic"), "stations"): {
+            "provider_id": authored("be_hic"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude", FloatConversion()),
+            "longitude": field("station_longitude", FloatConversion()),
+            "crs": documented("https://hicws.vlaanderen.be/Manual_for_the_use_of_webservices_HIC.pdf"),
+        },
         (ProviderId("be_wal"), "stations"): {
             "provider_id": authored("be_wal"),
             "station_id": field("station_no"),
@@ -1062,6 +1069,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("ar_snih"), "stations"): (778, "EPSG:4326"),
     (ProviderId("at_ehyd"), "stations"): (746, "EPSG:4326"),
     (ProviderId("ba_fhmzbih"), "stations"): (60, "unknown"),
+    (ProviderId("be_hic"), "stations"): (259, "EPSG:4326"),
     (ProviderId("be_wal"), "stations"): (338, "EPSG:4326"),
     (ProviderId("bg_nimh"), "stations"): (68, "EPSG:4326"),
     (ProviderId("ca_eccc"), "stations"): (8_057, "EPSG:4326"),
