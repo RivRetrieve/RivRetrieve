@@ -46,7 +46,7 @@ _KIWIS_POLICY = PublisherServicePolicy(
 
 PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
     provider_id=str(PROVIDER_ID),
-    countries=("BEL", "NLD"),
+    countries=("BEL",),
     catalogue=Path(__file__).with_name("catalogue"),
     observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
