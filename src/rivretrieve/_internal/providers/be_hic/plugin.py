@@ -1,8 +1,4 @@
-"""Belgium (Flanders) Waterinfo HIC (``be_hic``) runtime provider plugin descriptor.
-
-Registers the packaged Format v4 station catalogue as ``CatalogueOnly`` until
-Step 5 promotes the provider to ``LiveStages``.
-"""
+"""Belgium (Flanders) Waterinfo HIC (``be_hic``) runtime provider plugin descriptor."""
 
 from __future__ import annotations
 
@@ -11,11 +7,28 @@ from typing import Final
 
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.plugin import ProviderPlugin
-from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
 PROVIDER_ID: Final[ProviderId] = ProviderId("be_hic")
 SERVICE_ID: Final[str] = f"{PROVIDER_ID}.kiwis"
+
+
+def _load_stages() -> type:
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import BeHicRequestPlanner
+    from .parse import parse as _parse
+
+    class _Stages:
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = BeHicRequestPlanner()
+        parse = staticmethod(_parse)
+
+    return _Stages
+
 
 _KIWIS_POLICY = PublisherServicePolicy(
     service_id=SERVICE_ID,
@@ -35,7 +48,7 @@ PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
     provider_id=str(PROVIDER_ID),
     countries=("BEL", "NLD"),
     catalogue=Path(__file__).with_name("catalogue"),
-    observations=CatalogueOnly(),
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     service_policies=(_KIWIS_POLICY,),
 )
