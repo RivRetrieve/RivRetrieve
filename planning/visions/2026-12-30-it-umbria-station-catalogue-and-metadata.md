@@ -28,10 +28,12 @@ completed [Step 1 vision](2026-12-30-it-umbria-source-scope-and-access.md)
 
 In `RivRetrieve/RivRetrieve`, target `port/it-umbria` as the base branch for
 all PRs in Steps 1–7 (**never `main`**), and keep all provider code strictly
-inside `src/rivretrieve/_internal/providers/it_umbria/`, tests, and
-`docs/station-metadata.md` (**zero shared-engine edits on `port/it-umbria`**).
-Built-in providers and offline catalogue builders are discovered automatically
-from `plugin.py` (`PLUGIN = ProviderPlugin(...)`) and `catalogue_build.py`
+inside `src/rivretrieve/_internal/providers/it_umbria/`, tests (including
+all-provider test registry entries), and generated reference docs
+(`docs/station-metadata.md`, `docs/_generated/reference-tables.md`) — **zero
+shared-engine edits on `port/it-umbria`**. Built-in providers and offline
+catalogue builders are discovered automatically from `plugin.py`
+(`PLUGIN = ProviderPlugin(...)`) and `catalogue_build.py`
 (`CATALOGUE_PLUGIN = CatalogueBuildPlugin(...)`) without editing central
 manifest or certification lists. In `RivRetrieve/verification-evidence`, target
 `main` and follow `docs/intake.md` and `docs/station-metadata-review.md`.
@@ -134,7 +136,11 @@ with `0` coordinate differences and `0` station-name differences; `913200`
     coordinates for `913200`).
   - `crs`: `"EPSG:4326"`, declared via `ConstantCrsConversion` backed by the
     retained `sirstazionimeteo.rdf` / `sirstazionimeteo.kml` `WGS84`
-    attestation.
+    attestation across all `128` registry stations (covering `56/57`
+    observation stations with `0` coordinate diffs against the ZIP
+    `LATITUDINE`/`LONGITUDINE` columns, with `913200` *Terria di Contra*
+    sharing that same verified observation-ZIP schema and `tracciatorecord.csv`
+    definition).
 - **Core station metadata:**
   - `NOME_STAZIONE` → core `station_name` (`52/52` populated).
   - `water_body_name`, `elevation_m`, `elevation_datum`, and
@@ -169,17 +175,24 @@ with `0` coordinate differences and `0` station-name differences; `913200`
   - Declare all `6` daily statistic products matching `tracciatorecord.csv`:
     - `discharge_daily_mean` (`AVGDAY`), `discharge_daily_min` (`MINDAY`),
       `discharge_daily_max` (`MAXDAY`) across the `43` discharge stations
-      (`mc/s` → `m³/s`);
+      (source unit `mc/s`, canonical unit string `"m3/s"`);
     - `stage_daily_mean` (`AVGDAY`), `stage_daily_min` (`MINDAY`),
-      `stage_daily_max` (`MAXDAY`) across all `52` kept stations (`m`).
-  - Leave `time_zone` and `datum` honestly unset/`unknown` pending Step 3
-    formal verification (`#1670`); Step 3 may refine series/variant, temporal,
-    or datum facts if evidence establishes them.
+      `stage_daily_max` (`MAXDAY`) across all `52` kept stations (`"m"`).
+  - Leave all unverified Step 3 `PhysicalFacts` fields — `time_zone`,
+    `vertical_reference`, `vertical_datum`, `period_type`/`temporal_support`,
+    `period_anchor`/`timestamp_anchor`, and `day_definition` — honestly
+    unset/`unknown` (`NOT_ESTABLISHED`) pending Step 3 formal verification
+    (`#1670`); Step 3 may refine series/variant, temporal, or vertical-datum
+    facts if evidence establishes them.
 - **Provider terms and attribution (`provider.json`):**
-  - Declare `license = "CC-BY-4.0"` (attested by CKAN `A21_CCBY40` and
-    `notelegali.html`) and verbatim Italian `terms` and `citation`
-    `SourceStatement` entries backed by retained recordings
-    (`responses/notelegali.html` and `responses/ckan_*_storico.json` in
+  - Bind a `SourceStatement(kind="license", verification_status="verified_public_recording", exact_text="CC-BY 4.0", ...)`
+    to `provider.license` backed by retained `responses/notelegali.html`
+    (which states `"CC-BY 4.0"` verbatim with a space, not hyphenated
+    `"CC-BY-4.0"`), so `provider.json["license"] == "CC-BY 4.0"` matches
+    `verified_catalogue_terms["license"]` verbatim.
+  - Pair it with verbatim Italian `kind="terms"` and `kind="citation"`
+    `SourceStatement` entries backed by retained `responses/notelegali.html`
+    (and CKAN `package_show` JSONs as supporting context in
     `it_umbria-access-2026-12-30-v1`), satisfying automatic
     `verified_public_recording` `exact_text` parity in
     `tests/test_catalogue_origin_certification.py` (never place translations,
@@ -200,11 +213,14 @@ with `0` coordinate differences and `0` station-name differences; `913200`
      `declarations/it_umbria/station_metadata.json` (conforming to
      `docs/station-metadata-review.md`), and wire `archive/test_bindings.py`
      (and any required private verifier hooks) so controlled `verify.py`
-     executes both `tests/test_catalogue_origin_certification.py` and
+     executes both `RivRetrieve/RivRetrieve`'s
+     `tests/test_catalogue_origin_certification.py` and
+     `RivRetrieve/verification-evidence`'s
      `tests/source/test_station_metadata_sources.py` for `it_umbria`.
    - Extend `research/it-umbria-source-access.md` with the Step 2
      station-by-station audit (`52` kept vs. `5` non-river excluded vs. `5`
-     registry-only excluded), `Elenco Stazioni` reconciliation (including
+     registry-only excluded, including recording the partner-operator check
+     carried forward from Step 1), `Elenco Stazioni` reconciliation (including
      `913200` and the `COMUNE` mojibake finding), `WGS84` RDF/KML CRS
      attestation, metadata curation rationale, and Step 3–4 unknowns.
    - Pass `uv run --isolated --frozen python -B -m archive validate --catalogue inventory/collections.json`
@@ -215,22 +231,43 @@ with `0` coordinate differences and `0` station-name differences; `913200`
    - Implement strictly inside `src/rivretrieve/_internal/providers/it_umbria/`:
      `__init__.py`, `plugin.py` (`PLUGIN = ProviderPlugin(provider_id="it_umbria", countries=("ITA",), catalogue=..., observations=CatalogueOnly(), ...)`),
      `catalogue_build.py` (`CATALOGUE_PLUGIN = CatalogueBuildPlugin(...)`),
-     `origins.py`, `generate_catalogue.py`, `series.py`, `config.py`, and
-     approved packaged Format v4 `catalogue/*` artifacts (zero shared-engine
-     edits).
-   - Sync `docs/station-metadata.md` via
-     `uv run python docs/scripts/metadata_fields.py --write` and verify
-     `uv run python docs/scripts/metadata_fields.py --check`.
+     `origins.py`, `generate_catalogue.py`, `series.py` (supplying
+     `BuiltCatalogue.source_descriptions` directly; omit premature `config.py`
+     in Step 2), and approved packaged Format v4 `catalogue/*` artifacts (zero
+     shared-engine edits).
+   - Sync generated reference docs:
+     - `docs/station-metadata.md` via
+       `uv run python docs/scripts/metadata_fields.py --write` (and verify
+       `--check`);
+     - `docs/_generated/reference-tables.md` via
+       `uv run python scripts/generate_reference.py`.
    - Add focused offline/synthetic tests covering station filtering (`52` kept,
      `5` non-river excluded, `5` registry-only excluded, `913200` null
      `PROVINCIA`/`LOCALITA`, clean `COMUNE`), catalogue discovery
      (`rr.find(provider="it_umbria", ...)` returning `52` stations and `285`
-     station-product pairs), and `rr.metadata_fields("it_umbria")`.
-   - Verify passing `uv run pytest --logic-only`,
-     `tests/test_catalogue_lazy_pushdown.py`, and controlled `verify.py`
-     acceptance against the reviewed `verification-evidence` and
-     `port/it-umbria` revisions covering
+     station-product pairs), and `rr.metadata_fields("it_umbria")`, and update
+     existing all-provider test registries (`tests/test_package.py`,
+     `tests/test_station_metadata_areas.py`, `tests/test_catalogue_evidence.py`)
+     for `it_umbria`.
+   - Verify passing `tests/test_catalogue_lazy_pushdown.py`,
+     `tests/test_provider_architecture_contracts.py`, `tests/test_package.py`,
+     `tests/test_station_metadata_areas.py`, `tests/test_catalogue_evidence.py`,
+     `tests/test_documentation.py::test_generated_reference_is_current`, and
+     the full `uv run pytest --logic-only` suite excluding only the three
+     pre-Step-5/7 doc-policy assertions that currently require `service_policies`
+     and `docs/providers/<provider>.md` for every `BUILTIN_PROVIDER_IDS` entry
+     without exempting `CatalogueOnly()`
+     (`test_provider_pages_document_request_policy_consistently`,
+     `test_service_policies_generator_surfaces_all_services_bounds_and_drift`,
+     and `test_request_policies_page_renders_all_services` — do not pull Step 5
+     `service_policies` or Step 7 user docs into Step 2, and do not weaken
+     `tests/test_documentation.py` or `tests/test_reference_contracts.py` on
+     `port/it-umbria`).
+   - Run controlled `verify.py` acceptance against the reviewed
+     `verification-evidence` and `port/it-umbria` revisions covering
+     `RivRetrieve/RivRetrieve`'s
      `tests/test_catalogue_origin_certification.py` and
+     `RivRetrieve/verification-evidence`'s
      `tests/source/test_station_metadata_sources.py` (immediately deleting the
      six heavy ephemeral `verify.py` subdirectories afterward per workspace
      disk hygiene).
