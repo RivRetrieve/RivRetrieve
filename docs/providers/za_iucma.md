@@ -7,12 +7,12 @@
 | Provider | `za_iucma` |
 | Country | South Africa (Inkomati-Usuthu Water Management Area) |
 | Published by | Inkomati-Usuthu Catchment Management Agency (IUCMA) |
-| Read from | IUCMA Water DSS v2 (`riverops.iucma.co.za/Dashboard/ApiGet/DashboardDataTable`, `JsTreeDataTable`, and `FeatureDetailDataTable`) |
+| Read from | IUCMA Water DSS v2 (`riverops.iucma.co.za/Dashboard/ApiGet/DashboardDataTable`, `DashboardGIS`, and `JsTreeDataTable`) |
 | Quantities | Discharge |
 | Stations in the catalogue | 48 river, canal, and dam-outflow gauging stations across four sub-basins (100 station-product pairs). Availability depends on station, product, and period |
 | Station metadata | Station name (`feature_name`), plus extra `sub_basin` (`Crocodile`, `Inkomati`, `Sabie-Sand`, `Usuthu`). Core `water_body_name`, `drainage_area_km2`, and `elevation_m` are null. See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
-| Request policy | RivRetrieve applies its default pacing (`0.5 s` minimum interval, max 2 concurrent requests); IUCMA publishes no `robots.txt` or stated rate limits. Inspect with `rr.policy("za_iucma")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
+| Request policy | No published numeric rate limit. Inspect with `rr.policy("za_iucma")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by publisher | None stated (`result.provenance.license` and `result.provenance.citation` are `None`; `rr.describe("za_iucma")` omits both keys). Check with IUCMA before redistributing data |
 | Agency documentation | [IUCMA](https://www.iucma.co.za/), [IUCMA Water DSS](https://riverops.iucma.co.za/) |
 
@@ -80,12 +80,12 @@ South African DWS hydrometric codes (`X1H*`, `X2H*`, `X3H*`, and `W5H*`).
 Coordinates are published natively in `EPSG:4326` (WGS 84) with no datum
 transformation.
 
-The `IUCMA/FlowGauges` registry includes natural river gauges alongside canal,
-abstraction, and dam-outflow gauges (for example `X1H047` *Komatipoort Canal*,
-`X2H042` *Karino Canal*, `X2H083` *Boschfontein Canal*, `X2H097` *Hazyview
-Canal*, `X1H046` *Vygeboom Dam Outflow*, and `X2H072` *Kwena Dam Outflow*).
-Inspect `station_name` with `rr.metadata(...)` if your analysis requires
-unregulated river channels.
+The `IUCMA/FlowGauges` registry includes natural river gauges alongside canal
+and dam-outflow gauges (for example `X1H033` *Outflow from Nooitgedacht Dam*,
+`X1H036` *Outflow from Vygeboom Dam*, `X1H040` *Gladde Spruit Canal at Vygeboom
+Dam*, `X2H067` *Left Canal from Dam at Witklip Forest Res.*, and `X2H070`
+*Kwena Dam Outflow*). Inspect `station_name` with `rr.metadata(...)` if your
+analysis requires unregulated river channels.
 
 ## What you can retrieve
 
@@ -178,9 +178,6 @@ omitted.
   `discharge_12min_zednet`) begin around June to August 2025. Merged daily
   records (`discharge_daily_merged`) reach back to `1990-01-01` at `X2H006`,
   `1999-09-01` at 18 gauges, and April to September 2026 at 10 gauges.
-- **Request chunking:** RivRetrieve splits 12-minute requests into 90-day
-  windows and daily requests into 3,650-day (10-year) windows to keep JSON
-  responses bounded.
 - **Missing observations, empty windows, and failures:** IUCMA encodes missing
   observations both by omitting timestamps and by emitting explicit `null`
   values in JSON rows (for example `X1H001` under `discharge_12min_dws` on
@@ -217,7 +214,7 @@ Official publisher pages and endpoints checked on 2026-12-30:
   agency overview and contact details.
 - [IUCMA Water DSS](https://riverops.iucma.co.za/): public real-time and
   merged flow dashboard hosting the Water DSS v2 JSON endpoints
-  (`DashboardDataTable`, `JsTreeDataTable`, and `FeatureDetailDataTable`).
+  (`DashboardDataTable`, `DashboardGIS`, and `JsTreeDataTable`).
 
 Station (`48`) and station-product (`100`) counts describe the packaged
 catalogue snapshot (`2026-12-30`). The opening example was checked live on

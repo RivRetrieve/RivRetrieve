@@ -30,7 +30,6 @@ from rivretrieve._internal.catalogues.inputs import (
     read_selection_document,
     read_verified_input_bytes,
     require_selection_native_revision,
-    selected_supporting_inputs_from_captures,
     verify_terminal_http_receipt,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
@@ -63,7 +62,6 @@ from .series import (
 _STATION_CODE_RE = re.compile(r"^[A-Z]\dH\d{3}$", re.ASCII)
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.ASCII)
 _VALID_SUB_BASINS = frozenset({"Crocodile", "Inkomati", "Sabie-Sand", "Usuthu"})
-# Inkomati-Usuthu WMA bounding box (Mpumalanga & northern KwaZulu-Natal, South Africa).
 _WMA2_LAT_BOUNDS = (-28.0, -24.0)
 _WMA2_LON_BOUNDS = (29.5, 32.5)
 
@@ -148,7 +146,6 @@ def station_native_table(
         if type(srid) is not int or srid != 4326:
             raise FatalContractError(f"{PROVIDER_ID} station {code!r} expected integer srid=4326, got {srid!r}")
         gis_uuid = _require_uuid(entry.get("id"), field="id", code=code)
-        # Validate WKT syntax eagerly during native construction.
         WKT_MULTIPOINT_CONVERSION.apply("latitude", NativeColumn("geometry"), {"geometry": geometry})
         WKT_MULTIPOINT_CONVERSION.apply("longitude", NativeColumn("geometry"), {"geometry": geometry})
         stations[code] = {
@@ -203,8 +200,6 @@ def station_native_table(
 
         data = node.get("data")
         unit = data.get("timeseries_unit") if isinstance(data, dict) else None
-        # Empty placeholder nodes (e.g. X3H023 MergedTS/Flow with timeseries_unit={})
-        # lack an established unit and carry zero observations; exclude from series admission.
         if matched_spec.product_id == "discharge_daily_merged" and unit == {}:
             continue
         if unit != "m^3/s":
@@ -520,17 +515,6 @@ def read_catalogue_sources(
     verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(cast("str", selection["checked_on"]))
     return ZaIucmaCatalogueSources(native_table=native, provenance=provenance, checked_on=checked_on)
-
-
-def selected_supporting_inputs(
-    provenance: AcquisitionProvenance, selection: dict[str, object]
-) -> dict[str, tuple[str, ...]]:
-    """Associate selected ``za_iucma`` capture receipts with their provenance facts."""
-    return selected_supporting_inputs_from_captures(
-        provenance,
-        cast("list[dict[str, object]]", selection["captures"]),
-        require_receipt=True,
-    )
 
 
 def main(argv: list[str] | None = None) -> int:

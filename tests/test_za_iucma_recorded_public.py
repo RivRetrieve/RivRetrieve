@@ -147,7 +147,6 @@ def test_za_iucma_recorded_public_values_parallel_variants_nulls_empty_and_cache
     replay = ReplayTransport(tuple(_envelope_from_capture(retained_evidence_root, slug) for slug in _SLUGS))
     monkeypatch.setattr(discovery, "HttpClient", lambda: replay)
 
-    # 1. Documentation example: X3H001 daily 2020-01-01..2020-01-06 + cache reuse
     sel_daily = rr.find(provider="za_iucma", station="X3H001", variant="merged_daily")
     daily = rr.fetch(sel_daily, start="2020-01-01", end="2020-01-06", cache="reuse", receipts=True)
     df_daily = daily.to_polars().sort("time")
@@ -158,7 +157,6 @@ def test_za_iucma_recorded_public_values_parallel_variants_nulls_empty_and_cache
     assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in daily.inventories)
     assert daily.receipts is not None and len(daily.receipts.entries) == 1
 
-    # 2. Parallel 12-min divergence at X2H006 (dws_realtime vs zednet_realtime kept distinct)
     sel_par = rr.find(provider="za_iucma", station="X2H006", frequency="PT12M")
     par = rr.fetch(sel_par, start="2026-11-15 02:00", end="2026-11-15 02:24", cache="bypass")
     df_par = par.to_polars().sort("product_id", "time")
@@ -168,21 +166,18 @@ def test_za_iucma_recorded_public_values_parallel_variants_nulls_empty_and_cache
     assert zed_vals == pytest.approx([10.14, 10.3, 10.3])
     assert df_par["series_id"].n_unique() == 2
 
-    # 3. Leading explicit null preserved verbatim at X1H001 (2025-06-01T00:00:00)
     sel_null = rr.find(provider="za_iucma", station="X1H001", variant="dws_realtime")
     res_null = rr.fetch(sel_null, start="2025-06-01 00:00", end="2025-06-01 02:00", cache="bypass")
     df_null = res_null.to_polars().sort("time")
     assert df_null["time"][0] == datetime(2025, 6, 1, 0, 0)
     assert df_null["value"][0] is None
 
-    # 4. Pre-history empty window returns empty frame with COMPLETE inventory and EMPTY outcome
     sel_empty = rr.find(provider="za_iucma", station="X2H006", variant="dws_realtime")
     res_empty = rr.fetch(sel_empty, start="2020-01-01", end="2020-01-05", cache="bypass")
     assert res_empty.data.is_empty()
     assert [o.status for o in res_empty.outcomes] == [OutcomeStatus.EMPTY]
     assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in res_empty.inventories)
 
-    # 5. Earliest archive reach at X2H006 (1990-01-01..1990-01-10)
     sel_1990 = rr.find(provider="za_iucma", station="X2H006", variant="merged_daily")
     res_1990 = rr.fetch(sel_1990, start="1990-01-01", end="1990-01-10", cache="bypass")
     df_1990 = res_1990.to_polars().sort("time")
@@ -190,7 +185,6 @@ def test_za_iucma_recorded_public_values_parallel_variants_nulls_empty_and_cache
     assert df_1990["time"][0] == datetime(1990, 1, 1, 0, 0)
     assert df_1990["value"][0] == pytest.approx(24.076)
 
-    # 6. Cache reuse serves X3H001 daily completely offline with zero transport calls
     monkeypatch.setattr(discovery, "HttpClient", lambda: ReplayTransport(()))
     reused = rr.fetch(sel_daily, start="2020-01-01", end="2020-01-06", cache="reuse")
     assert reused.to_polars().sort("time")["value"].to_list() == pytest.approx([1.257, 1.227, 1.217, 1.5, 1.577, 1.447])

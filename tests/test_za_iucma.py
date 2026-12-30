@@ -195,7 +195,6 @@ def test_station_native_table_filters_out_of_scope_and_empty_merged_placeholder(
             "type": "timeseries",
             "data": {"timeseries_unit": "m^3/s"},
         },
-        # Empty placeholder node (timeseries_unit={}) must be excluded from merged_daily_uuid
         {
             "id": "caf26df1-fe1c-4328-97cc-b09120830855",
             "parent": "g_mrg_ss",
@@ -203,7 +202,6 @@ def test_station_native_table_filters_out_of_scope_and_empty_merged_placeholder(
             "type": "timeseries",
             "data": {"timeseries_unit": {}},
         },
-        # Out-of-scope treaty minimum flow must be ignored
         {"id": "g_im", "parent": "#", "text": "Inco Maputo", "type": "group"},
         {"id": "g_im_f", "parent": "g_im", "text": "Flows", "type": "group"},
         {"id": "g_im_m", "parent": "g_im_f", "text": "Minimum", "type": "group"},
@@ -280,7 +278,6 @@ def test_parse_valid_nulls_sorting_empty_and_malformed_payloads() -> None:
         ("X1H001", "discharge_daily_merged"): _UUID_MRG,
     }
 
-    # Valid with out-of-order timestamps + explicit null row
     body = json.dumps(
         [
             _sample_v2_row("2026-11-15T02:12:00", 9.62),
@@ -299,13 +296,11 @@ def test_parse_valid_nulls_sorting_empty_and_malformed_payloads() -> None:
     assert parsed.rows["value"].to_list() == [None, 9.62, 9.65]
     assert parsed.rows["time_zone"].to_list() == ["+02:00", "+02:00", "+02:00"]
 
-    # Empty JSON array -> OutcomeStatus.EMPTY, COMPLETE inventory
     empty_parsed = za_parse.parse(_make_payload(content=b"[]"), cfg, series_uuids=uuids)
     assert empty_parsed.rows.is_empty()
     assert empty_parsed.outcomes[0].status is OutcomeStatus.EMPTY
     assert empty_parsed.inventories[0].completeness is InventoryCompleteness.COMPLETE
 
-    # Malformed payloads -> OutcomeStatus.FAILED with source.unsupported_structure
     bad_cases = [
         b"<html>500 Error</html>",
         b"{}",
@@ -321,7 +316,6 @@ def test_parse_valid_nulls_sorting_empty_and_malformed_payloads() -> None:
         assert failed.inventories[0].completeness is InventoryCompleteness.INCOMPLETE
         assert any(i.code == "source.unsupported_structure" for i in failed.issues)
 
-    # Daily non-midnight timestamp rejected
     bad_daily = json.dumps([_sample_v2_row("2020-01-01T12:00:00", 1.257)]).encode()
     failed_daily = za_parse.parse(
         _make_payload(
@@ -400,7 +394,6 @@ def test_driver_parallel_variants_failure_isolation_and_cache_reuse(tmp_path: Pa
     assert any(i.severity == "error" for i in result.issues)
     assert len(calls) == 2
 
-    # Second call for the succeeded product must serve completely offline from cache
     req_dws = ObservationRequest(
         provider_id=ProviderId("za_iucma"),
         stations=("X1H001",),
