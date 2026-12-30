@@ -84,6 +84,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "au_bom": (146_160, 0, 0),
         "ba_fhmzbih": (180, 0, 0),
         "be_hic": (2_849, 0, 0),
+        "be_vmm": (97_309, 0, 0),
         "be_wal": (20_956, 0, 0),
         "bg_nimh": (136, 0, 0),
         "it_bolzano": (150, 0, 0),
@@ -151,6 +152,12 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "be_hic": (
             None,
             "Flanders Hydraulics Research. Measurements and forecasts from the database of the Hydrological Information Centre [DATA]. [date of retrieval: dd/mm/jjjj].",
+        ),
+        "be_vmm": (
+            "modellicentie voor gratis hergebruik Vlaanderen v1.0",
+            "Bij hergebruik van de data vermeld je steeds als bron de VMM-website "
+            "(bv. https://vmm.vlaanderen.be,  https://waterinfo.vlaanderen.be, "
+            "www.zonderisgezonder.be ...) waar je de data hebt verkregen.",
         ),
         "be_wal": (
             None,

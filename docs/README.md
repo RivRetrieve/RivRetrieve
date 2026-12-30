@@ -19,6 +19,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Australia: Bureau of Meteorology (BoM)](providers/au_bom.md)
 - [Austria: eHYD](providers/at_ehyd.md)
 - [Belgium (Flanders): Waterinfo HIC](providers/be_hic.md)
+- [Belgium (Flanders): Waterinfo VMM](providers/be_vmm.md)
 - [Belgium (Wallonia): SPW Hydrométrie](providers/be_wal.md)
 - [Bosnia and Herzegovina: AVP Sava](providers/ba_fhmzbih.md)
 - [Bulgaria: NIMH](providers/bg_nimh.md)

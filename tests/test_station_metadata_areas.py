@@ -29,6 +29,7 @@ SOURCE_FIELDS = {
     "au_bom": ("station_no", {}),
     "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": "km²"}),
     "be_hic": ("station_no", {}),
+    "be_vmm": ("station_no", {"CATCHMENT_SIZE": "km2"}),
     "be_wal": ("station_no", {"CATCHMENT_SIZE": "km2"}),
     "bg_nimh": ("station_id", {}),
     "br_ana": ("codigoestacao", {"Area_Drenagem": None}),

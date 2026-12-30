@@ -205,6 +205,7 @@ column.
 | [`au_bom`](providers/au_bom.md) | `au_bom.kiwis` | public | `observations`, `lookup` | 0.25 s | 2 | batch 20 | none |
 | [`ba_fhmzbih`](providers/ba_fhmzbih.md) | `ba_fhmzbih.vodostaji` | public | `observations`, `lookup` | 0.25 s | 4 | none | none |
 | [`be_hic`](providers/be_hic.md) | `be_hic.kiwis` | public | `observations`, `lookup` | 1 s | 1 | none | none |
+| [`be_vmm`](providers/be_vmm.md) | `be_vmm.kiwis` | public | `observations`, `lookup` | 1 s | 1 | none | none |
 | [`be_wal`](providers/be_wal.md) | `be_wal.kiwis` | public | `observations`, `lookup` | 0.25 s | 2 | none | none |
 | [`bg_nimh`](providers/bg_nimh.md) | `bg_nimh.opendata` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`br_ana`](providers/br_ana.md) | `br_ana.hidroweb` | keyed | `observations`, `auth_exchange` | 0.5 s | 2 | window 366 d (publisher) | none |

@@ -109,6 +109,7 @@ nav:
       - Australia (BoM): providers/au_bom.md
       - Austria (eHYD): providers/at_ehyd.md
       - Belgium (Flanders) (HIC): providers/be_hic.md
+      - Belgium (Flanders, VMM): providers/be_vmm.md
       - Belgium (Wallonia): providers/be_wal.md
       - Bosnia and Herzegovina (AVP Sava): providers/ba_fhmzbih.md
       - Bulgaria (NIMH): providers/bg_nimh.md
