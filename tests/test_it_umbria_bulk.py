@@ -84,6 +84,15 @@ def _sample_livello_csv() -> bytes:
     ).encode("utf-8")
 
 
+def _sample_ckan_payloads() -> dict[str, bytes]:
+    return {
+        bulk.IT_UMBRIA_PORTATA_PACKAGE_URL: _ckan_payload([{"format": "ZIP", "url": _PORTATA_URL}]),
+        bulk.IT_UMBRIA_LIVELLO_PACKAGE_URL: _ckan_payload([{"format": "ZIP", "url": _LIVELLO_URL}]),
+        _PORTATA_URL: _make_zip_bytes("portata.csv", _sample_portata_csv()),
+        _LIVELLO_URL: _make_zip_bytes("livello.csv", _sample_livello_csv()),
+    }
+
+
 def test_config_and_service_policy_match_step4_contract() -> None:
     cfg = config.config
     assert cfg.zone == ZoneValue("unknown")

@@ -228,6 +228,22 @@ def station_native_table(
     return stamp_native_table(df, retrieved_at=retrieved_at)
 
 
+def build_products() -> ProductCatalog:
+    """Return the canonical ProductCatalog table for ``it_umbria``."""
+    return pl.DataFrame(
+        [
+            product_row(
+                str(PROVIDER_ID),
+                spec.product_id,
+                spec.native_id,
+                product_facts(spec.product_id),
+            )
+            for spec in PRODUCT_SPECS
+        ],
+        schema=PRODUCT_CATALOG_SCHEMA.polars_schema,
+    ).sort("product_id")
+
+
 def build_catalogue(
     native_table: NativeTable,
     origins: OriginDeclarations = STATION_CATALOGUE_ORIGINS,
@@ -276,18 +292,7 @@ def build_catalogue(
     stations: StationCatalog = pl.DataFrame(station_rows, schema=STATION_CATALOG_SCHEMA.polars_schema).sort(
         "station_id"
     )
-    products: ProductCatalog = pl.DataFrame(
-        [
-            product_row(
-                str(PROVIDER_ID),
-                spec.product_id,
-                spec.native_id,
-                product_facts(spec.product_id),
-            )
-            for spec in PRODUCT_SPECS
-        ],
-        schema=PRODUCT_CATALOG_SCHEMA.polars_schema,
-    ).sort("product_id")
+    products: ProductCatalog = build_products()
     station_products: StationProductCatalog = (
         pl.DataFrame(sp_rows, schema=STATION_PRODUCT_CATALOG_SCHEMA.polars_schema)
         .with_columns(pl.col("availability").cast(AvailabilityDtype))

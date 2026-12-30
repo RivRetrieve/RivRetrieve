@@ -257,7 +257,7 @@ def test_staging_cleanup_preserves_initiating_failure(tmp_path, monkeypatch):
     assert audit_store(request.destination, request.provider_id).rows_checked == 1
 
 
-@pytest.mark.parametrize("provider", ["ca_eccc", "cl_dga", "es_cedex", "pl_imgw"])
+@pytest.mark.parametrize("provider", ["ca_eccc", "cl_dga", "es_cedex", "it_umbria", "pl_imgw"])
 def test_public_download_owns_transfer_compile_and_workspace(
     tmp_path, monkeypatch, stub_packaged_catalogue_artifact, provider
 ):
@@ -307,6 +307,11 @@ def test_public_download_owns_transfer_compile_and_workspace(
         from tests.test_es_cedex_bulk import _sample_portal_payloads
 
         responses = _sample_portal_payloads()
+        content = b""
+    elif provider == "it_umbria":
+        from tests.test_it_umbria_bulk import _sample_ckan_payloads
+
+        responses = _sample_ckan_payloads()
         content = b""
     else:
         source_bulk = import_module("rivretrieve._internal.providers.pl_imgw.bulk")
