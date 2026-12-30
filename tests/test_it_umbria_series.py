@@ -229,10 +229,46 @@ def test_parse_storico_livello_filters_stations_and_preserves_extreme_stage_spik
             "UNITA_MISURA",
         ),
         (
+            "unexpected_strumento",
+            _HEADER
+            + "70950,31204,Pluviometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,1.0,1.0,1.0\n",
+            "portata",
+            "STRUMENTO",
+        ),
+        (
             "unexpected_tipo_strumento",
             _HEADER + "70950,31204,Idrometro,Portata,m,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,1.0,1.0,1.0\n",
             "livello",
             "TIPO_STRUMENTO",
+        ),
+        (
+            "multi_sensor_disjoint_dates",
+            _HEADER
+            + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,1.0,1.0,1.0\n"
+            + "70951,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,02,2.0,2.0,2.0\n",
+            "portata",
+            "ID_SENSORE_DETTAGLIO",
+        ),
+        (
+            "multi_sensor_overlapping_identical_values",
+            _HEADER
+            + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,1.0,1.0,1.0\n"
+            + "70951,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,1.0,1.0,1.0\n",
+            "portata",
+            "ID_SENSORE_DETTAGLIO",
+        ),
+        (
+            "blank_sensor_id",
+            _HEADER + ",31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,1.0,1.0,1.0\n",
+            "portata",
+            "ID_SENSORE_DETTAGLIO",
+        ),
+        (
+            "truncated_row_missing_trailing_sensor_column",
+            "ID_STAZIONE,STRUMENTO,TIPO_STRUMENTO,UNITA_MISURA,ANNO,MESE,GIORNO,AVGDAY,MINDAY,MAXDAY,ID_TIPOLOGIA_SENSORE,ID_SENSORE_DETTAGLIO\n"
+            + "77000,Idrometro,Portata,mc/s,2024,01,01,1.0,1.0,1.0,31204\n",
+            "portata",
+            "truncated row",
         ),
         (
             "invalid_calendar_date",
@@ -252,6 +288,13 @@ def test_parse_storico_livello_filters_stations_and_preserves_extreme_stage_spik
             "non_finite_nan_token",
             _HEADER
             + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,NaN,1.0,1.0\n",
+            "portata",
+            "AVGDAY",
+        ),
+        (
+            "non_finite_inf_token",
+            _HEADER
+            + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,inf,1.0,1.0\n",
             "portata",
             "AVGDAY",
         ),
@@ -287,3 +330,21 @@ def test_parse_storico_zip_rejects_bad_or_multi_member_zip_and_handles_empty_fil
     assert empty_batch.rows.is_empty()
     assert tuple(empty_batch.rows.columns) == ENGINE_INPUT_COLUMNS
     assert empty_batch.series == ()
+
+
+def test_parse_storico_csv_propagates_reused_known_series() -> None:
+    known = tuple(
+        source_series("77000", pid) for pid in ("discharge_daily_avgday", "discharge_daily_min", "discharge_daily_max")
+    )
+    batch = parse_storico_csv(
+        (
+            _HEADER
+            + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,2.0,1.0,3.0\n"
+        ).encode("utf-8"),
+        archive_kind="portata",
+        known_series=known,
+    )
+    assert batch.series == known
+    expected_facts_by_product = {s.product_id: s.facts[0].facts_id for s in known}
+    for row in batch.rows.to_dicts():
+        assert row["facts_id"] == expected_facts_by_product[row["product"]]

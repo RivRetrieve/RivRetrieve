@@ -362,6 +362,8 @@ def parse_storico_csv(
             f"it_umbria {archive_kind} CSV missing required columns: {missing_cols!r}"
         )
 
+    i_sensor = col_index["ID_SENSORE_DETTAGLIO"]
+    i_tipologia = col_index["ID_TIPOLOGIA_SENSORE"]
     i_stazione = col_index["ID_STAZIONE"]
     i_strumento = col_index["STRUMENTO"]
     i_tipo = col_index["TIPO_STRUMENTO"]
@@ -372,8 +374,25 @@ def parse_storico_csv(
     i_avg = col_index["AVGDAY"]
     i_min = col_index["MINDAY"]
     i_max = col_index["MAXDAY"]
-    min_row_len = max(i_stazione, i_strumento, i_tipo, i_unit, i_anno, i_mese, i_giorno, i_avg, i_min, i_max) + 1
+    min_row_len = (
+        max(
+            i_sensor,
+            i_tipologia,
+            i_stazione,
+            i_strumento,
+            i_tipo,
+            i_unit,
+            i_anno,
+            i_mese,
+            i_giorno,
+            i_avg,
+            i_min,
+            i_max,
+        )
+        + 1
+    )
 
+    sensor_by_station: dict[str, str] = {}
     deduped: dict[
         tuple[str, date], tuple[tuple[float | None, str], tuple[float | None, str], tuple[float | None, str]]
     ] = {}
@@ -388,6 +407,20 @@ def parse_storico_csv(
             raise UnsupportedSourceStructureError(f"it_umbria {archive_kind} CSV blank ID_STAZIONE at line {line_no}")
         if allowed_stations is not None and sid not in allowed_stations:
             continue
+
+        sensor_id = row[i_sensor].strip()
+        if not sensor_id:
+            raise UnsupportedSourceStructureError(
+                f"it_umbria {archive_kind} CSV blank ID_SENSORE_DETTAGLIO for station {sid!r} at line {line_no}"
+            )
+        prev_sensor = sensor_by_station.get(sid)
+        if prev_sensor is None:
+            sensor_by_station[sid] = sensor_id
+        elif prev_sensor != sensor_id:
+            raise UnsupportedSourceStructureError(
+                f"it_umbria {archive_kind} station {sid!r} carries multiple ID_SENSORE_DETTAGLIO values: "
+                f"{prev_sensor!r} vs {sensor_id!r} at line {line_no}"
+            )
 
         strumento = row[i_strumento].strip()
         if strumento != expected_strumento:
