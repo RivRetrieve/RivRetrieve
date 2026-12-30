@@ -2,14 +2,18 @@
 
 Establish Step 3 of the `de_bw` provider port: upgrade
 `src/rivretrieve/_internal/providers/de_bw/series.py` with evidence-backed
-`SourceIdentity`, `PhysicalFacts`, `SeriesMapping` (or shared product
-definitions), and strict numeric/timestamp row-classification helpers for the
-`4` stateless UDO 4.0 `EXPORTVIEWS` products; retain a bounded multi-station
-Step 3 observation-witness collection, verifier, and extended research record in
+`SourceIdentity`, `PhysicalFacts` (using `de_bw`'s provider-local `SeriesSpec`
+and direct builders, matching `de_rlp/series.py`, because shared
+`SeriesMapping` cannot express `EvidenceState.SOURCE_SILENT` or
+`SourceIdentity.description` without shared-engine edits), and strict
+numeric/timestamp row-classification helpers for the `4` stateless UDO 4.0
+`EXPORTVIEWS` products; retain a bounded multi-station Step 3
+observation-witness collection, verifier, and extended research record in
 `RivRetrieve/verification-evidence` (`main`); regenerate the approved Format v4
-packaged catalogue and generated reference tables on `port/de-bw` (**zero
-shared-engine edits**, keeping `observations=CatalogueOnly()` until Step 5);
-and certify both public and private contracts through controlled `verify.py`.
+packaged catalogue and verify generated reference tables on `port/de-bw`
+(**zero shared-engine edits**, keeping `observations=CatalogueOnly()` until
+Step 5); and certify both public and private contracts through controlled
+`verify.py`.
 
 Verified completion of the Step 3 work below completes
 [#1687](https://github.com/RivRetrieve/RivRetrieve/issues/1687), Step 3 of
@@ -65,8 +69,9 @@ their Step 2 placeholder `PhysicalFacts` to formally established Step 3 facts:
     remain `"unknown"`.
 - **Temporal metadata explicitly `SOURCE_SILENT` (all `4` products):**
   - `time_zone`, `temporal_support`, `day_definition`, and `timestamp_anchor`
-    must all carry `EvidenceState.SOURCE_SILENT` (with `label_time = None`, and
-    parsed `RowsSchema.time_zone = "unknown"`).
+    must all carry `EvidenceState.SOURCE_SILENT` (attaching the Step 3 witness
+    evidence handle `catalogue:de_bw:source.product.series_meaning_witnesses`,
+    with `label_time = None`, and parsed `RowsSchema.time_zone = "unknown"`).
   - **Rationale:** `EXPORTVIEWS` JSON/CSV responses emit naive wall-clock
     strings (`DD.MM.YYYY 00:00` / `DD.MM.YYYY HH:MM`) and omit the backing
     RDBMS table's internal `Zeitbezug` column. UDO 4.0's embedded workbook DTO
@@ -77,11 +82,12 @@ their Step 2 placeholder `PhysicalFacts` to formally established Step 3 facts:
     endpoint anchors. Never invent or hardcode `UTC+01:00` or `Europe/Berlin`.
 - **Stage vertical metadata explicitly `SOURCE_SILENT`:**
   - On `daily_stage` and `15min_stage`, both `vertical_reference` and
-    `vertical_datum` must carry `EvidenceState.SOURCE_SILENT` (zero reliance on
-    excluded HVZ/NIZ portals, whose restrictive `Impressum` lacks UIS open-data
-    linkage; UDO 4.0 and RIPS-Metadaten never mention *Pegelnullpunkt*, `NHN`,
-    or `DHHN`). On `daily_discharge` and `15min_discharge`, `vertical_reference`
-    and `vertical_datum` remain `EvidenceState.NOT_ESTABLISHED`.
+    `vertical_datum` must carry `EvidenceState.SOURCE_SILENT` (attaching the
+    Step 3 witness evidence handle; zero reliance on excluded HVZ/NIZ portals,
+    whose restrictive `Impressum` lacks UIS open-data linkage, and UDO 4.0 /
+    RIPS-Metadaten never mention *Pegelnullpunkt*, `NHN`, or `DHHN`). On
+    `daily_discharge` and `15min_discharge`, `vertical_reference` and
+    `vertical_datum` remain `EvidenceState.NOT_ESTABLISHED`.
   - `admission()` succeeds for all `4` products (`discharge` `m3/s` factor
     `1.0`, `stage` `cm -> m` factor `0.01`).
 - **Zero `AnnotationSchema` in v1:**
@@ -117,8 +123,10 @@ Step 4 `parse.py` share one deterministic contract:
      the row timestamp** (published missing slot in `ObservationResult.data`,
      matching `de_rlp`).
 2. **German decimal comma, whitespace quirks, and no thousands separator:**
-   - Enforce a strict numeric pattern `^\s*(?:-\s*)?\d+(?:,\d+)?\s*$` on
-     non-empty string `messwert` values:
+   - Enforce a strict ASCII numeric pattern
+     `\A[ \t]*(?:-[ \t]*)?[0-9]+(?:,[0-9]+)?[ \t]*\Z` on non-empty string
+     `messwert` values (rejecting trailing newlines and non-ASCII Unicode
+     digits, and normalizing `-0.0` to `0.0`):
      - Handles German decimal comma (`"7,30"`, `"12,2"`) and plain integers
        (`"109"`, `"1080"`, `"1270"`, `"1240"`).
      - Handles leading whitespace on positive values in `[0, 1)` (e.g.,
@@ -144,12 +152,13 @@ Step 4 `parse.py` share one deterministic contract:
    - Validate exact JSON payload columns (`["messstellen_id", "messzeitpunkt",
      "messwert", "dimension"]` for `daily_*`; plus `"parameter"` for
      `15min_*`), exact `dimension` (`"m³/s"` for discharge, `"cm"` for stage),
-     exact `parameter` (`"Abfluss Q"` / `"Wasserstand W"` on `15min_*`),
-     matching integer `messstellen_id` against requested `station_id` (when
-     scoped to a station), valid `DD.MM.YYYY HH:MM` timestamps (`00:00`
-     required on `daily_*`, `:00`/`:15`/`:30`/`:45` or valid `HH:MM` on
-     `15min_*` — validate exact `00:00` on daily and strict `DD.MM.YYYY HH:MM`
-     calendar timestamps + duplicate-timestamp rejection), raising
+     exact `parameter` (`"Abfluss Q"` / `"Wasserstand W"` on `15min_*`), exact
+     integer `messstellen_id` (`type(raw_id) is int`, rejecting Python
+     booleans) matching the requested `station_id` (when scoped to a station),
+     strict `DD.MM.YYYY HH:MM` calendar timestamps requiring **exact `00:00`**
+     on `daily_*` and **exact quarter-hour minutes (`minute in {0, 15, 30, 45}`)**
+     on `15min_*` (matching `100%` of the `211,058` audited rows across all
+     `252` stations), plus duplicate-timestamp rejection, raising
      `UnsupportedSourceStructureError` on any violation.
 
 ## Step 3 scope boundary (what stays out of Step 3)
@@ -187,12 +196,16 @@ Step 4 `parse.py` share one deterministic contract:
      `inventory/collections.json`, verify `archive validate` and independent
      `archive fetch` SHA-256 byte parity, and immediately delete temporary
      local staging directories.
-   - Update `declarations/de_bw/catalogue.json` (binding the Step 3 witness
-     evidence handle `source.product.series_meaning_witnesses` or reusing Step
-     1 + Step 3 witnesses cleanly so `PhysicalFacts` evidence handles resolve
-     in `provenance.json`) and wire `archive/test_bindings.py`, `verify.py`
-     (adding `test_de_bw_series_meaning.py` to `PRIVATE_TESTS["de_bw"]` or a
-     dedicated cohort), `tests/test_de_bw_catalogue_evidence.py`, and
+   - Update `declarations/de_bw/catalogue.json` to bind the Step 3 witness
+     recordings and fact handle `source.product.series_meaning_witnesses` so
+     every `catalogue:de_bw:*` reference in `PhysicalFacts` resolves cleanly
+     in `provenance.json`. Stage the Step 3 witness collection under
+     `maintenance/catalogue/de_bw/official/series_v1/...` in
+     `archive/test_bindings.py` so `catalogue_build.py`'s existing
+     `certification_scopes` (`maintenance/catalogue/de_bw/official`) covers it
+     automatically during `test_catalogue_origin_certification.py`; wire
+     `verify.py` (adding `test_de_bw_series_meaning.py` to
+     `PRIVATE_TESTS["de_bw"]`), `tests/test_de_bw_catalogue_evidence.py`, and
      `tests/test_verify.py` as needed.
    - Add an independent private verifier (`verification/de_bw/series_meaning.py`
      and `tests/source/test_de_bw_series_meaning.py`) that independently
@@ -210,28 +223,41 @@ Step 4 `parse.py` share one deterministic contract:
 2. **Public `de_bw` series contract, regenerated Format v4 catalogue, and tests
    (`RivRetrieve/RivRetrieve`, PR targeting `port/de-bw`, independently
    reviewed):**
-   - Upgrade `src/rivretrieve/_internal/providers/de_bw/series.py` with the
-     established Step 3 `PhysicalFacts`, `SourceIdentity` / `SeriesMapping`,
-     and pure numeric/timestamp/row classification helpers (plus matching
-     evidence handle updates in `origins.py` / `generate_catalogue.py` if a
-     Step 3 evidence fact handle is added).
+   - Upgrade `src/rivretrieve/_internal/providers/de_bw/series.py` using
+     `de_bw`'s provider-local `SeriesSpec` and direct `PhysicalFacts` /
+     `SourceIdentity` builders (matching `de_rlp/series.py`; Step 4/5 will
+     consequently use explicit `parse.py` rather than `parse_mapped_series`),
+     plus pure numeric/timestamp/row classification helpers.
+   - Align `de_bw/origins.py` (adding `source.product.series_meaning_witnesses`
+     to `_CATALOGUE_SOURCE_FACTS["product"]` and `NATIVE_TABLE_ACQUISITION_IDS`
+     if a separate Step 3 acquisition record is added) and
+     `de_bw/generate_catalogue.py` (admitting the Step 3 witness capture kinds
+     in `allowed_support_kinds`) so offline builds and origin certification
+     verify the bound Step 3 recordings cleanly.
    - Regenerate the approved Format v4 packaged catalogue under
      `src/rivretrieve/_internal/providers/de_bw/catalogue/` via controlled
-     `verify.py --catalogue-inputs` and sync
-     `docs/_generated/reference-tables.md` (`scripts/generate_reference.py`;
-     verify `docs/scripts/metadata_fields.py --check`).
-   - Add focused unit tests (`tests/test_de_bw_series.py` or extending
-     `tests/test_de_bw_catalogue.py`) covering:
+     `verify.py --catalogue-inputs` and verify `docs/_generated/reference-tables.md`
+     (`test_generated_reference_is_current`, regenerating with
+     `scripts/generate_reference.py` if changed) and
+     `docs/scripts/metadata_fields.py --check`.
+   - Update existing Step 2 assertions in `tests/test_de_bw_catalogue.py`
+     (`products["frequency"]` → `["PT15M", "PT15M", "P1D", "P1D"]`,
+     `products["statistic"]` → `["mean"]`, and bind
+     `source.product.series_meaning_witnesses` in its synthetic `selection`
+     dict), and add focused unit tests (`tests/test_de_bw_series.py` or
+     extending `tests/test_de_bw_catalogue.py`) covering:
      - all `4` products' `PhysicalFacts`, `SourceIdentity`, `admission()`,
        `clipping_axis`, `SOURCE_SILENT` temporal/vertical states, and
        `products.parquet` `P1D`/`PT15M`/`mean` projection;
      - numeric parsing: German comma, integers `>= 1,000` without dots, leading
-       whitespace on `[0, 1)`, space-after-minus on `(-1, 0)`, `"-999"` /
-       `"-999,0"` → `None` preserving timestamp, negative stage/discharge
-       `!= -999` preserved verbatim, and `UnsupportedSourceStructureError` on
-       dots, nulls, empty strings, booleans, non-finite values, wrong
-       dimension/parameter/station, invalid dates, non-`00:00` daily times, and
-       duplicate timestamps.
+       whitespace on `[0, 1)`, space-after-minus on `(-1, 0)`, `-0.0`
+       normalization to `0.0`, `"-999"` / `"-999,0"` → `None` preserving
+       timestamp, negative stage/discharge `!= -999` preserved verbatim, and
+       `UnsupportedSourceStructureError` on dots, trailing newlines, non-ASCII
+       digits, nulls, empty strings, booleans (both `messstellen_id` and
+       `messwert`), non-finite values, wrong dimension/parameter/station,
+       invalid dates, non-`00:00` daily times, off-quarter-hour `15min_*`
+       minutes (e.g., `:07`), and duplicate timestamps.
    - Verify passing `tests/test_de_bw_catalogue.py`, `tests/test_de_bw_series.py`
      (if separate), `tests/test_catalogue_lazy_pushdown.py`,
      `tests/test_provider_architecture_contracts.py`, `tests/test_package.py`,
@@ -250,8 +276,10 @@ Step 4 `parse.py` share one deterministic contract:
      four pre-Step-5/7 doc-policy checks (`test_provider_pages_document_request_policy_consistently`,
      `test_service_policies_generator_surfaces_all_services_bounds_and_drift`,
      `test_request_policies_page_renders_all_services`, and
-     `test_catalogue_counts_match_readme_and_observation_capabilities`) when
-     running `--logic-only`.
+     `test_catalogue_counts_match_readme_and_observation_capabilities` — the
+     fourth fails while `de_bw` is `CatalogueOnly()` because
+     `coverage_map.py:PROVIDER_COUNTRIES` includes all `BUILTIN_PROVIDER_IDS`)
+     when running `--logic-only`.
 3. **Public handoff:** Only after both PRs are merged and verified on
    `RivRetrieve/verification-evidence` `main` and `RivRetrieve/RivRetrieve`
    `port/de-bw`:
