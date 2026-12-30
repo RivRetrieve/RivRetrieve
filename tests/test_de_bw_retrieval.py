@@ -31,7 +31,7 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
 from rivretrieve._internal.providers.de_bw.plugin import PLUGIN, PROVIDER_ID
 from rivretrieve._internal.providers.de_bw.series import source_series
-from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.providers.registration import LiveStages
 from rivretrieve._internal.request_planning import ConsumerNeed, execute_planned_acquisition
 from rivretrieve._internal.source_acquisition import SourceResponseMeaning
 from rivretrieve._internal.source_series import (
@@ -161,12 +161,12 @@ def _provenance(req: ObservationRequest, *, requested_at: datetime | None = None
     return prov
 
 
-def test_plugin_stays_catalogue_only_with_service_id_constant() -> None:
+def test_plugin_registers_live_stages_and_udo_service_policy() -> None:
     from rivretrieve._internal.providers.de_bw.plugin import SERVICE_ID
 
-    assert isinstance(PLUGIN.observations, CatalogueOnly)
-    assert PLUGIN.service_policies == ()
-    assert SERVICE_ID == "de_bw.udo"
+    assert isinstance(PLUGIN.observations, LiveStages)
+    assert len(PLUGIN.service_policies) == 1
+    assert PLUGIN.service_policies[0].service_id == SERVICE_ID == "de_bw.udo"
 
 
 @pytest.mark.parametrize("valid_id", ["1", "105", "1137", "3329", "76191"])
