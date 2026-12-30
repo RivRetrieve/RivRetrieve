@@ -20,6 +20,7 @@ KIWIS_NAMESPACE = "KiWIS.ts_id"
 KIWIS_URL = "https://hicws.vlaanderen.be/KiWIS/KiWIS"
 _ASSOCIATION_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.station_product.kiwis_tslist"
 _FIELD_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.fields"
+_TEMPORAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.temporal_semantics"
 _VERTICAL_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.stage_vertical_reference"
 
 
@@ -37,12 +38,29 @@ class ProductSpec:
     source_unit: str
     normalized_unit: str
     frequency: Literal["PT10M", "PT1H", "P1D"] | None
-    statistic: Literal["mean"] | None
+    statistic: Literal["mean", "max", "min"] | None
+    is_cmdtide: bool = False
 
     def series_mapping(self, *, published_id: str | None = None) -> SeriesMapping:
-        """Build verified Step 2 source mapping; temporal anchors/supports are settled in Step 3."""
+        """Build verified Step 3 source mapping with empirically established temporal and vertical semantics."""
         is_stage = self.quantity == "stage"
-        evidence = (_ASSOCIATION_EVIDENCE, _VERTICAL_EVIDENCE) if is_stage else (_ASSOCIATION_EVIDENCE,)
+        temporal_support: Literal["interval"] | None = None
+        timestamp_anchor: Literal["start", "end"] | None = None
+        day_definition: str | None = None
+        label_time: str | None = None
+        if self.frequency == "P1D":
+            temporal_support = "interval"
+            timestamp_anchor = "start"
+            day_definition = "+01:00"
+            label_time = "00:00"
+        elif self.frequency == "PT1H":
+            temporal_support = "interval"
+            timestamp_anchor = "end"
+        evidence_parts = [_ASSOCIATION_EVIDENCE]
+        if temporal_support is not None:
+            evidence_parts.append(_TEMPORAL_EVIDENCE)
+        if is_stage:
+            evidence_parts.append(_VERTICAL_EVIDENCE)
         return SeriesMapping(
             namespace=KIWIS_NAMESPACE,
             published_id=published_id or self.native_id,
@@ -52,14 +70,14 @@ class ProductSpec:
             frequency=self.frequency,
             statistic=self.statistic,
             time_zone="+01:00",
-            evidence=evidence,
+            evidence=tuple(evidence_parts),
             identity_evidence=(_FIELD_EVIDENCE,),
-            temporal_support=None,
-            day_definition=None,
-            timestamp_anchor=None,
+            temporal_support=temporal_support,
+            day_definition=day_definition,
+            timestamp_anchor=timestamp_anchor,
             vertical_reference="above_sea_level" if is_stage else None,
             vertical_datum="TAW" if is_stage else None,
-            label_time=None,
+            label_time=label_time,
         )
 
 
@@ -167,6 +185,7 @@ PRODUCT_SPECS: tuple[ProductSpec, ...] = (
         normalized_unit="m",
         frequency=None,
         statistic=None,
+        is_cmdtide=True,
     ),
     ProductSpec(
         product_id="stage_tidal_high",
@@ -179,7 +198,8 @@ PRODUCT_SPECS: tuple[ProductSpec, ...] = (
         source_unit="m",
         normalized_unit="m",
         frequency=None,
-        statistic=None,
+        statistic="max",
+        is_cmdtide=True,
     ),
     ProductSpec(
         product_id="stage_tidal_low",
@@ -192,7 +212,8 @@ PRODUCT_SPECS: tuple[ProductSpec, ...] = (
         source_unit="m",
         normalized_unit="m",
         frequency=None,
-        statistic=None,
+        statistic="min",
+        is_cmdtide=True,
     ),
     ProductSpec(
         product_id="water_temperature_high_resolution",
