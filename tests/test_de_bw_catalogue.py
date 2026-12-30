@@ -503,3 +503,58 @@ def test_de_bw_offline_catalogue_plugin_round_trip(tmp_path: Path) -> None:
     provider_json = json.loads((out_dir / "provider.json").read_text(encoding="utf-8"))
     assert provider_json["license"] is None
     assert provider_json["citation"] == _VERIFIED_CITATION
+
+
+def test_de_bw_packaged_discovery_and_metadata_fields() -> None:
+    from importlib.resources import files
+
+    import rivretrieve as rr
+
+    selection = rr.find(provider="de_bw")
+    found = rr.as_frame(selection)
+    assert found.height == 1_020
+    assert found["station_id"].n_unique() == 255
+    assert sorted(found["product_id"].unique().to_list()) == [
+        "15min_discharge",
+        "15min_stage",
+        "daily_discharge",
+        "daily_stage",
+    ]
+
+    # Verify excluded Bodensee lake gauges are absent and kept edge cases are present
+    station_ids = set(found["station_id"].unique().to_list())
+    assert station_ids.isdisjoint({"906", "913", "76171"})
+    assert {"105", "1118", "1462", "2301", "47540", "61307", "76167", "76273"}.issubset(station_ids)
+
+    # Verify station-level CRS, coordinates, and metadata via public rr.metadata(...)
+    meta = rr.metadata(selection)
+    assert meta.height == 255
+    assert meta.filter(pl.col("crs") == "EPSG:4326").height == 253
+    unknown_coords = meta.filter(pl.col("crs") == "unknown").sort("station_id")
+    assert unknown_coords["station_id"].to_list() == ["1118", "1462"]
+    assert unknown_coords["latitude"].null_count() == 2
+    assert unknown_coords["longitude"].null_count() == 2
+
+    # Clean KML station names without double-space glitches and verbatim (Add.) preservation
+    by_id = {row["station_id"]: row for row in meta.to_dicts()}
+    assert by_id["2301"]["station_name"] == "Riegel-Pumpwerksteg"
+    assert by_id["47540"]["station_name"] == "Stefansweiler Mühle"
+    assert by_id["76167"]["station_name"] == "Bleibach-WKA (Add.)"
+
+    # Packaged station_products availability counts across all 4 products
+    cat_dir = Path(str(files("rivretrieve._internal.providers").joinpath("de_bw", "catalogue")))
+    sp = pl.read_parquet(cat_dir / "station_products.parquet")
+    assert sp.height == 1_020
+    assert sp.filter(pl.col("product_id") == "daily_discharge")["availability"].unique().to_list() == ["unknown"]
+    assert sp.filter(pl.col("product_id") == "daily_stage")["availability"].unique().to_list() == ["unknown"]
+    assert (
+        sp.filter((pl.col("product_id") == "15min_discharge") & (pl.col("availability") == "available")).height == 241
+    )
+    assert sp.filter((pl.col("product_id") == "15min_discharge") & (pl.col("availability") == "unknown")).height == 14
+    assert sp.filter((pl.col("product_id") == "15min_stage") & (pl.col("availability") == "available")).height == 249
+    assert sp.filter((pl.col("product_id") == "15min_stage") & (pl.col("availability") == "unknown")).height == 6
+
+    fields = rr.metadata_fields("de_bw")
+    assert fields["source_field"].to_list() == ["Station", "Gewässer"]
+    assert fields["core_column"].to_list() == ["station_name", "water_body_name"]
+    assert fields["in_extra"].to_list() == [False, False]

@@ -144,6 +144,7 @@ established. A dash means the provider declares no field for that role.
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
+| `de_bw` | `Station` | `Gewässer` | — | — | — |
 | [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
@@ -502,6 +503,16 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `Beobachtet seit` | - | Yes | `String` | - | - | `gkd_stammdaten_wassertemperatur` | Year observations began as published on the water-temperature-only Stammdaten sheet (German: Beobachtet seit; null when blank). | [Agency docs](https://www.gkd.bayern.de/de/fluesse/wassertemperatur) |
 | `gauge_zero_unit` | `elevation_datum` | No | `String` | - | - | `gkd_stammdaten_hydrometric` | Not documented | - |
 | `source_scopes` | - | Yes | `List(String)` | - | - | - | Source scopes containing this station record. | - |
+
+</details>
+
+<details>
+<summary><code>de_bw</code> (2 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Station` | `station_name` | No | `String` | `udo_landespegel_kml` | Official LUBW Landespegel station name from UDO 4.0 KML export (preserves '(Add.)' suffixes verbatim; avoids double-space glitches on 2301 and 47540 in D Messstelle). | [Agency docs](https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel) |
+| `Gewässer` | `water_body_name` | No | `String` | `udo_landespegel_kml` | Official water-body name (German: Gewässer) from UDO 4.0 KML export. | [Agency docs](https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel) |
 
 </details>
 
