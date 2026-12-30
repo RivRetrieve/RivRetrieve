@@ -83,6 +83,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "at_ehyd": (8_206, 0, 0),
         "au_bom": (146_160, 0, 0),
         "ba_fhmzbih": (180, 0, 0),
+        "be_vmm": (97_309, 0, 0),
         "be_wal": (20_956, 0, 0),
         "bg_nimh": (136, 0, 0),
         "it_bolzano": (150, 0, 0),
@@ -146,6 +147,12 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Bureau of Meteorology, © Commonwealth of Australia. Licensed from the Commonwealth of Australia under a Creative Commons Attribution 4.0 International licence.",
         ),
         "ba_fhmzbih": (None, None),
+        "be_vmm": (
+            "modellicentie voor gratis hergebruik Vlaanderen v1.0",
+            "Bij hergebruik van de data vermeld je steeds als bron de VMM-website "
+            "(bv. https://vmm.vlaanderen.be,  https://waterinfo.vlaanderen.be, "
+            "www.zonderisgezonder.be ...) waar je de data hebt verkregen.",
+        ),
         "be_wal": (
             None,
             "« Sources des données : Service public de Wallonie » ou « Sources des données : SPW »",

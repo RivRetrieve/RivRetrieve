@@ -156,6 +156,12 @@ assert ar_ina_summary["water_body_name"] == "IGUAZU"
 assert ar_ina_summary["drainage_area_km2"] is None
 assert ar_ina_summary["elevation_m"] is None
 
+be_vmm_summary = rr.metadata(rr.find(provider="be_vmm", station="L01_428"), extra=True).row(0, named=True)
+assert be_vmm_summary["station_name"] == "Gistel/Moerdijkvaart"
+assert be_vmm_summary["water_body_name"] == "Moerdijkvaart"
+assert be_vmm_summary["drainage_area_km2"] == 93.8
+assert be_vmm_summary["elevation_m"] is None
+
 be_wal_summary = rr.metadata(rr.find(provider="be_wal", station="1046"), extra=True).row(0, named=True)
 assert be_wal_summary["station_name"] == "BIERGES"
 assert be_wal_summary["water_body_name"] == "Dyle"

@@ -28,6 +28,7 @@ SOURCE_FIELDS = {
     "at_ehyd": ("hzbnr", {"orogr.Einzugsgebiet [km²]": "km²"}),
     "au_bom": ("station_no", {}),
     "ba_fhmzbih": ("metadata_station_no", {"metadata_CATCHMENT_SIZE": "km²"}),
+    "be_vmm": ("station_no", {"CATCHMENT_SIZE": "km2"}),
     "be_wal": ("station_no", {"CATCHMENT_SIZE": "km2"}),
     "bg_nimh": ("station_id", {}),
     "br_ana": ("codigoestacao", {"Area_Drenagem": None}),
