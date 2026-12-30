@@ -50,6 +50,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Peru: SENAMHI](providers/pe_senamhi.md)
 - [Poland: IMGW-PIB](providers/pl_imgw.md)
 - [Slovenia: ARSO](providers/si_arso.md)
+- [South Africa (Inkomati-Usuthu): IUCMA Water DSS](providers/za_iucma.md)
 - [Spain (Catalonia): Agència Catalana de l'Aigua (ACA)](providers/es_aca.md)
 - [Spain: MITECO & CEDEX (Anuario de Aforos)](providers/es_cedex.md)
 - [Sweden: SMHI](providers/se_smhi.md)

@@ -253,6 +253,7 @@ column.
 | [`uk_nrfa`](providers/uk_nrfa.md) | `uk_nrfa.ws` | public | `observations`, `lookup` | 0.25 s | 2 | none | none |
 | [`us_usgs`](providers/us_usgs.md) | `us_usgs.waterdata` | anonymous | `observations`, `catalogue_capture` | 0.5 s | 1 | batch 50; page 50,000 (publisher) | unpublished per IP (publisher) |
 | [`us_usgs`](providers/us_usgs.md) | `us_usgs.waterdata` | keyed | `observations`, `catalogue_capture` | 0.1 s | 4 | batch 50; page 50,000 (publisher) | 1,000 / h per account, header-guided (publisher) |
+| [`za_iucma`](providers/za_iucma.md) | `za_iucma.waterdss` | public | `observations` | 0.5 s | 2 | none | none |
 <!-- service-policies:end -->
 
 See the [API reference](reference.md#policy) for `policy`, `RequestPolicy`,

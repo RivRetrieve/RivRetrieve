@@ -198,6 +198,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `uk_ea` | live | none | 2984 | 0 | 12502 | 0 |
 | `uk_nrfa` | live | none | 1604 | 9052 | 0 | 0 |
 | `us_usgs` | live | `USGS_API_KEY` (optional) | 29625 | 63469 | 0 | 114281 |
+| `za_iucma` | live | none | 48 | 100 | 0 | 0 |
 
 ### Packaged access coordinates
 
@@ -619,3 +620,6 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `us_usgs` | `stage_daily_mean` | `m` |
 | `us_usgs` | `stage_daily_min` | `m` |
 | `us_usgs` | `stage_instantaneous` | `m` |
+| `za_iucma` | `discharge_12min_dws` | `m3/s` |
+| `za_iucma` | `discharge_12min_zednet` | `m3/s` |
+| `za_iucma` | `discharge_daily_merged` | `m3/s` |

@@ -174,6 +174,7 @@ established. A dash means the provider declares no field for that role.
 | [`uk_ea`](providers/uk_ea.md) | `label` | `riverName` | `catchmentArea` (km2) | — | `RLOIid`, `colocatedStation`, `dataQualityMessage`, `dateClosed`, `dateOpened`, `nrfaStationID`, `stationGuid`, `stationReference`, `status`, `statusReason`, `wiskiID` |
 | [`uk_nrfa`](providers/uk_nrfa.md) | `name` | `river` | `catchment-area` (km²) | `station-level` (m) | `benchmark`, `closed`, `factors-affecting-runoff`, `feh-pooling`, `feh-qmed`, `hydrometric-area`, `live-data`, `location`, `measuring-authority-id`, `measuring-authority-station-id`, `nhmp`, `opened`, `station-type` |
 | [`us_usgs`](providers/us_usgs.md) | `monitoring_location_name` | — | `drainage_area` (sq mi) | `altitude` (feet) | `altitude_accuracy` (feet); `altitude_method_code`, `altitude_method_name`, `basin_code`, `country_code`, `county_code`, `county_name`, `district_code`, `horizontal_position_method_code`, `horizontal_positional_accuracy_code`, `hydrologic_unit_code`, `id`, `original_horizontal_datum`, `site_type`, `site_type_code`, `state_code`, `state_name`, `time_zone_abbreviation`, `uses_daylight_savings`, `vertical_datum_name`; `contributing_drainage_area` (sq mi) |
+| [`za_iucma`](providers/za_iucma.md) | `feature_name` | — | — | — | `sub_basin` |
 <!-- fields-by-provider:end -->
 
 The overview table lists field names and units only. What a field means is defined
@@ -1127,6 +1128,16 @@ No provider-specific station metadata fields are declared in the packaged catalo
 | `time_zone_abbreviation` | - | Yes | `String` | - | - | Short abbreviation describing the time zone used by the monitoring location. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
 | `uses_daylight_savings` | - | Yes | `String` | - | - | Flag indicating whether the monitoring location observes daylight saving time. | [Agency docs](https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/schema?f=json) |
 | `vertical_datum` | `elevation_datum` | No | `String` | - | - | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>za_iucma</code> (2 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `feature_name` | `station_name` | No | `String` | `waterdss_gis_flowgauges` | Official IUCMA Water DSS flow-gauge name from IUCMA/FlowGauges (typically '<River> at <Location>' or dam-outflow/canal description). | [Agency docs](https://riverops.iucma.co.za/dashboard/timeseriesview) |
+| `sub_basin` | - | Yes | `String` | `waterdss_jstree` | Inkomati-Usuthu Water Management Area sub-basin group in IUCMA Water DSS (Crocodile, Inkomati, Sabie-Sand, or Usuthu). | [Agency docs](https://riverops.iucma.co.za/dashboard/timeseriesview) |
 
 </details>
 <!-- field-guides-by-provider:end -->

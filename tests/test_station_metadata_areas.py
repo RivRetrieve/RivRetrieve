@@ -81,6 +81,7 @@ SOURCE_FIELDS = {
     "us_usgs": ("station_id", {"drainage_area": "sq mi", "contributing_drainage_area": "sq mi"}),
     "uk_ea": ("notation", {"catchmentArea": "km2"}),
     "uk_nrfa": ("station_id", {"catchment-area": "km²"}),
+    "za_iucma": ("feature_id", {}),
 }
 
 
