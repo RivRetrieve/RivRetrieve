@@ -36,8 +36,9 @@ responses, not adopted authority.
 
 - **Publisher and portal:** **Regione Umbria — Servizio Idrografico**
   (`https://servizioidrografico.regione.umbria.it/`, contact
-  `idrografico@regione.umbria.it`), publishing open hydrometric datasets on
-  Regione Umbria's official CKAN v3 Open Data portal
+  `idrografico@regione.umbria.it`; publisher identity, URL, and contact are
+  attested directly in CKAN `package_show` metadata), publishing open
+  hydrometric datasets on Regione Umbria's official CKAN v3 Open Data portal
   (`https://dati.regione.umbria.it/`).
 - **Provider identity and working access kind:** `provider_id` is `it_umbria`,
   `countries` is `("ITA",)`. Adopt an anonymous `ProviderPlugin` with
@@ -46,12 +47,16 @@ responses, not adopted authority.
   through the shared streaming bulk-store pipeline (`compile_store_batches` /
   `certify_store_batches`), mirroring `cl_dga`'s two-ZIP bulk pattern.
 - **Why CKAN `datastore_search` is not used:** Although CKAN sets
-  `datastore_active: true` on the daily `storico` resources, live probes on
-  `2026-12-30` proved `datastore_search` for `portata-storico`
-  (`81ac32fd-9a75-4c53-a37d-4b9d134af4e5`) is frozen and truncated at `19,000`
-  rows covering `1925-01-01` through `1988-01-08` for a single station (`45300`
-  *Ponte Nuovo di Torgiano*) from an obsolete pre-2022 ingestion. Direct ZIP
-  downloads are the only complete, actively maintained source route.
+  `datastore_active: true` on both daily `storico` resources, live
+  `datastore_search_sql` probes on `2026-12-30` proved both Datastore tables
+  are stale/truncated remnants of earlier ingestions:
+  - `portata-storico` (`81ac32fd-9a75-4c53-a37d-4b9d134af4e5`): frozen at
+    `19,000` rows covering `1925–1988` for `1` station only (`45300` *Ponte
+    Nuovo di Torgiano*).
+  - `livello-storico` (`b709e02b-4bfb-4b4e-b186-5b01e54bba1b`): frozen at
+    `554,180` rows covering `1988–2022` across `55` stations (missing
+    `1985–1987`, `2023–2026`, and `2` stations present in the live ZIP).
+  Direct ZIP downloads are the only complete, actively maintained source route.
 - **Request pacing and `robots.txt` (probed `2026-12-30`; retain and verify in
   Step 1):**
   - `https://dati.regione.umbria.it/robots.txt` returns `HTTP 200` with
@@ -114,9 +119,11 @@ responses, not adopted authority.
 ## Settled v1 scope and exclusions
 
 ### In-scope v1 artifacts and quantities
-- **Daily river discharge (`mc/s` → `m³/s`) and daily river stage (`m`)** from
-  the two daily `storico` ZIP archives (`AVGDAY`, `MINDAY`, `MAXDAY`), totaling
-  `~7.6 MB` compressed.
+- **Daily river discharge (published unit `mc/s`) and daily river stage
+  (published unit `m`)** from the two daily `storico` ZIP archives (`AVGDAY`,
+  `MINDAY`, `MAXDAY`), totaling `~7.6 MB` compressed. Formal quantity, unit
+  (`mc/s` → `m³/s`, `m`), statistic, and temporal admission are established in
+  Step 3 (`#1670`).
 - **River gauging stations only:** Step 2 (`#1669`) will audit the `57`
   stations in `livello-storico` (which include all `43` discharge stations)
   station-by-station to retain river gauges and exclude verified non-river
@@ -135,10 +142,12 @@ responses, not adopted authority.
   revisit in a follow-up only if Regione Umbria's batch ever stops copying the
   current year into `storico`.
 - **Monthly (`AVGMONTH`/`MINMONTH`/`MAXMONTH`) and annual
-  (`AVGYEAR`/`MINYEAR`/`MAXYEAR`) CSVs:** **excluded in v1.** Live probes
-  confirmed the monthly CSVs cover the exact same `43`/`57` stations and
-  identical `1990`/`1985`–`2026` start years as the daily ZIPs, adding no extra
-  historical reach.
+  (`AVGYEAR`/`MINYEAR`/`MAXYEAR`) CSVs:** **excluded in v1.** These are sibling
+  resources inside the same two `storico` CKAN packages
+  (`_dati_mensili.csv` ~`2.3–2.5 MB`, `_dati_annuali.csv` ~`216–235 KB`). Live
+  probes on `2026-12-30` confirmed both monthly and annual CSVs cover the exact
+  same `43`/`57` stations and identical `1990`/`1985`–`2026` year spans as the
+  daily ZIPs, adding no extra historical reach or stations.
 - **River water temperature:** **confirmed absent on CKAN.** Searches for
   `idrografico`, `termometro`, and `temperatura acqua` found only air
   temperature (`sir_termometro_aria_*`), and `Elenco Sensori` lists only one
@@ -178,7 +187,7 @@ responses, not adopted authority.
 1. **Keep tracker `#870` current:** Fetch the latest body of
    [#870](https://github.com/RivRetrieve/RivRetrieve/issues/870) immediately
    before editing and update only the `it_umbria` line in place from `- [ ]` to
-   `- [ ] 🚧`, noting `*(in progress on port/it-umbria, #1668)*`.
+   `- [ ] 🚧`, noting `*(in progress on port/it-umbria, #1602)*`.
 2. **Retain and verify genuine Step 1 source evidence:** Acquire, manifest,
    and publish genuine Step 1 source recordings with receipts in
    `RivRetrieve/verification-evidence`, validated per the
@@ -202,12 +211,18 @@ responses, not adopted authority.
      plus `sir_stazioni_meteo` `Elenco Stazioni`, `Elenco Sensori`, and
      `tracciato-record.csv`;
    - genuine observation archive captures for the two admitted daily `storico`
-     ZIPs (and `anno_corrente` daily CSVs used to confirm the strict-subset
-     relationship and zero value differences);
-   - lightweight `datastore_search` witness
-     (`resource_id=81ac32fd-9a75-4c53-a37d-4b9d134af4e5`,
-     `sort=ANNO desc,MESE desc,GIORNO desc`, `limit=5`) proving the 19,000-row
-     / `1988` truncation defect.
+     ZIPs, plus the sibling `storico` monthly and annual CSVs (confirming no
+     extra stations or pre-`1990`/`1985` historical reach) and the
+     `anno_corrente` daily CSVs (confirming the strict-subset relationship and
+     zero value differences);
+   - lightweight CKAN Datastore defect witnesses for **both** daily `storico`
+     resources via `datastore_search_sql` (`COUNT(*)`,
+     `COUNT(DISTINCT "ID_STAZIONE")`, `MIN("ID_STAZIONE")`,
+     `MAX("ID_STAZIONE")`, `MIN("ANNO")`, `MAX("ANNO")` on
+     `81ac32fd-9a75-4c53-a37d-4b9d134af4e5` and
+     `b709e02b-4bfb-4b4e-b186-5b01e54bba1b`), proving the `19,000`-row /
+     `1925–1988` single-station (`45300`) truncation on discharge and the
+     `2022` freeze (`55` stations, `1988–2022`) on stage.
    - If live row counts or end dates advance on a later Monday refresh under
      the same open terms, record the actual retained counts and note the delta
      against `2026-12-30`; pause and escalate to the maintainer only on a
@@ -239,10 +254,11 @@ responses, not adopted authority.
 ## Material unknowns carried forward (out of Step 1 implementation scope)
 
 - **Step 2 (`#1669`):** Station-by-station river vs. non-river audit across all
-  `57` hydrometric stations (including Trasimeno-rim and tributary gauges),
-  reconciliation of `sir_stazioni_meteo` CSV/KML/RDF with embedded row
-  coordinates (including `913200` *Terria di Contra*), Format v4 catalogue
-  build, and `declarations/it_umbria/station_metadata.json`.
+  `57` hydrometric stations (including Trasimeno-rim and tributary gauges and
+  checking whether any station is operated by a partner entity rather than
+  Regione Umbria), reconciliation of `sir_stazioni_meteo` CSV/KML/RDF with
+  embedded row coordinates (including `913200` *Terria di Contra*), Format v4
+  catalogue build, and `declarations/it_umbria/station_metadata.json`.
 - **Step 3 (`#1670`):** `AVGDAY`/`MINDAY`/`MAXDAY` series and `variant`
   semantics, vertical reference/datum for stage (`m`), daily boundary and time
   zone (`Europe/Rome` vs. `SOURCE_SILENT`), `ID_TIPOLOGIA_SENSORE` code
