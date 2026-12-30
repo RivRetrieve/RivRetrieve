@@ -332,9 +332,14 @@ def test_build_catalogue_and_station_metadata_v4_contracts() -> None:
     assert generated.station_products.height == 18
     assert set(generated.station_products["availability"].to_list()) == {"available"}
 
-    # Verbatim CC-BY 4.0 license and Italian citation
+    # Verbatim CC-BY 4.0 license, Italian citation, and active BulkStore bulk_observations
     assert generated.provider_info["license"] == "CC-BY 4.0"
     assert generated.provider_info["citation"] == VERIFIED_CITATION
+    assert generated.provider_info["bulk_observations"] == (
+        "true: explicit download compiles the publisher's historical daily discharge and stage ZIP archives "
+        "into a local native observation store; retrieval reads that store without network access or implicit "
+        "download; no authentication required"
+    )
 
     # Step 3 settled PhysicalFacts states
     for spec in PRODUCT_SPECS:
@@ -650,6 +655,17 @@ def test_read_catalogue_sources_verifies_native_parity_and_notelegali_statements
 def test_packaged_catalogue_discovery_and_metadata_fields() -> None:
     """Verify packaged Format v4 it_umbria catalogue discovery via public API."""
     import rivretrieve as rr
+    from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
+
+    artifact = load_packaged_catalogue_artifact(
+        Path(__file__).resolve().parents[1] / "src/rivretrieve/_internal/providers/it_umbria/catalogue",
+        on_issue="raise",
+    )
+    assert artifact.provider_info["bulk_observations"] == (
+        "true: explicit download compiles the publisher's historical daily discharge and stage ZIP archives "
+        "into a local native observation store; retrieval reads that store without network access or implicit "
+        "download; no authentication required"
+    )
 
     selection = rr.find(provider="it_umbria")
     assert len(selection.locations) == 52

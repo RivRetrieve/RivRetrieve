@@ -595,13 +595,23 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
 
-    # Policy inspection offline
+    # Policy & provider catalog inspection offline
     policy = rr.policy("it_umbria")
     svc = policy.service("it_umbria.ckan_bulk")
     assert svc.minimum_interval_seconds == 0.5
     assert svc.max_in_flight == 2
     assert svc.stream_read_timeout_seconds == 120.0
     assert svc.stream_chunk_bytes == 262_144
+
+    prov_row = rr.providers().filter(pl.col("provider_id") == "it_umbria").to_dicts()
+    assert prov_row == [
+        {
+            "provider_id": "it_umbria",
+            "required_credentials": [],
+            "optional_credentials": [],
+            "access": "open",
+        }
+    ]
 
     # Initial cache absence
     assert rr.cache_status("it_umbria").presence is StorePresence.ABSENT
