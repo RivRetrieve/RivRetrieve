@@ -83,6 +83,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "at_ehyd": (8_206, 0, 0),
         "au_bom": (146_160, 0, 0),
         "ba_fhmzbih": (180, 0, 0),
+        "be_hic": (2_849, 0, 0),
         "be_wal": (20_956, 0, 0),
         "bg_nimh": (136, 0, 0),
         "it_bolzano": (150, 0, 0),
@@ -147,6 +148,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Bureau of Meteorology, © Commonwealth of Australia. Licensed from the Commonwealth of Australia under a Creative Commons Attribution 4.0 International licence.",
         ),
         "ba_fhmzbih": (None, None),
+        "be_hic": (
+            None,
+            "Flanders Hydraulics Research. Measurements and forecasts from the database of the Hydrological Information Centre [DATA]. [date of retrieval: dd/mm/jjjj].",
+        ),
         "be_wal": (
             None,
             "« Sources des données : Service public de Wallonie » ou « Sources des données : SPW »",
