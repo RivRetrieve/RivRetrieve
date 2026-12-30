@@ -225,7 +225,7 @@ def station_native_table(
         )
 
     kept_rows: list[dict[str, object]] = []
-    for sid in sorted(kml_stations, key=int):
+    for sid in sorted(kml_stations, key=lambda item: int(item)):
         station_name, water_body, lat, lon = kml_stations[sid]
         if table_rivers[sid] != water_body:
             raise FatalContractError(

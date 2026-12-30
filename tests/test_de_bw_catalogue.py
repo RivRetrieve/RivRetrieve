@@ -13,7 +13,7 @@ from rivretrieve._internal.catalogues.cli import run_catalogue_cli
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.catalogues.plugin import select_plugin_build_inputs
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.providers.registration import CatalogueOnly
+from rivretrieve._internal.providers.registration import LiveStages
 from tests._synthetic.archive import RetainedArchiveBuilder
 
 _VERIFIED_TERMS = (
@@ -247,7 +247,7 @@ def test_de_bw_offline_catalogue_plugin_round_trip(tmp_path: Path) -> None:
 
     assert PLUGIN.provider_id == "de_bw"
     assert PLUGIN.countries == ("DEU",)
-    assert isinstance(PLUGIN.observations, CatalogueOnly)
+    assert isinstance(PLUGIN.observations, LiveStages)
     assert [(f.source_field, f.core_column) for f in STATION_METADATA_FIELDS] == [
         ("Station", "station_name"),
         ("Gewässer", "water_body_name"),
