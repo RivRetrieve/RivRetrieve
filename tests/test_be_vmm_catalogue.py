@@ -205,16 +205,15 @@ def test_station_native_filters_hydraulic_structures_non_river_and_resolves_hour
     stations = [
         _st_row("L01_428", catchment="221,50 km²"),
         _st_row("ARW06-347", catchment="0,00 km²", site_no="ARW_MPS", dataowner="VMM-ARW"),
-        _st_row("KW01", site_no="AOW_KUNSTWERK"),  # Excluded hydraulic structure
-        _st_row("KW02", site_no="PROVINCIES_KUNSTWERKEN"),  # Excluded hydraulic structure
-        _st_row("OV01", site_no="ARW_OVERSTORT"),  # Excluded sewer overflow
-        _st_row("MET01", site_no="AOW_METEO"),  # Excluded meteo
-        _st_row("NOCOORD", lat="", lon=""),  # Excluded coordinate-less shell
-        _st_row("NO_TS"),  # Excluded zero in-scope series
+        _st_row("KW01", site_no="AOW_KUNSTWERK"),
+        _st_row("KW02", site_no="PROVINCIES_KUNSTWERKEN"),
+        _st_row("OV01", site_no="ARW_OVERSTORT"),
+        _st_row("MET01", site_no="AOW_METEO"),
+        _st_row("NOCOORD", lat="", lon=""),
+        _st_row("NO_TS"),
     ]
     ts_rows = [
         _ts_row("L01_428", "1001", "DagGem", ts_shortname="Day.Mean", pt="Q", param="Q", unit="m³/s"),
-        # Hourly collision: h.Cmd.Abs (rank 0) beats 60m.Cmd.Abs (rank 1), h.Cmd.P.RelAbs ignored
         _ts_row("L01_428", "2001", "P.60", ts_shortname="60m.Cmd.Abs", pt="H", param="H", unit="m"),
         _ts_row("L01_428", "2002", "P.60", ts_shortname="h.Cmd.Abs", pt="H", param="H", unit="m"),
         _ts_row("L01_428", "2003", "P.60", ts_shortname="h.Cmd.P.RelAbs", pt="H", param="H", unit="m"),

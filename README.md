@@ -43,8 +43,8 @@ for how to supply them.
 | Argentina | Subsecretaría de Recursos Hídricos (SSRH), SNIH | `ar_snih` | 778 | Open |
 | Australia | Bureau of Meteorology (BoM) | `au_bom` | 8,120 | Open |
 | Austria | Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, Regions and Water Management / Bundesministerium für Land- und Forstwirtschaft, Klima- und Umweltschutz, Regionen und Wasserwirtschaft (BMLUK), eHYD | `at_ehyd` | 744 | Open |
-| Belgium (Flanders) | Vlaamse Milieumaatschappij (VMM), Waterinfo.be | `be_vmm` | 1,333 | Open |
-| Belgium (Wallonia) | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |
+| Belgium | Vlaamse Milieumaatschappij (VMM), Waterinfo.be | `be_vmm` | 1,333 | Open |
+| Belgium | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |
 | Bosnia and Herzegovina | Agencija za vodno područje rijeke Save (AVP Sava) | `ba_fhmzbih` | 60 | Open |
 | Brazil | Agência Nacional de Águas e Saneamento Básico (ANA) | `br_ana` | 17,914 | Credentials required |
 | Bulgaria | National Institute of Meteorology and Hydrology (NIMH) | `bg_nimh` | 68 | Open |

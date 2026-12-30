@@ -51,8 +51,10 @@ STATION_CATALOGUE_ORIGINS = {
 STATION_METADATA_NOTICE = (
     "Station metadata from Vlaamse Milieumaatschappij (VMM) via Waterinfo.be "
     "(https://vmm.vlaanderen.be/disclaimer; Modellicentie voor gratis hergebruik Vlaanderen v1.0). "
-    "Curated non-PII station-and-basin discovery attributes from KiWIS getStationList (datasource=1) "
-    "are retained verbatim (including multi-owner dataowner and site_no classifications); "
+    "Curated non-PII station-and-basin discovery attributes from KiWIS getStationList (datasource=1, "
+    "snapshot 2026-12-30) are retained verbatim (including multi-owner dataowner and site_no "
+    "classifications, and CATCHMENT_SIZE values including 100x hectare-magnitude entries on legacy "
+    "HIS_* and three active stations); "
     "personal contact details, street addresses, telemetry/alarm thresholds, and sparse elevations "
     "(populated on 3 stations) are withheld. "
     "Attribution: Bij hergebruik van de data vermeld je steeds als bron de VMM-website "
@@ -86,7 +88,11 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
         support_facts=("source.station.catchment_size_unit",),
-        description="Upstream catchment drainage area parsed from KiWIS CATCHMENT_SIZE strings in km².",
+        description=(
+            "Upstream catchment drainage area parsed verbatim from KiWIS CATCHMENT_SIZE strings in km². "
+            "Preserves VMM's published values without rescaling; many legacy HIS_* stations and three "
+            "active stations (L07_28E, L02_459, L08_114) carry 100x hectare-magnitude values."
+        ),
         reference_url=VMM_FAQ_OPEN_DATA_URL,
     ),
     StationMetadataField(
@@ -166,7 +172,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "String",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
-        description="Station operational status (Active or Closed) when populated.",
+        description="Station operational status (Active or Closed) as of the 2026-12-30 catalogue snapshot when populated.",
         reference_url=VMM_FAQ_OPEN_DATA_URL,
     ),
     StationMetadataField(
@@ -182,7 +188,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "String",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
-        description="Verbatim current KiWIS gauge-zero datum value (snapshot; historical datum shifts are handled internally by KiWIS Absolute Value).",
+        description="Verbatim KiWIS gauge-zero datum value (2026-12-30 snapshot; historical datum shifts are handled internally by KiWIS Absolute Value).",
         reference_url=VMM_FAQ_OPEN_DATA_URL,
     ),
     StationMetadataField(
@@ -190,7 +196,7 @@ STATION_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         "String",
         source_scope="kiwis_station_list",
         source_facts=("source.station.kiwis_station_list",),
-        description="Verbatim gauge-zero vertical datum label (TAW for Tweede Algemene Waterpassing, or unset when absent/placeholder '---').",
+        description="Verbatim gauge-zero vertical datum label as of the 2026-12-30 snapshot (TAW for Tweede Algemene Waterpassing, or unset when absent/placeholder '---').",
         reference_url=VMM_FAQ_OPEN_DATA_URL,
     ),
     StationMetadataField(

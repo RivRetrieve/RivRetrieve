@@ -140,7 +140,6 @@ class ProductSpec:
 def _build_product_specs() -> tuple[ProductSpec, ...]:
     specs: list[ProductSpec] = []
 
-    # 1. River Discharge (Q + Qhis, 0 station overlap -> 15 products)
     q_params = ("Q", "Qhis")
     q_defs: tuple[tuple[str, str, tuple[str, ...], FrequencyLiteral, StatisticLiteral | None], ...] = (
         ("15min", "Pv.15", ("15m.Cmd.Pv.RunOff",), "PT15M", None),
@@ -176,7 +175,6 @@ def _build_product_specs() -> tuple[ProductSpec, ...]:
             )
         )
 
-    # 2. River Stage: main H (16 products), upstream Hopw (14 products), downstream Hafw (14 products)
     stage_common_defs: tuple[
         tuple[
             str,
@@ -228,7 +226,6 @@ def _build_product_specs() -> tuple[ProductSpec, ...]:
                     vertical_reference=vref,
                 )
             )
-    # Historical main stage products (H only)
     specs.append(
         ProductSpec(
             product_id="stage_historical_hourly",
@@ -263,7 +260,6 @@ def _build_product_specs() -> tuple[ProductSpec, ...]:
         )
     )
 
-    # 3. Water Temperature (WT / Tw -> 14 products)
     wt_defs: tuple[tuple[str, str, tuple[str, ...], FrequencyLiteral, StatisticLiteral | None], ...] = (
         ("15min", "Pv.15", ("15m.Cmd.Pv",), "PT15M", None),
         ("hourly", "P.60", ("h.Cmd",), "PT1H", None),

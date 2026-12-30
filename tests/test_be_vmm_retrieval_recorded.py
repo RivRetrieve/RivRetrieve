@@ -88,7 +88,6 @@ def test_recorded_vmm_values_lookups_relabs_ohist_nulls_empty_and_500_replay(
     pkg_series, _ = catalogue_series(artifact)
     by_pair = {(s.station_id, s.product_id): s for s in pkg_series}
 
-    # 1. DST transition daily discharge (L01_428)
     body, hop = _load_capture(retained_evidence_root, "ret-L01-428-q-daggem-dst")
     known = by_pair[("L01_428", "discharge_daily_mean")]
     res = parse(
@@ -110,7 +109,6 @@ def test_recorded_vmm_values_lookups_relabs_ohist_nulls_empty_and_500_replay(
     assert res.rows["facts_id"].unique().to_list() == [known.facts[0].facts_id]
     assert [o.status for o in res.outcomes] == [OutcomeStatus.SUCCESS]
 
-    # 2. 1-year 15-min chunk (35,136 rows) and 5-year hourly chunk (37,864 rows)
     for stem, pid, tid, expected_rows in (
         ("ret-L01-428-q-pv15-1yr", "discharge_15min", "67053042", 35_136),
         ("ret-L01-428-q-p60-5yr", "discharge_hourly", "67052042", 37_864),
@@ -133,7 +131,6 @@ def test_recorded_vmm_values_lookups_relabs_ohist_nulls_empty_and_500_replay(
         assert parsed.rows.height == expected_rows
         assert parsed.rows["series_id"].unique().to_list() == [known_p.series_id]
 
-    # 3. 15m.Cmd.Pv.RelAbs (L05_407 -> Absolute Value 14.426 m TAW) vs 15m.Cmd.Pv.Abs (KL08_234 -> Value 19.72 m TAW)
     body_rel, hop_rel = _load_capture(retained_evidence_root, "ret-L05-407-h15-relabs")
     res_rel = parse(
         _make_payload(
@@ -165,7 +162,6 @@ def test_recorded_vmm_values_lookups_relabs_ohist_nulls_empty_and_500_replay(
     assert res_abs.issues == ()
     assert res_abs.rows["value"][0] == pytest.approx(19.72)
 
-    # 4. Published missing slot (Value=null, Quality Code=-1) on L04_00E Qhis
     body_gap, hop_gap = _load_capture(retained_evidence_root, "ret-L04-00E-qhis-null-minus1")
     res_gap = parse(
         _make_payload(
@@ -184,7 +180,6 @@ def test_recorded_vmm_values_lookups_relabs_ohist_nulls_empty_and_500_replay(
     q_ann = res_gap.annotations.observation_tables[BE_VMM_QUALITY_SCHEMA.schema_id].rows
     assert q_ann.filter(pl.col("quality_code") == -1).height == 1
 
-    # 5. Historical O.Hist.DagGem (HIS_L_10-2, 1975) at 01:00+01:00
     body_his, hop_his = _load_capture(retained_evidence_root, "ret-HIS-L-10-2-ohist-1975")
     res_his = parse(
         _make_payload(
@@ -201,7 +196,6 @@ def test_recorded_vmm_values_lookups_relabs_ohist_nulls_empty_and_500_replay(
     assert res_his.rows.height == 14
     assert all(dt.hour == 1 and dt.minute == 0 for dt in res_his.rows["time"].to_list())
 
-    # 6. Water temperature (IMC_687010 DagGem & Pv.15)
     for stem, pid, tid in (
         ("ret-IMC-687010-wt-daggem", "water_temperature_daily_mean", "265515042"),
         ("ret-IMC-687010-wt-pv15", "water_temperature_15min", "265516042"),
@@ -222,7 +216,6 @@ def test_recorded_vmm_values_lookups_relabs_ohist_nulls_empty_and_500_replay(
         assert res_wt.issues == ()
         assert res_wt.rows.height >= 9
 
-    # 7. Empty future window (2030) -> EMPTY
     body_empty, hop_empty = _load_capture(retained_evidence_root, "ret-L01-428-q-daggem-empty-2030")
     res_empty = parse(
         _make_payload(
@@ -238,7 +231,6 @@ def test_recorded_vmm_values_lookups_relabs_ohist_nulls_empty_and_500_replay(
     assert res_empty.rows.is_empty()
     assert [o.status for o in res_empty.outcomes] == [OutcomeStatus.EMPTY]
 
-    # 8. getTimeseriesList lookup + ["No matches."] + invalid ts_id HTTP 500 error body
     body_lkp, _ = _load_capture(retained_evidence_root, "ret-tslist-L01-428-daggem")
     assert resolve_timeseries_list(body_lkp, "L01_428", PRODUCT_BY_ID["discharge_daily_mean"]) == "67032042"
 

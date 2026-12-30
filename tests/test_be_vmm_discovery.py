@@ -47,7 +47,6 @@ def test_be_vmm_offline_discovery_stations_products_metadata_and_predicates(
     assert {loc.crs for loc in selection.locations} == {"EPSG:4326"}
     assert all(loc.latitude is not None and loc.longitude is not None for loc in selection.locations)
 
-    # Core and extra station metadata at L01_428 (Gistel/Moerdijkvaart) and ARW06-347 (unreferenced IoT site).
     meta_428 = rr.metadata(rr.find(provider="be_vmm", station="L01_428"), extra=True)
     assert meta_428.height == 1
     row_428 = meta_428.row(0, named=True)
@@ -68,7 +67,6 @@ def test_be_vmm_offline_discovery_stations_products_metadata_and_predicates(
     assert all_meta.filter(pl.col("elevation_m").is_not_null()).height == 0
     assert "elevation_m" not in rr.metadata_fields("be_vmm")["core_column"].drop_nulls().to_list()
 
-    # Physical predicate filtering: aggregated .Abs stage vs unreferenced 15-min RelAbs / historical daily stage.
     daily_stage = rr.find(provider="be_vmm", quantity="stage", frequency="P1D", statistic="mean")
     daily_stage_df = rr.series(daily_stage)
     assert daily_stage_df.height >= 1
@@ -91,7 +89,6 @@ def test_be_vmm_offline_discovery_stations_products_metadata_and_predicates(
     assert stage_15m.height >= 1
     assert stage_15m["vertical_reference"].null_count() == stage_15m.height
 
-    # Equivalent ISO 8601 inputs canonicalize identically; legacy frequency aliases raise ValueError.
     hourly_q = rr.find(provider="be_vmm", station="L01_428", quantity="discharge", frequency="PT1H")
     assert hourly_q.series
     assert (
@@ -100,24 +97,20 @@ def test_be_vmm_offline_discovery_stations_products_metadata_and_predicates(
     with pytest.raises(ValueError, match="Unsupported frequency filter 'daily'"):
         rr.find(provider="be_vmm", station="L01_428", quantity="discharge", frequency="daily")
 
-    # Catalogue identity survives bundle serialization.
     q_daily = rr.find(provider="be_vmm", station="L01_428", quantity="discharge", frequency="P1D", statistic="mean")
     restored = rr.from_bundle(rr.to_bundle(q_daily))
     assert isinstance(restored, _Selection)
     assert restored.known_series == q_daily.known_series
     assert [(s.identity.namespace, s.identity.published_id) for s in restored.series] == [("KiWIS.ts_id", "67032042")]
 
-    # Excluded hydraulic structures, sewer overflows, and non-river stations are absent.
     for excluded_station in ("S01_001_KW", "INVALID999"):
         with pytest.raises(UnknownStationError):
             rr.find(provider="be_vmm", station=excluded_station)
 
-    # Request policy is inspectable offline.
     policy = rr.policy("be_vmm").service("be_vmm.kiwis")
     assert policy.minimum_interval_seconds == pytest.approx(1.0)
     assert policy.max_in_flight == 1
 
-    # Croissant descriptor carries verbatim VMM Modellicentie v1.0 and disclaimer attribution.
     descriptor = rr.describe("be_vmm")
     assert descriptor["license"] == "modellicentie voor gratis hergebruik Vlaanderen v1.0"
     assert (

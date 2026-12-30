@@ -154,7 +154,6 @@ def test_resolve_timeseries_list_handles_no_matches_and_hourly_priority() -> Non
 
 def test_parse_relabs_uses_absolute_value_and_abs_uses_value() -> None:
     cfg = config()
-    # 15m.Cmd.Pv.RelAbs -> reads Absolute Value (column index 2)
     relabs_bytes = _values_block(
         station_no="L05_407",
         ts_id="3374042",
@@ -172,7 +171,6 @@ def test_parse_relabs_uses_absolute_value_and_abs_uses_value() -> None:
     assert res_relabs.rows["time"].to_list() == [datetime(2024, 6, 30, 23, 0)]
     assert res_relabs.rows["time_zone"].to_list() == ["+01:00"]
 
-    # 15m.Cmd.Pv.Abs -> reads Value (column index 1) even though Absolute Value is requested
     abs_bytes = _values_block(
         station_no="KL08_234",
         ts_id="209273042",
@@ -242,12 +240,10 @@ def test_parse_preserves_null_minus1_and_fails_on_malformed_structure() -> None:
     assert ann["quality_code"].to_list() == [-1, 30]
     assert ann["quality_code_name"].to_list() == [None, "GoodM"]
 
-    # Malformed JSON -> FAILED with source.unsupported_structure
     bad = parse(_values_payload("L04_00E", "discharge_daily_mean", "67751042", b"{not-json"), cfg)
     assert [o.status for o in bad.outcomes] == [OutcomeStatus.FAILED]
     assert [i.code for i in bad.issues] == ["source.unsupported_structure"]
 
-    # Lookup malformed JSON -> FAILED with source.unsupported_structure
     lookup_payload = Payload(
         station_products=(("L04_00E", ProductId("discharge_daily_mean")),),
         content=b'{"type": "error", "code": "DatasourceError", "message": "boom"}',
@@ -280,7 +276,6 @@ def test_driver_window_chunking_partial_failure_isolation_and_cache_reuse(tmp_pa
                     category=TransportFailureCategory.HTTP_STATUS,
                 )
             if ts_id == "67053042":
-                # 15-min chunked series: emit one row per chunk safely inside the chunk window
                 ts_val = "2023-06-01T00:00:00.000Z" if len(calls) == 1 else "2024-01-15T00:00:00.000Z"
                 body = _values_block(
                     station_no="L01_428",
@@ -320,7 +315,6 @@ def test_driver_window_chunking_partial_failure_isolation_and_cache_reuse(tmp_pa
             )
 
     transport = _MockTransport()
-    # 1. 15-min series spanning 400 days splits into 2 chunks (365d cap)
     known_15m = source_series("L01_428", "discharge_15min", ts_id="67053042", origin="catalogue")
     req_chunk = ObservationRequest(
         provider_id=ProviderId("be_vmm"),
@@ -345,7 +339,6 @@ def test_driver_window_chunking_partial_failure_isolation_and_cache_reuse(tmp_pa
     assert res_chunk.canonical_rows.height == 2
     assert [o.status for o in res_chunk.outcomes] == [OutcomeStatus.SUCCESS, OutcomeStatus.SUCCESS]
 
-    # 2. Partial failure isolation: good station succeeds while failing station emits FAILED
     calls.clear()
     known_good = source_series("L01_428", "discharge_daily_mean", ts_id="67032042", origin="catalogue")
     known_bad = source_series("L01_429", "discharge_daily_mean", ts_id="999999", origin="catalogue")
@@ -372,7 +365,6 @@ def test_driver_window_chunking_partial_failure_isolation_and_cache_reuse(tmp_pa
     statuses = {o.station_id: o.status for o in res_mixed.outcomes}
     assert statuses == {"L01_428": OutcomeStatus.SUCCESS, "L01_429": OutcomeStatus.FAILED}
 
-    # 3. Cache reuse serves second call offline; cache refresh re-downloads
     calls.clear()
     cache_store = StoreRoot(tmp_path / "reuse-store")
     req_cache = ObservationRequest(

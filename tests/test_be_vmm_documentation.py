@@ -180,7 +180,7 @@ def test_be_vmm_page_selection_discovery_and_catalogue_claims_are_offline(
         "| [`be_vmm`](providers/be_vmm.md) | `station_name` | `river_name` | `CATCHMENT_SIZE` (km2) | — |"
         in station_metadata_doc
     )
-    assert "| Belgium (Flanders) | Vlaamse Milieumaatschappij (VMM), Waterinfo.be | `be_vmm` | 1,333 | Open |" in (
+    assert "| Belgium | Vlaamse Milieumaatschappij (VMM), Waterinfo.be | `be_vmm` | 1,333 | Open |" in (
         ROOT / "README.md"
     ).read_text(encoding="utf-8")
 

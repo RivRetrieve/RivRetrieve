@@ -71,8 +71,10 @@ Vlaamse Milieumaatschappij (VMM, the Flanders Environment Agency) publishes
 Flanders' non-navigable watercourse hydrometry and continuous surface-water
 monitoring through [Waterinfo.be](https://www.waterinfo.vlaanderen.be/) and its
 public KISTERS KiWIS `queryServices` endpoint (`datasource=1`). Alongside VMM's
-own hydrometric (`AOW_LIMNIGRAFEN`, `AOW_HISTORISCH`, `AOW_IOT`), water-quality
-(`ARW_MPS`, `ARW_EC`, `ARW_EC_MOBIEL`), and cooperation (`AOW_SAMENWERKING`)
+own hydrometric (`AOW_LIMNIGRAFEN`, including historical `HIS_*` and IoT gauges,
+plus `AOW_MOBIEL` and `AOW_SEDIMENT`), water-quality
+(`ARW_MPS`, `ARW_EC`, `ARW_EC_MOBIEL`), and cooperation (`AOW_SAMENWERKING`,
+`AOW_SAMENWERKING_MOBIEL`)
 stations, `datasource=1` distributes partner river stations owned by Flemish
 provinces (`EXT_ANT`, `EXT_OVL`, `EXT_WVL`, `EXT_VBR`, `EXT_LIM`), polders,
 utilities, and neighbouring regional agencies (`EXT_WALLONIE`, `EXT_BRUSSEL`,
@@ -191,10 +193,8 @@ and water temperature (`Tw`):
 All source values arrive in canonical SI units (`m³/s`, `m`, and `°C`), so
 RivRetrieve applies no numerical scaling. In `rr.series(...)`, `published_id`
 and `variant` hold the numeric KiWIS time-series identifier (`ts_id`, such as
-`"67032042"` for daily mean discharge at station `L01_428`). Historical
-parameter aliases (`Qhis` for discharge and `Hhis` for stage) share the same
-physical quantity and units as `Q` and `H` and appear under the same canonical
-series types. Calendar-year (`KalJaar*`, starting 1 January) and
+`"67032042"` for daily mean discharge at station `L01_428`). Historical parameter alias `Qhis` shares the same physical quantity and units
+as `Q` and appears under the same canonical discharge series types. Calendar-year (`KalJaar*`, starting 1 January) and
 hydrological-year (`HydJaar*`, starting 1 October) series remain distinct
 series so both annual conventions can be selected separately.
 
@@ -245,24 +245,31 @@ Stage series behave differently between `15`-minute (`Pv.15`) and aggregated
   aggregates (for example `14.426 m TAW` at `L05_407` where `Value` is
   `0.106 m` above gauge zero `14.32 m TAW`). For `15m.Cmd.Pv.Abs` series
   (provincial `EXT_OVL`/`EXT_ANT` sites), RivRetrieve reads `Value`. However,
-  `238` `ARW_MPS`/`ARW_EC*` stations publish `15m.Cmd.Pv.RelAbs` with
-  `station_gauge_datum=0.0` and an unset datum unit (`"---"`), meaning their
-  readings represent unreferenced water depth rather than elevation above sea
-  level. Check `site_no` and `station_gauge_datum_unit` in
-  `rr.metadata(selection, extra=True)` before treating `15`-minute stage as
-  elevation in m TAW.
+  `238` of `239` `ARW_MPS`/`ARW_EC*` `stage_15min` stations carry an unset datum
+  unit (`210` `ARW_MPS` stations with `station_gauge_datum="0.0"` and `28`
+  `ARW_EC`/`ARW_EC_MOBIEL` stations with null `station_gauge_datum`; only one
+  `ARW_MPS` station carries `unit="TAW"`), meaning their readings represent
+  unreferenced water depth, not elevation above sea level. Check `site_no` and
+  `station_gauge_datum_unit` in `rr.metadata(selection, extra=True)` before
+  treating `15`-minute stage as elevation in m TAW.
 
 Station metadata (`rr.metadata(selection)`) exposes `station_name` (`1,333/1,333`),
 `water_body_name` from `river_name` (`437/1,333`), and `drainage_area_km2` from
 `CATCHMENT_SIZE` (`229/1,333` positive values; blank entries and the single
-`"0,00 km²"` placeholder map to `null`). Both `elevation_m` and
+`"0,00 km²"` placeholder map to `null`). RivRetrieve preserves VMM's published
+`" km²"` numeric values verbatim without rescaling; however, `51` legacy `HIS_*`
+gauges and three active gauges (`L07_28E`, `L02_459`, `L08_114`) carry values
+above `2,000 km²` (up to `192,125.0 km²`, matching 100× hectare-magnitude
+entries labelled `" km²"` by VMM, as seen in paired stations such as `L09_126`
+`1,921.25 km²` vs `HIS_L_76` `192,125.0 km²`). Validate `drainage_area_km2`
+before converting discharge to specific runoff. Both `elevation_m` and
 `elevation_datum` are `null` because VMM leaves `station_elevation` unpopulated
 on `1,330/1,333` gauges. Passing `extra=True` appends `14` curated non-PII
 KiWIS columns (including `site_no`, `dataowner`, `Portal_Bekken`,
-`station_gauge_datum`, and `station_gauge_datum_unit`; note that
-`station_gauge_datum` is a current point-in-time snapshot rather than a full
-historical datum table). Inspect all declared columns and descriptions offline
-with `rr.metadata_fields("be_vmm")`.
+`station_gauge_datum`, and `station_gauge_datum_unit`; `station_gauge_datum`
+and `station_status` reflect the `2026-12-30` snapshot, not a full historical
+datum table). Inspect all declared columns and descriptions offline with
+`rr.metadata_fields("be_vmm")`.
 
 Coordinates (`latitude` and `longitude`) come verbatim from KiWIS WGS 84
 columns (`crs="EPSG:4326"`).
@@ -272,12 +279,11 @@ columns (`crs="EPSG:4326"`).
 Long-running VMM gauges reach back to the early 1970s (for example daily
 discharge from `1972-02-17` at `L01_491` Oostvleteren/Poperingevaart and
 `1972-07-01` at `L06_342` Nederzwalm/Zwalmbeek, and historical `O.Hist.DagGem`
-stage from `1972` on `HIS_*` stations). Because VMM's KiWIS server returns
-large payloads slowly on multi-year sub-daily queries, RivRetrieve splits
-`15`-minute (`PT15M`) requests into `365`-day spans and hourly (`PT1H`)
-requests into `1,825`-day (`5`-year) spans automatically, while requesting
-daily, monthly, and yearly series in single spans. Use `cache="reuse"` when
-retrieving multi-year high-resolution records so repeated runs read locally.
+stage from `1972` on `HIS_*` stations). Because VMM's KiWIS server returns large payloads slowly on multi-year
+sub-daily queries, RivRetrieve automatically splits sub-daily (`PT15M` and
+`PT1H`) requests across bounded windows while requesting daily, monthly, and
+yearly series in single spans. Use `cache="reuse"` when retrieving multi-year
+high-resolution records so repeated runs read locally.
 
 ## Time, missing values, and data status
 
@@ -300,7 +306,7 @@ historical exception:
   leaves `day_definition` unset (`None`) on `O.Hist.DagGem`.
 - **Missing slots:** Inside a recorded window, VMM emits explicit missing rows
   with `Value=null`, `Quality Code=-1`, and null quality labels. RivRetrieve
-  keeps those rows with `value=null` rather than dropping them. Windows without
+  preserves those rows with `value=null` (they are not dropped). Windows without
   stored records emit zero rows.
 
 VMM emits `Quality Code`, `Quality Code Name`, and `Quality Code Description`
@@ -363,7 +369,7 @@ Publisher portals, KiWIS API descriptors, and legal terms checked in December
   open-data reuse licence and mandatory VMM source attribution.
 - [VMM KiWIS `queryServices` (`datasource=1`)](https://download.waterinfo.be/tsmdownload/KiWIS/KiWIS?service=kisters&type=queryServices&datasource=1):
   `getStationList` (`ca_sta` attributes, WGS 84 coordinates), `getTimeseriesList`
-  (`73`-product cadence ladder across `Q`/`Qhis`, `H`/`Hhis`/`Hopw`/`Hafw`, and
+  (`73`-product cadence ladder across `Q`/`Qhis`, `H`/`Hopw`/`Hafw`, and
   `WT`/`Tw`), and `getTimeseriesValues` UTC query semantics.
 
 The station count (`1,333`) and listed series count (`14,853`) describe the
