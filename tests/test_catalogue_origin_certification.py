@@ -59,6 +59,9 @@ from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
 from rivretrieve._internal.providers.it_sir.origins import SirMixedCoordinateConversion, SirMixedCrsConversion
+from rivretrieve._internal.providers.it_umbria.origins import CRS_CONVERSION as IT_UMBRIA_CRS_CONVERSION
+from rivretrieve._internal.providers.it_umbria.origins import LAT_CONVERSION as IT_UMBRIA_LAT_CONVERSION
+from rivretrieve._internal.providers.it_umbria.origins import LON_CONVERSION as IT_UMBRIA_LON_CONVERSION
 
 ROOT = Path(__file__).parents[1]
 RECEIPTS_PATH = Path("tests/test_data/catalogue_origin_evidence_receipts.json")
@@ -781,6 +784,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("wfs_x_epsg3003", SirMixedCoordinateConversion()),
             "crs": field("wfs_x_epsg3003", SirMixedCrsConversion()),
         },
+        (ProviderId("it_umbria"), "stations"): {
+            "provider_id": authored("it_umbria"),
+            "station_id": field("station_id"),
+            "latitude": field("LATITUDINE", IT_UMBRIA_LAT_CONVERSION),
+            "longitude": field("LONGITUDINE", IT_UMBRIA_LON_CONVERSION),
+            "crs": field("LATITUDINE", IT_UMBRIA_CRS_CONVERSION),
+        },
         (ProviderId("pl_imgw"), "stations"): {
             "provider_id": authored("pl_imgw"),
             "station_id": field("gauge_id"),
@@ -1219,6 +1229,11 @@ def _assert_reviewed_crs(
             "TOS10005700",
             "TOS10005710",
         ]
+    elif adapter.provider_id == ProviderId("it_umbria"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "LATITUDINE"
+        assert stations.height == 52
+        assert stations["crs"].unique().to_list() == ["EPSG:4326"]
     else:
         assert adapter.provider_id == ProviderId("us_usgs")
         assert isinstance(origin, Field)
