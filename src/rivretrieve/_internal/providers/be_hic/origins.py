@@ -192,6 +192,7 @@ _CATALOGUE_SOURCE_FACTS = {
     "product": (
         "source.station_product.kiwis_tslist",
         "source.series.fields",
+        "source.series.temporal_semantics",
         "source.series.stage_vertical_reference",
     ),
     "station_product": (
@@ -208,6 +209,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     extra_required_facts=(
         "source.provider.terms",
         "source.provider.attribution",
+        "source.series.annotations",
     ),
     required_statements=(
         StatementRequirement("terms", require_fact=False),
@@ -247,6 +249,8 @@ CATALOGUE_BUILD_DECLARATIONS = (
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "BE_HIC_QUALITY_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "BE_HIC_TIDE_SCHEMA"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "catalogue_product_rows"),
