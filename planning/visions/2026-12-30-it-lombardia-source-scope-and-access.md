@@ -80,9 +80,10 @@ leads to verify against retained genuine responses, not adopted authority.
        sensors, earliest `1998-01-01T00:00:00`.
     2. `gsyu-uxt3` (*Livello idrometrico dal 2011 al 2020*): `29,580,299` rows.
     3. `3e8b-w7ay` (*Livello idrometrico dal 2021*): `14,625,945` rows, `72`
-       sensors, latest `2025-01-01T00:00:00`. (Descriptions of `gsyu-uxt3` and
-       `3e8b-w7ay` contain copy-pasted `"fino al 31 dicembre 2010"` wording
-       despite holding 2011–2020 and 2021–2025 rows.)
+       sensors (all `72` matched `nf78-nj6b` active stage sensors on
+       `2026-12-30`), latest `2025-01-01T00:00:00`. (Descriptions of
+       `gsyu-uxt3` and `3e8b-w7ay` contain copy-pasted `"fino al 31 dicembre
+       2010"` wording despite holding 2011–2020 and 2021–2025 rows.)
   - **Validated historical discharge (`m³/s`, semiannual updates, updated
     `2026-10-20`, columns `idsensore`, `data`, `valore`, `stato`):**
     1. `3iu8-z7xf` (*Portate fino al 2010*): `3,400,049` rows, `16` sensors,
@@ -168,9 +169,9 @@ authorized in Step 1.**
   (`8113`, `8117`, `8142`, `8153`, `8177`, `8381`, plus any similar uncatalogued
   IDs verified in `gsyu-uxt3`): absent from `nf78-nj6b` (several referenced only
   in free-text `nf78-nj6b.note`, e.g., `3062` continues `8113`, `22029`
-  continues `8153` with modified datum). Record them in
-  `RivRetrieve/verification-evidence` without synthesizing uncatalogued stations
-  in v1.
+  continues `8153` with modified datum, and `3092` continues `14021` with the
+  same datum). Record them in `RivRetrieve/verification-evidence` without
+  synthesizing uncatalogued stations in v1.
 - **Frozen water-quality grab-sample datasets (`9zzw-tkky`, `ixjj-e763`):** Last
   updated `2021-06-11`, separate station registry, spot/analytical water-quality
   samples rather than continuous hydrometry.
@@ -213,7 +214,12 @@ authorized in Step 1.**
      `rdbp-83r6`, `ujnt-2rtf`, `647i-nhxk`) plus `9zzw-tkky` and `ixjj-e763` as
      exclusion witnesses;
    - official IODL 2.0 legal text
-     (`https://www.dati.gov.it/content/italian-open-data-license-v20`);
+     (`https://www.dati.gov.it/content/italian-open-data-license-v20`),
+     CC0 1.0 legalcode
+     (`https://creativecommons.org/publicdomain/zero/1.0/legalcode`), any
+     `dati.lombardia.it` portal-level legal/terms page if published, and the
+     official Socrata SODA app-token/throttling documentation page (so Steps
+     4–5 have verifiable `PublisherServicePolicy` evidence URLs);
    - EU Socrata catalog search witnesses
      (`https://api.eu.socrata.com/api/catalog/v1?domains=www.dati.lombardia.it&only=datasets&q=ARPA&limit=100`,
      plus `q=portata` and `q=idrometrico`) documenting the full ARPA Lombardia
@@ -224,9 +230,10 @@ authorized in Step 1.**
      SoQL probes (preserving response headers including `X-SODA2-*`) across
      `xubc-puka`, `gsyu-uxt3`, `3e8b-w7ay`, `3iu8-z7xf`, `rdbp-83r6`,
      `ujnt-2rtf`, and `647i-nhxk`, confirming:
-     - exact date ranges and sensor counts (including checking `gsyu-uxt3` and
-       `rdbp-83r6` for any additional uncatalogued legacy sensor IDs beyond
-       `xubc-puka`'s `6`),
+     - exact `min(data)`/`max(data)` date ranges and sensor counts across all
+       six historical tables (`xubc-puka`, `gsyu-uxt3`, `3e8b-w7ay`,
+       `3iu8-z7xf`, `rdbp-83r6`, `ujnt-2rtf`) reconciled against `nf78-nj6b`
+       for any uncatalogued legacy sensor IDs beyond `xubc-puka`'s `6`,
      - 1-to-1 match of historical discharge sensors (`3iu8-z7xf`, `rdbp-83r6`,
        `ujnt-2rtf`) with `nf78-nj6b` `Portata fiume`,
      - zero-row status of the `6` `storico='S'` sensors across all observation
@@ -269,7 +276,11 @@ authorized in Step 1.**
 - **Step 2 (`#1694`):** Reconciling `nf78-nj6b` fields (`Quota`, `UTM_Nord`/
   `UTM_Est`, `lat`/`lng`, inaccurate `DataStart`, sensor-continuation `Note`
   entries `3092`/`22029`/`3062`), verifying `gsyu-uxt3` vs `nf78-nj6b` sensor
-  coverage, Format v4 catalogue artifacts, and
+  coverage, deciding how the mixed `CC0 1.0` + `IODL 2.0` dataset licences and
+  `ARPA Lombardia` attribution map onto `provider.json` (`provider.license`,
+  `provider.citation`, and `SourceStatement(kind="terms")` without triggering
+  single-issuer `verified_source_terms` conflicts or inventing combined text),
+  Format v4 catalogue artifacts, and
   `declarations/it_lombardia/station_metadata.json`.
 - **Step 3 (`#1695`):** Whether validated historical archives (`stato`
   `"1"`/`"2"`) and live `647i-nhxk` (`stato="VA"`, `idoperatore`) should be
