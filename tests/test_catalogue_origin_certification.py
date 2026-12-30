@@ -1230,6 +1230,12 @@ def _assert_reviewed_crs(
             "TOS10005700",
             "TOS10005710",
         ]
+    elif adapter.provider_id == ProviderId("za_iucma"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "srid"
+        assert stations.height == 48
+        assert case_native.data["srid"].unique().to_list() == [4326]
+        assert stations["crs"].unique().to_list() == ["EPSG:4326"]
     else:
         assert adapter.provider_id == ProviderId("us_usgs")
         assert isinstance(origin, Field)
