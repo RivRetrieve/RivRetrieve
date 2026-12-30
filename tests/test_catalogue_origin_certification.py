@@ -445,6 +445,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         require_complete_pair=True,
         strict_numeric=True,
     )
+    de_bw_crs = ConstantCrsConversion(
+        ConversionName("de_bw_crs_epsg4326"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("longitude"), NativeColumn("latitude")),
+        on_missing="unknown",
+        require_complete_pair=True,
+    )
     de_rlp_crs = ConstantCrsConversion(
         ConversionName("utm32_epsg25832_to_wgs84_crs"),
         crs="EPSG:4326",
@@ -613,6 +620,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude", FloatConversion()),
             "longitude": field("longitude", FloatConversion()),
             "crs": unpublished("https://www.gkd.bayern.de/de/fluesse/abfluss"),
+        },
+        (ProviderId("de_bw"), "stations"): {
+            "provider_id": authored("de_bw"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude"),
+            "longitude": field("longitude"),
+            "crs": field("latitude", de_bw_crs),
         },
         (ProviderId("de_niwis"), "stations"): {
             "provider_id": authored("de_niwis"),
@@ -1158,6 +1172,18 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "KoordErTmIta"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("de_bw"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "latitude"
+        assert stations.height == 255
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 253
+        assert stations.filter(pl.col("crs") == "unknown").height == 2
+        assert sorted(stations.filter(pl.col("crs") == "unknown")["station_id"].to_list()) == ["1118", "1462"]
+        expected_crs = [
+            "EPSG:4326" if val is not None else "unknown"
+            for val in case_native.data.sort("station_id")["latitude"].to_list()
+        ]
+        assert stations.sort("station_id")["crs"].to_list() == expected_crs
     elif adapter.provider_id == ProviderId("de_pegelonline"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "latitude"
