@@ -14,6 +14,7 @@ from rivretrieve._internal.providers.plugin import ProviderPlugin
 from rivretrieve._internal.providers.registration import CatalogueOnly
 
 PROVIDER_ID: Final[ProviderId] = ProviderId("de_bw")
+SERVICE_ID: Final[str] = f"{PROVIDER_ID}.udo"
 
 PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
     provider_id=str(PROVIDER_ID),

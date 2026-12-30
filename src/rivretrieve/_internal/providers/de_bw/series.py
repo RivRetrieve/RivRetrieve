@@ -62,6 +62,7 @@ SUBDAILY_COLUMNS: Final[tuple[str, ...]] = ("messstellen_id", "messzeitpunkt", "
 
 _MESSWERT_RE: Final[re.Pattern[str]] = re.compile(r"\A[ \t]*(?:-[ \t]*)?[0-9]+(?:,[0-9]+)?[ \t]*\Z")
 _TIMESTAMP_RE: Final[re.Pattern[str]] = re.compile(r"\A([0-9]{2})\.([0-9]{2})\.([0-9]{4}) ([0-9]{2}):([0-9]{2})\Z")
+_STATION_ID_RE: Final[re.Pattern[str]] = re.compile(r"\A[1-9][0-9]*\Z")
 _QUARTER_HOUR_MINUTES: Final[frozenset[int]] = frozenset({0, 15, 30, 45})
 
 
@@ -164,6 +165,15 @@ def _spec_for_product(product_id: str) -> SeriesSpec:
     if spec is None:
         raise FatalContractError(f"Unsupported de_bw product_id {product_id!r}")
     return spec
+
+
+def validate_station_id(station_id: str) -> str:
+    """Validate a canonical positive ASCII integer LUBW ``Messstellennummer``."""
+    if not isinstance(station_id, str) or _STATION_ID_RE.fullmatch(station_id) is None:
+        raise FatalContractError(
+            f"{PROVIDER_ID} station_id must be a canonical positive ASCII integer string, got {station_id!r}"
+        )
+    return station_id
 
 
 def parse_messwert(raw: object) -> float | None:
@@ -302,7 +312,7 @@ def product_identity(product_id: str) -> SourceIdentity:
 
 @lru_cache(maxsize=16)
 def product_facts(product_id: str) -> PhysicalFacts:
-    """Return established Step 3 ``PhysicalFacts`` for one ``de_bw`` product."""
+    """Return established ``PhysicalFacts`` for one ``de_bw`` product."""
     spec = _spec_for_product(product_id)
     if spec.quantity == "stage":
         vertical_reference = _SILENT_FACT
@@ -381,4 +391,5 @@ __all__ = [
     "product_identity",
     "source_descriptions",
     "source_series",
+    "validate_station_id",
 ]
