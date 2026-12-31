@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import csv
 import hashlib
 import io
 import json
@@ -311,7 +312,21 @@ def test_it_umbria_page_examples_replay_retained_archives(
             member_name = csv_members[0]
             with src_zf.open(member_name) as stream:
                 header = stream.readline()
-                kept = [header] + [line for line in stream if b",354500," in line and b",2024,01," in line]
+                header_cols = [col.strip() for col in next(csv.reader([header.decode("utf-8-sig")]))]
+                sid_idx = header_cols.index("ID_STAZIONE")
+                anno_idx = header_cols.index("ANNO")
+                mese_idx = header_cols.index("MESE")
+                min_cols = max(sid_idx, anno_idx, mese_idx) + 1
+                kept = [header]
+                for line in stream:
+                    row = next(csv.reader([line.decode("utf-8")]), [])
+                    if (
+                        len(row) >= min_cols
+                        and row[sid_idx].strip() == "354500"
+                        and row[anno_idx].strip() == "2024"
+                        and row[mese_idx].strip() in ("1", "01")
+                    ):
+                        kept.append(line)
 
         assert len(kept) > 1
         out_zip = _write_zip(slice_dir / out_name, member_name, b"".join(kept))
