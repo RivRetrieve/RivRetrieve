@@ -675,7 +675,8 @@ def test_live_empty_retention_bad_cursor_bad_operator_and_http_400_failures() ->
     )
     assert any(i.code == "source.unsupported_structure" for i in bad_cursor_acq.issues)
     assert all(interp.parsed.rows.is_empty() for interp in bad_cursor_acq.interpretations)
-    assert any(o.status is OutcomeStatus.UNRESOLVED for o in bad_cursor_acq.outcomes)
+    assert any(o.status is OutcomeStatus.FAILED for o in bad_cursor_acq.outcomes)
+    assert all(o.status is not OutcomeStatus.UNRESOLVED for o in bad_cursor_acq.outcomes)
 
     # 3. Unexpected idoperatore='3' fails closed as defense in depth.
     bad_op_rows = [
@@ -849,7 +850,8 @@ def test_batched_multipage_split_midchain_sanitization_and_url_length_cap() -> N
     )
     assert any(i.code == "source.unsupported_structure" for i in fail_acq.issues)
     assert all(interp.parsed.rows.is_empty() for interp in fail_acq.interpretations)
-    assert {o.station_id for o in fail_acq.outcomes if o.status is OutcomeStatus.UNRESOLVED} == {"916", "887", "818"}
+    assert {o.station_id for o in fail_acq.outcomes if o.status is OutcomeStatus.FAILED} == {"916", "887", "818"}
+    assert all(o.status is not OutcomeStatus.UNRESOLVED for o in fail_acq.outcomes)
 
     # 3. MAX_URL_LENGTH=2000 splits batches even when batch_size and row budget are huge.
     many_sensors = {f"st{i:03d}": {"stage": f"sensor_{i:06d}"} for i in range(200)}

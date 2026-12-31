@@ -647,3 +647,33 @@ def test_public_fetch_live_batch_isolates_malformed_station_across_pages(
     assert all(status is OutcomeStatus.SUCCESS for status in outcomes_by_station["916"])
     assert outcomes_by_station["887"] == [OutcomeStatus.FAILED]
     assert any(issue.code == "source.unsupported_structure" for issue in res.issues)
+
+
+def test_public_fetch_payload_level_malformed_json_reports_failed_without_inventory_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
+
+    def _raw_handler(request: TransportRequest, _n: int) -> TransportResponse:
+        return TransportResponse(
+            content=b"{not json",
+            status_code=200,
+            retrieved_at=datetime(2026, 12, 31, 9, 0, 0, tzinfo=UTC),
+            content_type="application/json",
+            url=request.url,
+            request_parameters=dict(request.params or {}),
+            attempts=1,
+        )
+
+    stub = _StubHttpClient(_raw_handler)
+    monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: stub)
+
+    sel = rr.find(provider="it_lombardia", station="871", variant="stage_validated")
+    res = rr.fetch(sel, start="2024-01-01", end="2024-01-02", cache="bypass", on_issue="ignore")
+
+    assert res.data.is_empty()
+    assert [o.status for o in res.outcomes] == [OutcomeStatus.FAILED]
+    assert "not valid UTF-8 JSON" in (res.outcomes[0].reason or "")
+    assert any(issue.code == "source.unsupported_structure" for issue in res.issues)
+    assert all(issue.code != "source.inventory_unresolved" for issue in res.issues)

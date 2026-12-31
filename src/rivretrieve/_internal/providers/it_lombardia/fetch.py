@@ -225,6 +225,7 @@ class _LombardiaChainState:
     observed_pairs: set[tuple[str, ProductId]] = field(default_factory=set)
     known_by_pair: dict[tuple[str, ProductId], dict[str, SourceSeries]] = field(default_factory=dict)
     failed_pairs: dict[tuple[str, ProductId], str] = field(default_factory=dict)
+    structural_failure_reason: str | None = None
 
 
 def _extract_request_param(payload: Payload, key: str) -> str:
@@ -369,20 +370,12 @@ def _step_chain(
         )
     except UnsupportedSourceStructureError as error:
         reason = str(error)
-        issue = Issue(
-            severity="error",
-            code="source.unsupported_structure",
-            message=reason,
-            details={
-                "view_id": coords.view_id,
-                "stations": sorted({need.station for need in consumers}),
-            },
-            provider_id=PROVIDER_ID,
-        )
+        state_obj.structural_failure_reason = reason
         return BatchPageStep(
-            interpretations={},
+            interpretations={
+                (need.station, need.product): ParsedSeries(empty_rows_frame(), (), (), ()) for need in consumers
+            },
             stop_reason=reason,
-            issues=(issue,),
         )
     finally:
         raw_rows.clear()
@@ -398,7 +391,7 @@ def _finalize_chain(
     del config
     if not isinstance(state_obj, _LombardiaChainState):
         raise FatalContractError(f"{PROVIDER_ID} pagination chain state has unexpected type")
-    if page_acq.stop_reason is not None or not page_acq.payloads:
+    if not page_acq.payloads:
         return ChainFinalization()
 
     first_payload = page_acq.payloads[0]
@@ -406,6 +399,52 @@ def _finalize_chain(
     chunk_window = window_from_payload(first_payload)
     retrieved_at = retrieved_at_from_payload(last_payload)
     calls = tuple(dict.fromkeys(page_acq.calls))
+
+    if page_acq.stop_reason is not None:
+        failure_reason = state_obj.structural_failure_reason
+        if failure_reason is None:
+            return ChainFinalization()
+        all_series: dict[str, SourceSeries] = {}
+        outcomes = []
+        issues: list[Issue] = []
+        for need in consumers:
+            pair = (need.station, need.product)
+            product_str = str(need.product)
+            known = tuple(state_obj.known_by_pair.get(pair, {}).values()) or need.known_series
+            definition = reuse_known_series(source_series(need.station, product_str), known)
+            all_series[definition.series_id] = definition
+            outcome = RetrievalOutcome(
+                outcome_id=stable_id(first_payload.acquisition_id, need.station, product_str, "failed", *calls),
+                series_id=definition.series_id,
+                station_id=need.station,
+                product_id=product_str,
+                window=chunk_window,
+                status=OutcomeStatus.FAILED,
+                facts_ids=tuple(f.facts_id for f in definition.facts),
+                reason=failure_reason,
+                retrieved_at=retrieved_at,
+                calls=calls,
+            )
+            outcomes.append(outcome)
+            issues.append(
+                Issue(
+                    severity="error",
+                    code="source.unsupported_structure",
+                    message=failure_reason,
+                    details={
+                        "station_id": need.station,
+                        "product_id": product_str,
+                        "outcome_id": outcome.outcome_id,
+                    },
+                    provider_id=PROVIDER_ID,
+                )
+            )
+        return ChainFinalization(
+            series=tuple(all_series.values()),
+            outcomes=tuple(outcomes),
+            issues=tuple(issues),
+            suppress_default_unresolved=True,
+        )
 
     all_series: dict[str, SourceSeries] = {}
     inventories = []
