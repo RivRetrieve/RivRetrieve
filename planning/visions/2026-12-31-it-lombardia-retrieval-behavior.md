@@ -32,7 +32,7 @@ Without clean disjoint decade routing, row-budgeted multi-sensor batching, `:id`
 Live probes run serially (`>= 1.2 s` spacing) against `https://www.dati.lombardia.it/resource/*.json` on `2026-12-31` verified:
 
 1. **Strictly disjoint decade boundaries (zero midnight overlap):**
-   - `xubc-puka` (`stage_validated`, `<= 2010`): ends at `2010-12-31T23:50:00.000` (no `2011-01-01T00:00:00.000` row).
+   - `xubc-puka` (`stage_validated`, `<= 2010`): `1998-01-01T00:00:00` .. `2010-12-31T23:50:00.000` (no `2011-01-01T00:00:00.000` row).
    - `gsyu-uxt3` (`stage_validated`, `2011–2020`): starts at `2011-01-01T00:00:00.000`, ends at `2020-12-31T23:50:00.000` (and up to `23:55:00` on 5-min sensors; no `2021-01-01T00:00:00.000` row).
    - `3e8b-w7ay` (`stage_validated`, `>= 2021`): starts at `2021-01-01T00:00:00.000` (currently through `2025-01-01T00:00:00`, updated semi-annually).
    - `3iu8-z7xf` (`discharge_validated`, `<= 2010`): `1998-01-01T00:00:00` .. `2010-12-31T23:50:00`.
@@ -97,7 +97,7 @@ Follow the proven Socrata architecture in `src/rivretrieve/_internal/providers/e
 - Decode Socrata JSON responses strictly (invalid UTF-8/JSON, non-array root, non-object row, missing/blank `idsensore`, or an `idsensore` outside the requested batch all raise `UnsupportedSourceStructureError`, which stops a paginated chain cleanly with `source.unsupported_structure` and `SANITIZE_AND_UNRESOLVED`).
 - Partition decoded rows by `idsensore` back to each consumer's `(station_id, product_id)` and delegate row/slot classification and observation annotation construction to Step 3's `parse_socrata_rows(...)` in `series.py` (preserving all Step 3 unmeasured status codes, live `-9999`/`-999` sentinel rules, dry-bed `stato="7"`, and `+01:00` timestamps without duplicating semantic logic).
 - Settle every consumer 1:1 on chain completion (and in standalone `parse` / `parse_group` entry points ready for Step 5 `LiveStages`):
-  - Consumers with observed rows/slots emit `OutcomeStatus.SUCCESS` (even when all rows in the window are unmeasured slots, preserving the `ObservationAnnotationTable` slots with `measured=False`) and `InventorySnapshot(completeness=COMPLETE)`.
+  - Consumers with observed rows/slots emit `OutcomeStatus.SUCCESS` at the parser/chain layer (preserving `ObservationAnnotationTable` slots with `measured=False`; note that the shared driver normalizes zero-measured-row `SUCCESS` outcomes to `EMPTY` in `ObservationResult.outcomes` while keeping those unmeasured annotation slots) and `InventorySnapshot(completeness=COMPLETE)`.
   - Consumers unseen across all pages of a completed chain (including `HTTP 200 []` empty windows, pre-1998 queries, post-archive gaps, or pre-retention `647i-nhxk` windows) settle deterministically via `source_series(station_id, product_id)` (reusing `known_series`) with `OutcomeStatus.EMPTY` and `InventorySnapshot(completeness=COMPLETE)`.
   - Stopped or failed chains emit no partial rows (`SANITIZE_AND_UNRESOLVED`), preserving engine-level unresolved/failed-request reporting.
 
@@ -113,7 +113,7 @@ Declare `SOCRATA_SERVICE_ID = "it_lombardia.socrata"` and attach `_SOCRATA_POLIC
 - `rate_limit_feedback=RateLimitFeedbackSpec(retry_after_header="Retry-After", auth_tiers=(AuthTier.KEYED, AuthTier.ANONYMOUS), reset_timing_known=False, notes=...)` (no `X-RateLimit-*` headers emitted by Socrata).
 - `recommendations` (keyed with `IT_LOMBARDIA_APP_TOKEN` → `X-App-Token`): `minimum_interval_seconds=1.0`, `max_in_flight=2`, `batch_size=25`, `page_size=50_000`.
 - `anonymous_recommendations` (keyless): `minimum_interval_seconds=1.15`, `max_in_flight=1`, `batch_size=25`, `page_size=50_000`.
-- Keep `plugin.py` lightweight and `__init__.py` docstring-only (zero eager imports of `config`/`fetch`/`parse`/`series` at plugin load time, preserving `test_provider_plugin_contract.py`).
+- Keep `plugin.py` lightweight and `__init__.py` docstring-only (zero eager imports of `config`/`fetch`/`parse`/`series` at plugin load time, preserving `tests/test_provider_declaration.py` and `tests/test_provider_plugin_contract.py`).
 
 ---
 
