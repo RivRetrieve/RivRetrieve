@@ -593,6 +593,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("geometry.coordinates[0]", FloatConversion()),
             "crs": documented("https://api.weather.gc.ca/collections/hydrometric-stations?f=json"),
         },
+        (ProviderId("pa_acp"), "stations"): {
+            "provider_id": authored("pa_acp"),
+            "station_id": field("LocationIdentifier"),
+            "latitude": field("LocY", FloatConversion()),
+            "longitude": field("LocX", FloatConversion()),
+            "crs": documented("https://pancanal.com/wp-content/uploads/2021/09/Anuario-Hidrologico-2024.pdf"),
+        },
         (ProviderId("pe_senamhi"), "stations"): {
             "provider_id": authored("pe_senamhi"),
             "station_id": field("stationId"),
@@ -1116,6 +1123,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("uk_ea"), "stations"): (2_984, "unknown"),
     (ProviderId("uk_nrfa"), "stations"): (1_604, "EPSG:4326"),
     (ProviderId("no_nve"), "stations"): (4_902, "unknown"),
+    (ProviderId("pa_acp"), "stations"): (14, "EPSG:4326"),
     (ProviderId("pl_imgw"), "stations"): (1_301, "unknown"),
     (ProviderId("th_thaiwater"), "stations"): (825, "unknown"),
 }
