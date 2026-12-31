@@ -114,8 +114,10 @@ months, longer at gauges affected by channel vegetation or backwater).
 `de_nrw` complements the other German providers in RivRetrieve:
 
 - [Germany (Nationwide): BfG / LAWA NIWIS (`de_niwis`)](de_niwis.md) carries
-  daily means (`1991` to present) for 46 North Rhine-Westphalia gauges; all 46
-  match 13-digit station identifiers in `de_nrw`.
+  daily means (`1991` to present) for 46 North Rhine-Westphalia gauges; 43 of
+  those 46 match 13-digit station identifiers in `de_nrw` (the other three,
+  `2787990000100`, `2788730000100`, and `9281700000200`, have no published CSVs
+  in LANUK's `hydro/` archives).
 - [Germany: PEGELONLINE (`de_pegelonline`)](de_pegelonline.md) provides
   rolling ~31-day sub-daily telemetry on WSV federal waterways running through
   North Rhine-Westphalia. Series remain separate across providers.

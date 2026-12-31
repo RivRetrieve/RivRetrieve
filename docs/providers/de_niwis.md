@@ -130,7 +130,7 @@ Mecklenburg-Vorpommern identifiers contain a decimal point (for example
   federal waterways.
 - `de_bayern`, `de_nrw`, and `de_rlp` provide denser state-level networks and
   sub-daily or water-temperature products for Bavaria, North Rhine-Westphalia
-  (checked bulk discharge and stage archives covering all 46 `DENW` NIWIS
+  (checked bulk discharge and stage archives covering 43 of the 46 `DENW` NIWIS
   gauges), and Rhineland-Palatinate. Series remain separate across providers.
 
 ## What you can retrieve
