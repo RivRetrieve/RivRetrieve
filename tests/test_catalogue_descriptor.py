@@ -722,7 +722,11 @@ def test_descriptor_rejects_header_and_relation_byte_disagreement():
 def test_record_keys_expand_to_croissant_vocabulary(provider: str):
     evidence, origins, files = _inputs(provider)
     descriptor = build_catalogue_descriptor(
-        evidence, origins, files, station_metadata_notice=_station_metadata_notice(provider)
+        evidence,
+        origins,
+        files,
+        station_metadata_notice=_station_metadata_notice(provider),
+        extra_file_names=_extra_packaged_files(provider),
     )
     graph = Graph().parse(data=json.dumps(descriptor), format="json-ld", publicID=BASE)
     croissant = Namespace("http://mlcommons.org/croissant/")
