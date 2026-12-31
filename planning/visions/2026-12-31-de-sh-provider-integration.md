@@ -39,7 +39,7 @@ Step 5 promotes `de_sh` to a lazily loaded live built-in provider (`LiveStages`)
 Move the service-policy constants and definitions directly into `src/rivretrieve/_internal/providers/de_sh/plugin.py` (never importing `config.py` eagerly from `plugin.py`):
 
 - Define `SERVICE_ID: Final[str] = f"{PROVIDER_ID}.hsi"` (`"de_sh.hsi"`) and `OPENDATA_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.opendata"` (`"de_sh.opendata"`) in `plugin.py`.
-- Remove the Step 4 temporary `HSI_SERVICE_POLICY` and duplicate `SERVICE_ID` definition from `config.py`; have `config.py` and `fetch.py` import `SERVICE_ID` from `.plugin` (matching `de_rlp`, `de_niwis`, and `se_smhi`), updating `tests/test_de_sh_retrieval.py` accordingly so it imports/asserts against `plugin.py`'s service policy.
+- Remove the Step 4 temporary `HSI_SERVICE_POLICY` and `SERVICE_ID` definitions from `config.py`; have `fetch.py` import `SERVICE_ID` directly from `.plugin` (matching `de_rlp` and `de_niwis`), updating `tests/test_de_sh_retrieval.py` accordingly so it imports/asserts against `plugin.py`'s service policies.
 - Attach both `PublisherServicePolicy` entries on `PLUGIN.service_policies`:
   1. **`de_sh.hsi`** (`host_origins=("https://hsi-sh.de",)`, `operations=("observations",)`):
      - Overridable conservative `OperatingRecommendation(minimum_interval_seconds=1.0, max_in_flight=1, timeout_seconds=60.0, reason=...)` with explicit `notes` stating that `hsi-sh.de` returns `HTTP 404` on `/robots.txt` and publishes no numeric rate limit, and callers may adjust pacing via `RequestPolicy`, `ServicePolicyOverride`, or `RIVRETRIEVE_MAX_IN_FLIGHT`.
@@ -47,10 +47,11 @@ Move the service-policy constants and definitions directly into `src/rivretrieve
      - Hard `min_interval_restriction=(10.0, ConstraintBasis.ESTABLISHED_PUBLISHER_RESTRICTION, "opendata.schleswig-holstein.de/robots.txt declares Crawl-delay: 10 for User-agent: *.", ("https://opendata.schleswig-holstein.de/robots.txt",))`.
      - Conservative `OperatingRecommendation(minimum_interval_seconds=10.5, max_in_flight=1, reason=...)` honoring the `Crawl-delay: 10` directive (matching `es_aca/plugin.py`'s `Crawl-delay` pattern).
 
-### 2.3 Shared parser helper alignment & throughput check (`src/rivretrieve/_internal/providers/de_sh/parse.py`)
+### 2.3 Shared parser helper alignment, series memoization, & throughput check (`parse.py`, `series.py`)
 
 - Replace the local `_build_rows_frame` helper in `parse.py` with the shared `build_rows_frame` helper from `rivretrieve._internal.provider_series`.
 - Preserve exact `RowsSchema` columns/dtypes, `source_unit` (`"m3/s"` / `"cm"`), `time_zone` (`"unknown"` / `"+01:00"`), slot annotations, archive coverage windows, and error semantics with zero behavioral change.
+- Add bounded `@lru_cache` memoization to `placeholder_identity` (`maxsize=8`) and `series_identity` (`maxsize=16`) in `src/rivretrieve/_internal/providers/de_sh/series.py` alongside the existing `@lru_cache` on `placeholder_physical_facts` and `physical_facts` (zero semantic or catalogue-output change; keeps `source_series(...)` identity objects shared across calls/stations per Step 5 guidance).
 - Run a one-off local synthetic live-parsing throughput sanity check (e.g., 42-year `~57,000`-row tidal CSV parsing latency and peak memory) without modifying the shared `ALL_WORKLOADS` registry in `tests/benchmarks/live_parsing.py`.
 - Confirm all modules under `src/rivretrieve/_internal/providers/de_sh/` remain `TID251`-clean (`generate_catalogue.py` is offline-only with zero direct HTTP client imports).
 
@@ -74,18 +75,18 @@ No new private `verification-evidence` captures or PR are needed; recorded repla
      - Dynamic 1:N `mw`+`ew` (`114488`) and tidal `thw`+`tlw` (`110046`) discovery + `rr.pick(result, variant=...)` narrowing.
      - `rr.annotations(result)` and `result.to_polars(annotations=...)` preserving measured and `"null"` unmeasured slots (`abfluss_status` / `wasserstand_status`).
    - **Bundle & cache round-trips:** verify `rr.to_bundle`/`rr.from_bundle` preserves `data`, `source_series`, `outcomes`, `inventories`, and annotations; verify `cache="refresh"` followed by `cache="reuse"` issues zero second-call HTTP requests and `cache="bypass"` re-fetches.
-   - **Boundary & failure isolation through `rr.fetch`:** verify header-only `0`-row CSV produces `OutcomeStatus.UNRESOLVED` + `InventoryCompleteness.INCOMPLETE`, malformed CSV emits `source.unsupported_structure`, and `HTTP 404` on one station stays `OutcomeStatus.FAILED` (with no leaked offline placeholder `SourceSeries`) while preserving a sibling station's successful result in the same `rr.fetch` call.
+   - **Boundary & failure isolation through `rr.fetch`:** verify header-only `0`-row CSV produces `OutcomeStatus.UNRESOLVED` + `InventoryCompleteness.INCOMPLETE`, malformed CSV emits `source.unsupported_structure`, and `HTTP 404` on one station (exercising the real `FailedSourceRequest` / `HttpClient(sender=...)` or `TransportFailure(..., reason=HTTP_STATUS, status_code=404)` path) stays `OutcomeStatus.FAILED` (with no leaked offline placeholder `SourceSeries`) while preserving a sibling station's successful result in the same `rr.fetch` call.
 2. **Enroll `de_sh` in runtime shared-contract suites:**
    - `tests/test_provider_service_policies.py`: add `test_de_sh_service_policies_split_hsi_recommendation_and_opendata_crawl_delay` verifying `de_sh.hsi` (overridable `1.0 s` / `max_in_flight=1`) and `de_sh.opendata` (`catalogue_capture`, `Crawl-delay: 10`), and add `("de_sh", "de_sh.opendata", ServicePolicyOverride(minimum_interval_seconds=5.0))` to `test_hard_service_restrictions_reject_weakening_overrides`. Confirm `test_builtin_providers_all_registered_in_rr_policy` passes (`47` providers).
    - `tests/test_provider_plugin_contract.py`: add `"de_sh"` to `expected_migrated`.
-   - `tests/test_series_memoization.py`: add `@lru_cache` identity checks for `de_sh`'s `placeholder_physical_facts`, `physical_facts`, and `series_identity`, confirming shared identity across calls/stations.
-   - `tests/test_public_representative_source_series.py`: enroll `de_sh` under `@pytest.mark.recorded("maintenance/observations/de_sh/retrieval")` replaying `114069` `abfluss` (using `access_web/de-sh-114069-q-csv.body`) through `rr.to_bundle`/`rr.from_bundle` → `rr.fetch(..., cache="refresh", receipts=True)` → `rr.fetch(..., cache="reuse", receipts=True)` → `rr.to_bundle`/`rr.from_bundle`.
+   - `tests/test_series_memoization.py`: add `@lru_cache` identity checks for `de_sh`'s `placeholder_physical_facts`, `physical_facts`, `placeholder_identity`, and `series_identity`, confirming shared identity across calls/stations.
+   - `tests/test_public_representative_source_series.py`: enroll `de_sh` under `@pytest.mark.recorded("maintenance/observations/de_sh/retrieval")` replaying `114069` `abfluss` (`rr.find(provider="de_sh", station="114069", quantity="discharge")`, with zero direct `rivretrieve._internal.providers.de_sh.*` imports in that file, matching `test_provider_architecture_contracts.py`, and honoring `Accept: text/csv,*/*` in the replay stub) through `rr.to_bundle`/`rr.from_bundle` → `rr.fetch(..., cache="refresh", receipts=True)` → `rr.fetch(..., cache="reuse", receipts=True)` → `rr.to_bundle`/`rr.from_bundle`.
 
 ---
 
 ## 3. Scope boundaries and explicit exclusions
 
-- **In scope (Step 5, `#1769`):** `de_sh/plugin.py`, `de_sh/config.py`, `de_sh/fetch.py`, `de_sh/parse.py`, `docs/_generated/reference-tables.md`, `docs/request-policies.md`, `tests/test_de_sh_provider.py`, `tests/test_de_sh_retrieval.py` (policy import alignment), and runtime shared-contract enrollments (`test_provider_service_policies.py`, `test_provider_plugin_contract.py`, `test_series_memoization.py`, `test_public_representative_source_series.py`).
+- **In scope (Step 5, `#1769`):** `de_sh/plugin.py`, `de_sh/config.py`, `de_sh/fetch.py`, `de_sh/parse.py`, `de_sh/series.py` (memoization decorators on `placeholder_identity` / `series_identity`), `docs/_generated/reference-tables.md`, `docs/request-policies.md`, `tests/test_de_sh_provider.py`, `tests/test_de_sh_retrieval.py` (policy import alignment), and runtime shared-contract enrollments (`test_provider_service_policies.py`, `test_provider_plugin_contract.py`, `test_series_memoization.py`, `test_public_representative_source_series.py`).
 - **Out of scope (deferred to Steps 6–8):**
   - **Step 6 (`#1773`):** packaging/wheel/pushdown/catalogue-snapshot verification enrollments, live network verification probes against `hsi-sh.de`, and independent E-STREAMS hydrological cross-checks (`/Users/nascimth/Documents/data/EStreams`).
   - **Step 7 (`#1771`):** `docs/providers/de_sh.md`, `docs/README.md`, `mkdocs.yml`, `README.md`, and `docs/scripts/coverage_map.py` (plus generated coverage-map PNGs).
@@ -98,7 +99,7 @@ No new private `verification-evidence` captures or PR are needed; recorded repla
 
 1. `plugin.py` uses `LiveStages(stages_loader=_load_stages)` with lazy imports and both `de_sh.hsi` and `de_sh.opendata` policies; `parse.py` uses shared `provider_series.build_rows_frame`; `docs/_generated/reference-tables.md` and `docs/request-policies.md` pass `scripts/generate_reference.py --check`.
 2. Local validation passes cleanly on candidate and post-merge `port/de-sh`:
-   - `ruff format --check`, `ruff check`, `ty check src/rivretrieve/_internal/providers/de_sh tests/test_de_sh_*.py`, `docs/scripts/metadata_fields.py --check`, and `scripts/generate_reference.py --check`.
+   - `ruff format --check`, `ruff check`, `ty check` on `src/rivretrieve/_internal/providers/de_sh` and all added/modified test files (`tests/test_de_sh_*.py`, `tests/test_provider_service_policies.py`, `tests/test_provider_plugin_contract.py`, `tests/test_series_memoization.py`, `tests/test_public_representative_source_series.py`), `docs/scripts/metadata_fields.py --check`, and `scripts/generate_reference.py --check`.
    - Local `--logic-only` pytest across `tests/test_de_sh_provider.py`, `tests/test_de_sh_retrieval.py`, `tests/test_de_sh_series.py`, `tests/test_de_sh_catalogue.py`, `tests/test_boundary_probe_harness.py`, `tests/test_provider_service_policies.py`, `tests/test_provider_plugin_contract.py`, `tests/test_provider_architecture_contracts.py`, `tests/test_public_policy_wiring.py`, `tests/test_series_memoization.py`, and `tests/test_catalogue_descriptor.py -k de_sh`.
    - Zero shared-engine modifications (`git diff --name-only origin/main..HEAD -- src/` stays strictly inside `src/rivretrieve/_internal/providers/de_sh/`).
    - One-off local synthetic live-parsing throughput sanity check recorded in verification summary.
