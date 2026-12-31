@@ -8,6 +8,7 @@ import pytest
 
 from rivretrieve._internal.coverage import RequestedInterval
 from rivretrieve._internal.engine import (
+    RenderedWindow,
     WindowEndpoint,
     WindowGranularity,
     _make_fetch_window,
@@ -27,7 +28,7 @@ from rivretrieve._internal.providers.de_berlin.fetch import (
     resolve_thema,
     select_sdatum,
 )
-from rivretrieve._internal.providers.de_berlin.plugin import SERVICE_ID
+from rivretrieve._internal.providers.de_berlin.plugin import PLUGIN, SERVICE_ID
 from rivretrieve._internal.providers.de_berlin.series import PRODUCT_SPECS
 from rivretrieve._internal.request_planning import ConsumerNeed
 from rivretrieve._internal.source_series import SeriesScope, SeriesWindow
@@ -76,6 +77,13 @@ def test_config_and_window_declarations_cover_all_15_products() -> None:
         route = cfg.products[pid].coordinates.value
         assert isinstance(route, DeBerlinRoute)
 
+    # Invalid stage CSV route (tw must use smode="x") is rejected
+    with pytest.raises(FatalContractError, match="Unsupported de_berlin route"):
+        DeBerlinRoute(quantity="stage", sreihe="tw", smode="c", statistic="mean")
+
+    # Service policy registration matches SERVICE_ID
+    assert {policy.service_id for policy in PLUGIN.service_policies} == {SERVICE_ID}
+
 
 def test_station_routing_metadata_and_thema_resolution() -> None:
     """Offline station_metadata.parquet maps all 118 stations to operator thema and stage Pegelnullpunkt."""
@@ -108,6 +116,16 @@ def test_station_routing_metadata_and_thema_resolution() -> None:
     with pytest.raises(FatalContractError, match="unknown station"):
         resolve_thema("9999999", "stage")
 
+    # WSV and Land MV do not support water temperature (owt)
+    with pytest.raises(FatalContractError, match="water temperature"):
+        resolve_thema("582720", "temperature")
+    with pytest.raises(FatalContractError, match="water temperature"):
+        resolve_thema("5811000", "temperature")
+
+    # Cached metadata mapping is immutable
+    with pytest.raises(TypeError):
+        meta["9999999"] = meta["5870400"]  # type: ignore[index]
+
 
 def test_select_sdatum_rules_including_1800_day_ew_cap_avoidance() -> None:
     """tw uses start date; mw snaps to day 01; ew omits sdatum when span >= 1800 days to avoid 1825-day cap."""
@@ -120,16 +138,21 @@ def test_select_sdatum_rules_including_1800_day_ew_cap_avoidance() -> None:
 
     # Bounded ew strictly below 1800 days passes sdatum
     assert select_sdatum("ew", _fw((2025, 10, 25), (2026, 12, 31))) == "25.10.2025"
-    # Span == 1799 days passes sdatum
+    # Span == 1799 days passes sdatum; exact boundary span == 1800 days omits sdatum
     assert select_sdatum("ew", _fw((2022, 1, 27), (2026, 12, 31))) == "27.01.2022"
-    # Span >= 1800 days omits sdatum to prevent silent 1825-day server truncation
+    assert select_sdatum("ew", _fw((2022, 1, 26), (2026, 12, 31))) is None
     assert select_sdatum("ew", _fw((2022, 1, 1), (2026, 12, 31))) is None
     assert select_sdatum("ew", _fw((2020, 1, 1), (2026, 12, 31))) is None
 
 
 def test_planner_coalesces_multi_column_products_and_separates_operators() -> None:
     """Daily owt min/mean/max coalesce into 1 request; monthly odf min/mean/max coalesce; WSV uses wws/wdf."""
-    planner = DeBerlinRequestPlanner()
+    single_cb = object()
+    group_cb = object()
+    planner = DeBerlinRequestPlanner(
+        interpret_payload=single_cb,  # type: ignore[arg-type]
+        interpret_group=group_cb,  # type: ignore[arg-type]
+    )
     cfg = config()
     assert planner.plan_lookups((), cfg) == ()
 
@@ -149,7 +172,7 @@ def test_planner_coalesces_multi_column_products_and_separates_operators() -> No
         (r.request.params["station"], r.request.params["thema"], r.request.params["sreihe"]): r for r in plan.requests
     }
 
-    # 1. Coalesced daily owt (3 consumers -> 1 CSV GET, merged start 2025-01-01)
+    # 1. Coalesced daily owt (3 consumers -> 1 CSV GET, merged start 2025-01-01, interpret_group attached)
     owt_req = by_key[("5870400", "owt", "tw")]
     assert len(owt_req.consumers) == 3
     assert owt_req.request.url == BASE_URL
@@ -158,22 +181,58 @@ def test_planner_coalesces_multi_column_products_and_separates_operators() -> No
     assert owt_req.request.params["smode"] == "c"
     assert owt_req.request.params["sdatum"] == "01.01.2025"
     assert owt_req.service_id == SERVICE_ID
-    assert len(owt_req.failure_targets) == 3
+    assert owt_req.interpret_payload is None
+    assert owt_req.interpret_group is group_cb
+    assert {(t.station_id, str(t.product_id)) for t in owt_req.failure_targets} == {
+        ("5870400", "water_temperature_daily_min"),
+        ("5870400", "water_temperature_daily_mean"),
+        ("5870400", "water_temperature_daily_max"),
+    }
 
     # 2. Coalesced monthly odf (2 consumers -> 1 CSV GET, first-of-month sdatum 01.05.2024)
     odf_mw_req = by_key[("5870400", "odf", "mw")]
     assert len(odf_mw_req.consumers) == 2
     assert odf_mw_req.request.params["smode"] == "c"
     assert odf_mw_req.request.params["sdatum"] == "01.05.2024"
-    assert len(odf_mw_req.failure_targets) == 2
+    assert odf_mw_req.interpret_group is group_cb
+    assert {(t.station_id, str(t.product_id)) for t in odf_mw_req.failure_targets} == {
+        ("5870400", "discharge_monthly_min"),
+        ("5870400", "discharge_monthly_max"),
+    }
 
-    # 3. WSV daily stage -> thema=wws, smode=x (WaterML XML at 0.01 m)
+    # 3. WSV daily stage -> thema=wws, smode=x (WaterML XML at 0.01 m, interpret_payload attached)
     wsv_stage_req = by_key[("582720", "wws", "tw")]
     assert len(wsv_stage_req.consumers) == 1
     assert wsv_stage_req.request.params["smode"] == "x"
     assert wsv_stage_req.request.params["sdatum"] == "01.01.2025"
+    assert wsv_stage_req.interpret_payload is single_cb
+    assert wsv_stage_req.interpret_group is None
 
     # 4. Long-span ew (2020..2026 >= 1800 days) omits sdatum completely
     ew_req = by_key[("5870400", "ows", "ew")]
     assert ew_req.request.params["smode"] == "c"
     assert "sdatum" not in ew_req.request.params
+
+
+def test_planner_rejects_unknown_product_and_unexpected_rendered_windows() -> None:
+    """Planner fails closed on unsupported products or unexpected engine-rendered windows."""
+    planner = DeBerlinRequestPlanner()
+    cfg = config()
+
+    bad_product = _need("5870400", "stage_monthly_min", (2025, 1, 1), (2025, 12, 31))
+    with pytest.raises(FatalContractError, match="Unsupported de_berlin product"):
+        planner.plan_observations((bad_product,), {}, cfg)
+
+    fw = _fw((2025, 1, 1), (2025, 12, 31))
+    bad_rendered = ConsumerNeed(
+        station="5870400",
+        product=ProductId("stage_daily_mean"),
+        scope=SeriesScope(station_ids=("5870400",), product_ids=("stage_daily_mean",), series_ids=()),
+        known_series=(),
+        interval=bad_product.interval,
+        window=bad_product.window,
+        fetch_window=fw,
+        rendered=(RenderedWindow(start="2025-01-01", stop="2025-12-31", bounds=fw),),
+    )
+    with pytest.raises(FatalContractError, match="unexpected rendered window"):
+        planner.plan_observations((bad_rendered,), {}, cfg)

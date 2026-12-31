@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 from io import BytesIO
+from types import MappingProxyType
 from typing import Literal
 
 import polars as pl
@@ -75,7 +77,7 @@ class StationRoutingMetadata:
 
 
 @cache
-def station_routing_metadata() -> dict[str, StationRoutingMetadata]:
+def station_routing_metadata() -> Mapping[str, StationRoutingMetadata]:
     """Load immutable per-station ``Betreiber`` and ``Pegelnullpunkt`` from the packaged catalogue."""
     parquet_bytes = (
         files("rivretrieve._internal.providers.de_berlin.catalogue").joinpath("station_metadata.parquet").read_bytes()
@@ -94,7 +96,7 @@ def station_routing_metadata() -> dict[str, StationRoutingMetadata]:
             betreiber=betreiber,
             pegelnullpunkt_m=pnp,
         )
-    return result
+    return MappingProxyType(result)
 
 
 _UNWINDOWED = WindowDeclaration(
