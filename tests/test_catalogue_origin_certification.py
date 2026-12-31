@@ -320,7 +320,17 @@ def test_pyproj_coordinate_provider_scope_matches_build_catalogue_conversions() 
     assert (
         frozenset(
             ProviderId(provider)
-            for provider in ("de_rlp", "dk_vanda", "ee_est", "es_aca", "es_cedex", "il_iwa", "it_sir", "si_arso")
+            for provider in (
+                "de_berlin",
+                "de_rlp",
+                "dk_vanda",
+                "ee_est",
+                "es_aca",
+                "es_cedex",
+                "il_iwa",
+                "it_sir",
+                "si_arso",
+            )
         )
         == _PYPROJ_COORDINATE_PROVIDERS
     )
@@ -439,6 +449,23 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         ConversionName("d48gk_to_wgs84_crs"),
         crs="EPSG:4326",
         coordinate_columns=(NativeColumn("gky"), NativeColumn("gkx")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    de_berlin_proj = PyprojCrsConversion(
+        ConversionName("utm33_epsg32633_to_wgs84"),
+        source_crs="EPSG:32633",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("rechtswert"),
+        y_column=NativeColumn("hochwert"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    de_berlin_crs = ConstantCrsConversion(
+        ConversionName("utm33_epsg32633_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("rechtswert"), NativeColumn("hochwert")),
         on_missing="unknown",
         require_complete_pair=True,
         strict_numeric=True,
@@ -644,6 +671,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("latitude", FloatConversion()),
             "longitude": field("longitude", FloatConversion()),
             "crs": unpublished("https://www.gkd.bayern.de/de/fluesse/abfluss"),
+        },
+        (ProviderId("de_berlin"), "stations"): {
+            "provider_id": authored("de_berlin"),
+            "station_id": field("station_id"),
+            "latitude": field("hochwert", de_berlin_proj),
+            "longitude": field("rechtswert", de_berlin_proj),
+            "crs": field("rechtswert", de_berlin_crs),
         },
         (ProviderId("de_bw"), "stations"): {
             "provider_id": authored("de_bw"),
@@ -1220,6 +1254,11 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "KoordErTmIta"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("de_berlin"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "rechtswert"
+        assert stations.height == 118
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 118
     elif adapter.provider_id == ProviderId("de_bw"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "latitude"
