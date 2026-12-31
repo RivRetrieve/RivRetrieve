@@ -18,13 +18,18 @@ and [docs/maintenance/evidence.md](../../docs/maintenance/evidence.md).
 
 In `RivRetrieve/RivRetrieve`, target `port/de-berlin` as the base branch for all
 PRs in Steps 1–7 (**never `main`**). `port/de-berlin` exists on GitHub (branched
-from `main`); reuse it. Step 1 itself makes **no provider code or catalogue
-changes in `RivRetrieve/RivRetrieve`**; its deliverables are the verified
-Step 1 originals and initial continuing private research record in
+from `main`); reuse it. Across Steps 1–7, keep all port changes inside
+`src/rivretrieve/_internal/providers/de_berlin/`, tests, and docs, and **never
+modify shared-engine code on `port/de-berlin`** (any needed shared-engine
+capability must be designed, reviewed, and merged separately on `main` first).
+Step 1 itself makes **no provider code or catalogue changes in
+`RivRetrieve/RivRetrieve`**; its deliverables are the verified Step 1 originals
+and initial continuing private research record in
 `RivRetrieve/verification-evidence`, keeping tracker `#870` current (marked
 `- [ ] 🚧`), and the safe public handoff summary on `#1834`. Earlier exploratory
 notes in `#338` (`2026-09-22`–`2026-09-23`) are leads to verify against retained
-genuine originals, not adopted authority.
+genuine originals, not adopted authority. Do not initiate external agency
+correspondence during Step 1 without explicit maintainer authorization.
 
 ## Source and access
 
@@ -84,9 +89,12 @@ genuine originals, not adopted authority.
 - **Third-party operator note (`WSV` and `Land Mecklenburg-Vorpommern`):**
   `wasserportal_berlin_getting_data.pdf` states that Wasserportal Berlin provides
   all data under `dl-by-de/2.0`, while station info pages for `thema=wws`
-  identify `Betreiber: WSV` and `Betreiber: Land Mecklenburg-Vorpommern`. Record
-  exact wording in the private research note and verify in Step 2 whether any
-  station-level restriction exists.
+  identify `Betreiber: WSV` and `Betreiber: Land Mecklenburg-Vorpommern`. Step 1
+  verifies the retained `582740` (WSV) and `5811000` (Land MV) witness pages for
+  any station-level restriction and records exact wording in the private research
+  note; Step 2 confirms across all `41` non-Berlin-operated stations during full
+  metadata capture. Inclusion of WSV and Land MV gauges in v1 remains contingent
+  on finding no restrictive terms.
 
 ## Adopted v1 scope and explicit exclusions
 
@@ -99,10 +107,12 @@ genuine originals, not adopted authority.
   - `40` **WSV** federal waterway gauges + `1` **Land Mecklenburg-Vorpommern**
     gauge (`5811000` *Bolt OP*, Bolter Kanal), hosted directly on Wasserportal
     Berlin under **`thema=wws` (stage)** and **`thema=wdf` (discharge)** (not
-    `ows`/`odf`). Retaining WSV gauges adds multi-decade historical daily stage
-    (e.g., back to `1990` on `582740`) beyond `de_pegelonline`'s rolling 31-day
-    window; overlap with `de_pegelonline` (WSV) and `de_niwis` (`1` `DEBE`
-    station) will be documented explicitly in Step 7.
+    `ows`/`odf`), contingent on Step 1 witness checks and Step 2 full-table
+    confirmation finding no restrictive terms. Retaining WSV gauges adds
+    multi-decade historical daily stage (e.g., back to `1990` on `582740`)
+    beyond `de_pegelonline`'s rolling 31-day window; overlap with
+    `de_pegelonline` (WSV) and `de_niwis` (`1` `DEBE` station) will be
+    documented explicitly in Step 7.
 - **Explicit station exclusions (`109` rows):**
   - `14` **Land Brandenburg** rows (all `14` `GK4` rows in `tabelle_ow`: `8`
     `Wasserstand`, `4` `Online-Messstelle`, `2` `Messstation`): live table links
@@ -172,17 +182,23 @@ repository. Execute Step 1 against `main` in `RivRetrieve/verification-evidence`
 `verification-evidence` `main` after independent review):
 
 1. **Keep tracker `#870` current:** Confirm `de_berlin` is marked `- [ ] 🚧`
-   with `port/de-berlin` and `#1834` (never ticked until Step 8 merges into
-   `main`).
+   with `port/de-berlin` and `#1834` (if editing `#870`, fetch the latest body
+   immediately before editing with `gh issue view 870 --json body` and change
+   only `de_berlin`'s line; never tick `- [x]` until Step 8 merges into `main`).
 2. **Acquire, package, publish, and validate genuine Step 1 originals:** Stage
    temporary captures and the independent `archive fetch` validation directory
    outside source checkouts per `docs/maintenance/evidence.md`. Publish a
-   manifest-bound collection (`de_berlin-access-2026-12-31-v1`) to
+   manifest-bound collection (`de_berlin-access-<YYYY-MM-DD>-v1`) to
    `RivRetrieve/verification-evidence` GitHub Releases, register it in
    `inventory/collections.json`, validate via `python -B -m archive validate`
    and an independent `python -B -m archive fetch` SHA-256 parity check, and
    delete temporary local staging directories immediately after parity passes.
-   Include retained originals with HTTP receipts covering:
+   If minor live station-count drift occurs on capture day with the same table
+   structure and open `dl-de-by-2.0` licence, record the actual retained counts
+   and note the delta against `2026-12-31`; pause and escalate to the maintainer
+   on any material contradiction (such as revoked/restrictive terms, removed
+   routes, or unexpected format/licence changes). Include retained originals
+   with HTTP receipts covering:
    - `start.php?anzeige=tabelle_ow&messanzeige=ms_all` (station table, `227`
      rows);
    - `download/` directory index and
@@ -190,8 +206,9 @@ repository. Execute Step 1 against `main` in `RivRetrieve/verification-evidence`
    - `impressum.php`, Berlin Open Data CKAN `package_show?id=wasserportal-berlin`,
      and `https://www.govdata.de/dl-de/by-2-0`;
    - `robots.txt` (`HTTP 404` receipt);
-   - Representative station info/download pages (`5865300`, `5870400`, `582740`,
-     `5811000`);
+   - Representative station info/download pages covering every in-scope `thema`
+     family (`5865300` and `5870400` for `ows`/`odf`/`owt`, `141` for `owq`/`owt`,
+     `582740` for WSV `wws`, and `5811000` for Land MV `wws`);
    - Small genuine observation samples covering both CSV (`smode=c`) and WaterML
      XML (`smode=x`) across Land Berlin (`ows`, `odf`, `owt`), Land Berlin `owq`
      (`141` `owt`), WSV (`582740` `wws`), and Land MV (`5811000` `wws`, `wdf`),
@@ -211,5 +228,11 @@ repository. Execute Step 1 against `main` in `RivRetrieve/verification-evidence`
 4. **Public handoff:** After the `verification-evidence` PR merges to `main`,
    post a concise, safe public handoff summary on
    [#1834](https://github.com/RivRetrieve/RivRetrieve/issues/1834) (keeping
-   private originals out of public issues and this repository), close `#1834`,
-   and keep `#870` marked `- [ ] 🚧`.
+   private originals out of public issues and this repository), mark Effort
+   `#1834` complete (closed), and keep `#870` marked `- [ ] 🚧`.
+
+Step 1 is complete when the manifest-bound Step 1 originals and continuing
+private research record in `RivRetrieve/verification-evidence` substantiate every
+source, access, terms, and scope claim above, `#870` is current, and the safe
+public handoff summary is posted on `#1834`. Stop at the Step 1 handoff; do not
+begin Steps 2–7.
