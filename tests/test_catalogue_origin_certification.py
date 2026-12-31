@@ -656,6 +656,15 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("rechtswert", de_rlp_proj),
             "crs": field("rechtswert", de_rlp_crs),
         },
+        (ProviderId("de_sh"), "stations"): {
+            "provider_id": authored("de_sh"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", NullableFloatConversion()),
+            "longitude": field("longitude", NullableFloatConversion()),
+            "crs": documented(
+                "https://opendata.schleswig-holstein.de/api/3/action/package_search?fq=organization:lfu+AND+tags:Pegel&rows=1000"
+            ),
+        },
         (ProviderId("fi_syke"), "stations"): {
             "provider_id": authored("fi_syke"),
             "station_id": field("Paikka_Id"),
@@ -1098,6 +1107,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("cz_chmi"), "stations"): (831, "unknown"),
     (ProviderId("de_bayern"), "stations"): (593, "unknown"),
     (ProviderId("de_niwis"), "stations"): (395, "unknown"),
+    (ProviderId("de_sh"), "stations"): (514, "EPSG:4326"),
     (ProviderId("dk_vanda"), "stations"): (1_565, "EPSG:4326"),
     (ProviderId("ee_est"), "stations"): (60, "EPSG:4326"),
     (ProviderId("es_aca"), "stations"): (91, "EPSG:4326"),
