@@ -131,6 +131,7 @@ def test_documentation_home_keeps_interactive_map_link(tmp_path, monkeypatch):
     (app / "index.html").write_text("<html></html>")
     (app / "catalogue.json").write_text("{}")
     (tmp_path / "assets/coverage-map.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "assets/social-card.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     commands = []
     monkeypatch.setattr(hooks.subprocess, "run", lambda command, **kwargs: commands.append(command))
     hooks.on_pre_build({})

@@ -245,7 +245,7 @@ def _build_json_ld_scripts(page, config: dict) -> list[str]:
             "sameAs": same_as,
             "license": "https://opensource.org/licenses/MIT",
             "programmingLanguage": "Python",
-            "image": f"{site_url}assets/coverage-map.png",
+            "image": f"{site_url}assets/social-card.png",
         }
         if authors:
             software["author"] = authors
@@ -265,7 +265,7 @@ def _build_json_ld_scripts(page, config: dict) -> list[str]:
                     "applicationCategory": "ScienceApplication",
                     "operatingSystem": "Any",
                     "isAccessibleForFree": True,
-                    "image": f"{site_url}assets/coverage-map.png",
+                    "image": f"{site_url}assets/social-card.png",
                 }
             )
         )
@@ -317,9 +317,11 @@ def on_pre_build(config: dict) -> None:
         )
 
     coverage_map = DOCS_DIR / "assets" / "coverage-map.png"
-    if not coverage_map.is_file():
+    social_card = DOCS_DIR / "assets" / "social-card.png"
+    missing_maps = [path.name for path in (coverage_map, social_card) if not path.is_file()]
+    if missing_maps:
         raise RuntimeError(
-            "Coverage map asset is missing: docs/assets/coverage-map.png. "
+            f"Coverage map asset is missing: {', '.join(f'docs/assets/{name}' for name in missing_maps)}. "
             "Run `uv run python docs/scripts/coverage_map.py --out docs/assets/coverage-map.png` "
             "before building or serving the documentation."
         )

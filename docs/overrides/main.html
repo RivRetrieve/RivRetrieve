@@ -24,7 +24,7 @@
     {% else %}
       {% set og_title = config.site_name %}
     {% endif %}
-    {% set og_image = config.site_url ~ "assets/coverage-map.png" %}
+    {% set og_image = config.site_url ~ "assets/social-card.png" %}
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="{{ config.site_name }}">
     <meta property="og:title" content="{{ og_title }}">
@@ -35,7 +35,10 @@
       <meta property="og:url" content="{{ page.canonical_url }}">
     {% endif %}
     <meta property="og:image" content="{{ og_image }}">
-    <meta property="og:image:alt" content="World map of countries with RivRetrieve river gauging providers">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="RivRetrieve world coverage map of supported river gauging providers">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{{ og_title }}">
     {% if meta_description %}

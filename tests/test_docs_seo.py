@@ -147,6 +147,7 @@ def test_hooks_json_ld_and_unlisted_maintenance_noindex():
     home_scripts = [json.loads(s) for s in hooks._build_json_ld_scripts(home, config)]
     assert [s["@type"] for s in home_scripts] == ["SoftwareSourceCode"]
     assert home_scripts[0]["codeRepository"] == "https://github.com/RivRetrieve/RivRetrieve"
+    assert home_scripts[0]["image"] == "https://rivretrieve.github.io/assets/social-card.png"
     assert "https://pypi.org/project/rivretrieve/" in home_scripts[0]["sameAs"]
     assert len(home_scripts[0]["author"]) >= 4
 
