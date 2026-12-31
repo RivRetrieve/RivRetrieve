@@ -234,6 +234,7 @@ def test_complete_ordered_provenance_roundtrip(provider):
         "is_imo",
         "it_arpae",
         "it_bolzano",
+        "it_lombardia",
         "it_piemonte",
         "it_sir",
         "pe_senamhi",

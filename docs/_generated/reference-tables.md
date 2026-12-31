@@ -186,6 +186,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `is_imo` | live | none | 67 | 187 | 0 | 11 |
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
 | `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
+| `it_lombardia` | live | `IT_LOMBARDIA_APP_TOKEN` (optional) | 80 | 219 | 11 | 0 |
 | `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
 | `it_sir` | live | none | 223 | 6 | 364 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
@@ -581,6 +582,10 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_bolzano` | `Q` | `m3/s` |
 | `it_bolzano` | `W` | `m` |
 | `it_bolzano` | `WT` | `degC` |
+| `it_lombardia` | `discharge_live` | `m3/s` |
+| `it_lombardia` | `discharge_validated` | `m3/s` |
+| `it_lombardia` | `stage_live` | `m` |
+| `it_lombardia` | `stage_validated` | `m` |
 | `it_piemonte` | `discharge_annual_max` | `m3/s` |
 | `it_piemonte` | `discharge_annual_mean` | `m3/s` |
 | `it_piemonte` | `discharge_annual_min` | `m3/s` |

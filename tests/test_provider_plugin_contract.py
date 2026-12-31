@@ -695,6 +695,7 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "il_iwa",
         "is_imo",
         "it_arpae",
+        "it_lombardia",
         "it_sir",
         "lt_lhmt",
         "lv_lvgmc",

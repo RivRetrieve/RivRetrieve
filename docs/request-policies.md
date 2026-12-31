@@ -167,7 +167,7 @@ Policy and quota failures use distinct codes and exceptions:
 
 ## Shared transport defaults
 
-Across all 50 built-in services, the following transport defaults are uniform
+Across all 56 built-in services, the following transport defaults are uniform
 and omitted from the per-service table below:
 
 - `timeout_seconds`: `60.0` s per HTTP attempt.
@@ -240,6 +240,8 @@ column.
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.dati_simc` | public | `observations` | 0.5 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.rt_data` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
 | [`it_bolzano`](providers/it_bolzano.md) | `it_bolzano.meteo_v1` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
+| [`it_lombardia`](providers/it_lombardia.md) | `it_lombardia.socrata` | anonymous | `observations`, `catalogue_capture` | 1.15 s (publisher min 1 s) | 1 | batch 25; page 50,000 | unpublished per IP (publisher) |
+| [`it_lombardia`](providers/it_lombardia.md) | `it_lombardia.socrata` | keyed | `observations`, `catalogue_capture` | 1 s (publisher) | 2 | batch 25; page 50,000 | unpublished per account (publisher) |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.meteoidro` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.rischi_naturali` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.webgis_flora` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | none | none |

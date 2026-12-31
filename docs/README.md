@@ -43,6 +43,7 @@ Browse the [provider overview](providers/index.md), or open an individual provid
 - [Israel: Israel Water Authority](providers/il_iwa.md)
 - [Italy (Emilia-Romagna): ARPAE-SIMC](providers/it_arpae.md)
 - [Italy (South Tyrol): Provincia Autonoma di Bolzano](providers/it_bolzano.md)
+- [Italy (Lombardy): ARPA Lombardia](providers/it_lombardia.md)
 - [Italy (Piedmont): ARPA Piemonte MeteoIdro](providers/it_piemonte.md)
 - [Italy (Tuscany): Regione Toscana SIR](providers/it_sir.md)
 - [Latvia: LVĢMC](providers/lv_lvgmc.md)

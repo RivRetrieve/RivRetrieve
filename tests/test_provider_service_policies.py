@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 47
+    assert len(covered_providers) == 48
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -117,6 +117,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
         ("es_aca", "es_aca.socrata", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("fi_syke", "fi_syke.odata", ServicePolicyOverride(page_size=501)),
         ("fr_hubeau", "fr_hubeau.api", ServicePolicyOverride(page_size=20_001)),
+        ("it_lombardia", "it_lombardia.socrata", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(max_in_flight=2)),
         ("us_usgs", "us_usgs.waterdata", ServicePolicyOverride(page_size=50_001)),

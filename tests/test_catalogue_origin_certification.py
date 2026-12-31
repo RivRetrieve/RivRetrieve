@@ -802,6 +802,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("longitude"),
             "crs": documented("https://apps.arpae.it/REST/meteo_opendata_stazioni"),
         },
+        (ProviderId("it_lombardia"), "stations"): {
+            "provider_id": authored("it_lombardia"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude"),
+            "longitude": field("longitude"),
+            "crs": documented("https://dev.socrata.com/docs/datatypes/point.html"),
+        },
         (ProviderId("it_piemonte"), "stations"): {
             "provider_id": authored("it_piemonte"),
             "station_id": field("station_id"),
@@ -1123,6 +1130,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("is_imo"), "stations"): (67, "EPSG:4326"),
     (ProviderId("it_arpae"), "stations"): (380, "EPSG:4326"),
     (ProviderId("it_bolzano"), "stations"): (55, "EPSG:4326"),
+    (ProviderId("it_lombardia"), "stations"): (80, "EPSG:4326"),
     (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("lv_lvgmc"), "stations"): (74, "EPSG:4326"),

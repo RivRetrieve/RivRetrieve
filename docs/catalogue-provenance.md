@@ -80,7 +80,7 @@ Built-in providers discovered from `plugin.py` markers via
 `discover_provider_ids()` in `provider_discovery.py` form the executable
 certification boundary. Every discovered built-in provider has complete audited
 catalogue origin declarations and a `CatalogueBuildPlugin` in `catalogue_build.py`.
-All 47 providers across 34 countries are enrolled: 43 live providers and Canada,
+All 48 providers across 34 countries are enrolled: 44 live providers and Canada,
 Chile, Poland, and Spain with bulk stores. Certification concerns catalogue
 origins; it does not activate observation retrieval.
 

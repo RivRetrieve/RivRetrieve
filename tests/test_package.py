@@ -111,6 +111,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "il_iwa": (2_295, 0, 0),
         "is_imo": (198, 187, 187),
         "it_arpae": (525, 496, 525),
+        "it_lombardia": (230, 0, 0),
         "it_piemonte": (1_334, 1_219, 1_219),
         "it_sir": (370, 0, 0),
         "lt_lhmt": (194, 0, 0),
@@ -242,6 +243,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)",
             None,
         ),
+        "it_lombardia": (None, None),
         "it_piemonte": (
             "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
             "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
