@@ -604,7 +604,6 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
 
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
 
-    # Policy & provider catalog inspection offline
     policy = rr.policy("it_umbria")
     svc = policy.service("it_umbria.ckan_bulk")
     assert svc.minimum_interval_seconds == 0.5
@@ -622,7 +621,6 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
         }
     ]
 
-    # Initial cache absence
     assert rr.cache_status("it_umbria").presence is StorePresence.ABSENT
 
     portata_zip = _make_zip_bytes("portata.csv", _sample_portata_csv())
@@ -647,7 +645,6 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(discovery, "HttpClient", FakeHttpClient)
     monkeypatch.setattr(bulk_shared, "HttpClient", FakeHttpClient)
 
-    # Download, compile, inspect status & audit
     rr.download("it_umbria")
     assert set(http_methods) == {"GET"}
     status = rr.cache_status("it_umbria")
@@ -655,15 +652,12 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
     assert status.source_vintage is None
     assert rr.audit_cache("it_umbria").rows_checked == 21
 
-    # statistic="mean" must return empty (AVGDAY is midrange with statistic="unknown")
     assert len(rr.find(provider="it_umbria", statistic="mean").series) == 0
 
-    # Excluded non-river stations must raise UnknownStationError on discovery
     for excluded_id in ("74200", "151800"):
         with pytest.raises(UnknownStationError):
             rr.find(provider="it_umbria", station=excluded_id)
 
-    # Discharge retrieval: offline (zero HTTP calls), mc/s -> m3/s conversion, NA published_null, verbatim negative extreme, CC-BY 4.0 provenance
     http_methods.clear()
     q_sel = rr.find(provider="it_umbria", station=["77000", "496000"], quantity="discharge")
     assert len(q_sel.series) == 6
@@ -686,7 +680,6 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
     )
     assert st496_avg["value"].to_list() == [pytest.approx(-0.395)]
 
-    # Store excerpt receipt preserves PUBLISHED_NULL & source_unit="mc/s"
     assert q_res.receipts is not None
     excerpt_entries = [e for e in q_res.receipts.entries if isinstance(e, StoreExcerptReceipt)]
     assert excerpt_entries
@@ -698,7 +691,6 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
     assert st77_ex["value_state"].to_list() == [ValueState.PUBLISHED_VALUE.value, ValueState.PUBLISHED_NULL.value]
     assert st77_ex["source_unit"].unique().to_list() == ["mc/s"]
 
-    # Stage retrieval: verbatim extremes (-291.8, +2621.44), NA published_null, and 913200
     h_sel = rr.find(provider="it_umbria", station=["451200", "913200"], quantity="stage")
     h_res = rr.fetch(h_sel, start="2023-05-01", end="2024-01-02", on_issue="raise")
     assert h_res.data["unit"].unique().to_list() == ["m"]
@@ -709,21 +701,17 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
         "value"
     ].max() == pytest.approx(2621.44)
 
-    # Empty date window returns OutcomeStatus.EMPTY
     empty_res = rr.fetch(q_sel, start="1950-01-01", end="1950-01-31", on_issue="ignore")
     assert empty_res.data.is_empty()
     assert all(o.status is OutcomeStatus.EMPTY for o in empty_res.outcomes)
 
-    # Bundle round-trip
     restored = rr.from_bundle(rr.to_bundle(q_res))
     assert restored.data.equals(q_res.data)
     assert restored.provenance.source_vintage is None
 
-    # cache="refresh" refuses explicitly on BulkStore
     with pytest.raises(FatalContractError, match=r'rivretrieve\.download\("it_umbria"\)'):
         rr.fetch(q_sel, start="2024-01-01", end="2024-01-01", cache="refresh")
 
-    # Failed re-download preserves existing committed valid store
     fail_http = True
     with pytest.raises(FatalContractError, match="HTTP 503"):
         rr.download("it_umbria")
@@ -732,6 +720,162 @@ def test_it_umbria_end_to_end_public_api_lifecycle(tmp_path: Path, monkeypatch: 
         (pl.col("station_id") == "496000") & (pl.col("product_id") == "discharge_daily_avgday")
     )["value"].to_list() == [pytest.approx(-0.395)]
 
-    # Clear cache transitions to ABSENT
     rr.clear_cache("it_umbria")
     assert rr.cache_status("it_umbria").presence is StorePresence.ABSENT
+
+
+@pytest.mark.parametrize(
+    ("case_id", "bad_portata", "match"),
+    [
+        (
+            "quoted_newline_in_cell",
+            _HEADER
+            + '70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,"Ponte\nFelcino",43.1,12.4,2024,01,01,1.0,1.0,1.0\n',
+            "newline|carriage return|line break",
+        ),
+        (
+            "quoted_carriage_return_in_cell",
+            _HEADER
+            + '70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,"Ponte\rFelcino",43.1,12.4,2024,01,01,1.0,1.0,1.0\n',
+            "newline|carriage return|line break",
+        ),
+        (
+            "underscore_in_year",
+            _HEADER
+            + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2_024,01,01,1.0,1.0,1.0\n",
+            "invalid calendar date",
+        ),
+        (
+            "non_ascii_digits_in_year",
+            _HEADER
+            + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,٢٠٢٤,01,01,1.0,1.0,1.0\n",
+            "invalid calendar date",
+        ),
+        (
+            "underscore_in_numeric_value",
+            _HEADER
+            + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,1_000.5,1.0,1.0\n",
+            "non-numeric AVGDAY",
+        ),
+    ],
+)
+def test_compile_rejects_multiline_cells_and_non_strict_numeric_tokens(
+    tmp_path: Path, case_id: str, bad_portata: str, match: str
+) -> None:
+    p_zip = _write_zip(
+        tmp_path / f"{case_id}_{bulk.IT_UMBRIA_PORTATA_FILENAME}", "portata.csv", bad_portata.encode("utf-8")
+    )
+    l_zip = _write_zip(tmp_path / f"{case_id}_{bulk.IT_UMBRIA_LIVELLO_FILENAME}", "livello.csv", _sample_livello_csv())
+
+    with pytest.raises(ValueError, match=match):
+        bulk.compile_it_umbria(
+            bulk.ItUmbriaCompileRequest(
+                publisher_artifacts=(
+                    DownloadedBulkArtifact(p_zip, _PORTATA_URL, None),
+                    DownloadedBulkArtifact(l_zip, _LIVELLO_URL, None),
+                ),
+                destination=StoreRoot(tmp_path / f"store-{case_id}"),
+                built_at=datetime(2026, 12, 30, 12, 0, tzinfo=UTC),
+                compiler_version="0.1.0",
+            )
+        )
+
+
+def test_compile_skips_excluded_station_metadata_mismatch_while_counting_record(tmp_path: Path) -> None:
+    livello_with_excluded_bad_unit = (
+        _HEADER
+        + "10001,30104,Idrometro,Idrometro,cm,74200,CASTIGLIONE DEL LAGO,Polvese 1,43.1,12.1,1984,06,15,1.2,1.1,1.3\n"
+        + "45001,30104,Idrometro,Idrometro,m,451200,CHIUSI,Ponte Tresa,43.0,12.0,2024,01,01,1.5,1.4,1.6\n"
+    ).encode("utf-8")
+    p_zip = _write_zip(tmp_path / bulk.IT_UMBRIA_PORTATA_FILENAME, "portata.csv", _sample_portata_csv())
+    l_zip = _write_zip(tmp_path / bulk.IT_UMBRIA_LIVELLO_FILENAME, "livello.csv", livello_with_excluded_bad_unit)
+
+    validated = bulk.compile_it_umbria(
+        bulk.ItUmbriaCompileRequest(
+            publisher_artifacts=(
+                DownloadedBulkArtifact(p_zip, _PORTATA_URL, None),
+                DownloadedBulkArtifact(l_zip, _LIVELLO_URL, None),
+            ),
+            destination=StoreRoot(tmp_path / "store-excluded"),
+            built_at=datetime(2026, 12, 30, 12, 0, tzinfo=UTC),
+            compiler_version="0.1.0",
+        )
+    )
+    assert sum(validated.manifest.partition_row_counts.values()) == 15
+    assert all(s.station_id != "74200" for s in validated.manifest.series)
+
+
+def test_full_catalogue_series_id_parity_unsorted_sort_reuse_and_mixed_queries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rivretrieve as rr
+    from rivretrieve._internal import bulk as bulk_shared
+    from rivretrieve._internal import discovery
+    from rivretrieve._internal.providers.it_umbria.series import source_series
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
+
+    # Full 285-series catalogue <-> runtime source_series() parity
+    cat_series = rr.series(rr.find(provider="it_umbria"))
+    assert cat_series.height == 285
+    for row in cat_series.iter_rows(named=True):
+        rt = source_series(row["station_id"], row["product_id"])
+        assert row["series_id"] == rt.series_id
+        assert row["published_id"] == rt.identity.published_id
+        assert row["variant"] == rt.variant
+
+    # Unsorted stations within the same year (2024: "77000" -> "354500" -> "143000") force SQLite external sort
+    unsorted_portata = (
+        _HEADER
+        + "70950,31204,Idrometro,Portata,mc/s,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,26.25,16.28,36.22\n"
+        + "35450,31204,Idrometro,Portata,mc/s,354500,CANNARA,Cannara,42.99,12.58,2024,01,01,6.84,6.40,7.28\n"
+        + "14300,31204,Idrometro,Portata,mc/s,143000,NARNI,Narni Scalo,42.58,12.25,2024,01,01,12.0,11.0,13.0\n"
+    ).encode("utf-8")
+    unsorted_livello = (
+        _HEADER
+        + "91321,30604,Idrometro,Idrometro,m,913200,FERENTILLO,Terria di Contra,42.66,12.83,2024,01,01,0.50,0.40,0.60\n"
+        + "70951,30104,Idrometro,Idrometro,m,77000,PERUGIA,Ponte Felcino,43.1,12.4,2024,01,01,1.20,1.10,1.30\n"
+        + "35451,30104,Idrometro,Idrometro,m,354500,CANNARA,Cannara,42.99,12.58,2024,01,01,0.53,0.50,0.56\n"
+    ).encode("utf-8")
+    payloads = {
+        bulk.IT_UMBRIA_PORTATA_PACKAGE_URL: _ckan_payload([{"format": "ZIP", "url": _PORTATA_URL}]),
+        bulk.IT_UMBRIA_LIVELLO_PACKAGE_URL: _ckan_payload([{"format": "ZIP", "url": _LIVELLO_URL}]),
+        _PORTATA_URL: _make_zip_bytes("portata.csv", unsorted_portata),
+        _LIVELLO_URL: _make_zip_bytes("livello.csv", unsorted_livello),
+    }
+    calls = 0
+
+    class FakeHttpClient:
+        def send(self, request):
+            nonlocal calls
+            calls += 1
+            return SimpleNamespace(status_code=200, content=payloads[request.url])
+
+    monkeypatch.setattr(discovery, "HttpClient", FakeHttpClient)
+    monkeypatch.setattr(bulk_shared, "HttpClient", FakeHttpClient)
+
+    rr.download("it_umbria")
+    calls = 0
+
+    # Mixed Q+H ("77000") + H-only ("913200") fetch + rr.pick(series_id=...) parity + cache="reuse" vs "bypass"
+    mixed_sel = rr.find(provider="it_umbria", station=["77000", "913200"])
+    expected_ids = set(rr.series(mixed_sel)["series_id"].to_list())
+    assert len(expected_ids) == 9
+    picked = rr.pick(mixed_sel, series_id=sorted(expected_ids))
+    res_reuse = rr.fetch(picked, start="2024-01-01", end="2024-01-01", cache="reuse", on_issue="raise")
+    res_bypass = rr.fetch(picked, start="2024-01-01", end="2024-01-01", cache="bypass", on_issue="raise")
+    assert calls == 0
+    assert res_reuse.data.equals(res_bypass.data)
+    assert set(res_reuse.data["series_id"].to_list()) == expected_ids
+
+    # H-only station queried for discharge yields empty selection
+    assert len(rr.find(provider="it_umbria", station="913200", quantity="discharge").series) == 0
+
+    # Catalogued station ("25300") absent from compiled store reports UNRESOLVED + source.inventory_unresolved
+    missing_sel = rr.find(provider="it_umbria", station="25300", quantity="stage")
+    missing_res = rr.fetch(missing_sel, start="2024-01-01", end="2024-01-01", on_issue="ignore")
+    assert missing_res.data.is_empty()
+    assert missing_res.outcomes
+    assert all(o.status is OutcomeStatus.UNRESOLVED for o in missing_res.outcomes)
+    assert any(issue.code == "source.inventory_unresolved" for issue in missing_res.issues)

@@ -168,7 +168,7 @@ In the verified 2026-12-30 snapshot, non-null daily observations span from
 limits in mind:
 
 - **Early-January rollover lag:** Because `it_umbria` compiles the historical
-  `storico` ZIP archives rather than merging `anno_corrente`, there can be a
+  `storico` ZIP archives and does not merge `anno_corrente`, there can be a
   brief early-January gap while Regione Umbria folds the just-finished year
   into `storico`.
 - **Pre-1990 records in *Annali Idrologici*:** Earlier historical daily
@@ -196,7 +196,7 @@ RivRetrieve converts discharge from Regione Umbria's `mc/s` unit code to `m3/s`
 
 Despite the column name `AVGDAY`, Regione Umbria's published `AVGDAY` values
 equal `(MINDAY + MAXDAY) / 2` (the daily midrange) on 99.93% of non-flat
-discharge days and 97.01% of non-flat stage days rather than a true 24-hour
+discharge days and 97.01% of non-flat stage days, not a true 24-hour
 arithmetic mean. RivRetrieve therefore exposes `AVGDAY` with an unknown
 statistic so that `rr.find(provider="it_umbria", statistic="mean")` returns no
 series and never mixes daily midrange values into true daily-mean analyses.
@@ -231,7 +231,7 @@ Inspect field definitions offline with `rr.metadata_fields("it_umbria")`, or see
 Daily observations carry naive dates at midnight (`YYYY-MM-DDT00:00:00.000000`)
 with `time_zone="unknown"`. Read `time` and `time_zone` together. Regione
 Umbria's CKAN metadata do not state a time zone, day boundary, or timestamp
-anchor, so `rr.to_utc(result)` refuses `it_umbria` results rather than
+anchor, so `rr.to_utc(result)` refuses `it_umbria` results instead of
 inventing a time zone. Stage has no published vertical reference or datum.
 
 Keep three value states distinct when reading retrieved series:
@@ -301,8 +301,7 @@ Official Regione Umbria pages and CKAN datasets checked on 2026-12-30:
 
 Station counts (`52` river stations, `285` series) and archive sizes describe
 the verified `2026-12-30` snapshot, and the Cannara worked example was checked
-live on `2026-12-31`. One worked example checks a single station and week
-rather than continuous history or regional coverage. The
+live on `2026-12-31`. One worked example checks a single station and week, not
+continuous history or regional coverage. The
 [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
-retains the captured inputs, full-archive checks, and 12-gauge EStreams
-comparison.
+retains the captured inputs and full-archive verification checks.

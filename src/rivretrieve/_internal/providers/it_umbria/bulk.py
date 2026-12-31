@@ -441,6 +441,8 @@ def _parse_value_token(raw: str, *, column: str, archive_kind: ArchiveKind, line
     token = raw.strip()
     if token == "NA":
         return None, ValueState.PUBLISHED_NULL.value
+    if not token or "_" in token or not token.isascii():
+        raise ValueError(f"{PROVIDER_ID} {archive_kind} non-numeric {column} {raw!r} at line {line_no}")
     try:
         numeric = float(token)
     except ValueError as error:
@@ -463,6 +465,18 @@ def _parse_calendar_date(
     cached = cache.get(key)
     if cached is not None:
         return cached
+    if not (
+        year_raw.isascii()
+        and year_raw.isdigit()
+        and month_raw.isascii()
+        and month_raw.isdigit()
+        and day_raw.isascii()
+        and day_raw.isdigit()
+    ):
+        raise ValueError(
+            f"{PROVIDER_ID} {archive_kind} invalid calendar date ({year_raw!r}, {month_raw!r}, {day_raw!r}) "
+            f"at line {line_no}"
+        )
     try:
         y_i, m_i, d_i = int(year_raw), int(month_raw), int(day_raw)
         dt_val = datetime(y_i, m_i, d_i)
@@ -564,25 +578,17 @@ def _spill_storico_archive(
                     continue
                 if any("\x00" in cell for cell in fields):
                     raise ValueError(f"NUL byte is not permitted in {PROVIDER_ID} {archive_kind} CSV at line {line_no}")
+                if any("\n" in cell or "\r" in cell for cell in fields):
+                    raise ValueError(
+                        f"Embedded newline or carriage return is not permitted in {PROVIDER_ID} {archive_kind} CSV "
+                        f"at line {line_no}"
+                    )
                 if len(fields) != len(STORICO_HEADER):
                     raise ValueError(
                         f"Ragged row in {PROVIDER_ID} {archive_kind} CSV at line {line_no}: "
                         f"got {len(fields)} columns, expected {len(STORICO_HEADER)}"
                     )
                 raw_row_count += 1
-
-                if fields[i_strumento].strip() != expected_strumento:
-                    raise ValueError(
-                        f"{PROVIDER_ID} {archive_kind} unexpected STRUMENTO {fields[i_strumento]!r} at line {line_no}"
-                    )
-                if fields[i_tipo].strip() != expected_tipo:
-                    raise ValueError(
-                        f"{PROVIDER_ID} {archive_kind} unexpected TIPO_STRUMENTO {fields[i_tipo]!r} at line {line_no}"
-                    )
-                if fields[i_unit].strip() != expected_unit:
-                    raise ValueError(
-                        f"{PROVIDER_ID} {archive_kind} unexpected UNITA_MISURA {fields[i_unit]!r} at line {line_no}"
-                    )
 
                 sid = fields[i_stazione].strip()
                 if not sid:
@@ -605,6 +611,19 @@ def _spill_storico_archive(
 
                 if sid in EXCLUDED_NON_RIVER_IDS:
                     continue
+
+                if fields[i_strumento].strip() != expected_strumento:
+                    raise ValueError(
+                        f"{PROVIDER_ID} {archive_kind} unexpected STRUMENTO {fields[i_strumento]!r} at line {line_no}"
+                    )
+                if fields[i_tipo].strip() != expected_tipo:
+                    raise ValueError(
+                        f"{PROVIDER_ID} {archive_kind} unexpected TIPO_STRUMENTO {fields[i_tipo]!r} at line {line_no}"
+                    )
+                if fields[i_unit].strip() != expected_unit:
+                    raise ValueError(
+                        f"{PROVIDER_ID} {archive_kind} unexpected UNITA_MISURA {fields[i_unit]!r} at line {line_no}"
+                    )
 
                 sensor_id = fields[i_sensor].strip()
                 if not sensor_id:

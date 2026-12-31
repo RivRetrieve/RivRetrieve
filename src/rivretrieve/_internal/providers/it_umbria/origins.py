@@ -32,7 +32,7 @@ from rivretrieve._internal.catalogues.station_metadata import StationMetadataFie
 from .plugin import PROVIDER_ID as _PROVIDER_ID
 
 PROVIDER_ID = str(_PROVIDER_ID)
-PROVIDER_NAME = "Regione Umbria — Servizio Idrografico"
+PROVIDER_NAME = "Regione Umbria, Servizio Idrografico"
 
 VERIFIED_LICENSE = "CC-BY 4.0"
 VERIFIED_CITATION = (
@@ -46,7 +46,6 @@ VERIFIED_TERMS = (
     "seguente indirizzo: https://creativecommons.org/licenses/by/4.0/legalcode.it."
 )
 
-PORTATA_DATASET_URL = "https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-portata-storico"
 LIVELLO_DATASET_URL = "https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico"
 STAZIONI_DATASET_URL = "https://dati.regione.umbria.it/dataset/sir_stazioni_meteo"
 
@@ -71,9 +70,9 @@ STATION_CATALOGUE_ORIGINS = {
 }
 
 STATION_METADATA_NOTICE = (
-    "Station metadata from Regione Umbria — Servizio Idrografico published on the official "
+    "Station metadata from Regione Umbria, Servizio Idrografico published on the official "
     "Regione Umbria CKAN v3 Open Data portal (https://dati.regione.umbria.it/) under CC-BY 4.0 "
-    "(https://dati.regione.umbria.it/notelegali/; cite Regione Umbria — Servizio Idrografico "
+    "(https://dati.regione.umbria.it/notelegali/; cite Regione Umbria, Servizio Idrografico "
     "and link the original portal page where possible). Covers 52 flowing-water hydrometric "
     "stations (43 with both daily discharge and stage, including 74000 Anguillara; 9 stage-only "
     "river and tributary gauges) from the admitted daily storico ZIP archives, enriched with "
@@ -164,7 +163,7 @@ _CATALOGUE_SOURCE_FACTS: dict[str, tuple[str, ...]] = {
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     provider_id=PROVIDER_ID,
     issuer=PROVIDER_NAME,
-    operator="Regione Umbria — Servizio Idrografico (dati.regione.umbria.it)",
+    operator="Regione Umbria, Servizio Idrografico (dati.regione.umbria.it)",
     evidence_description="Selected official Regione Umbria Servizio Idrografico source ({source_url})",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
     extra_required_facts=(
