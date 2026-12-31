@@ -54,7 +54,14 @@ immediately after SHA-256 parity verification:
    - Retain paired `.body` / `.receipt.json` members with `>= 1.0 s` serial
      pacing covering:
      - `https://wasserportal.berlin.de/messwerte.php?anzeige=tabelle&thema=ows`
-       (`105` hosted stage stations: `65` Land Berlin `ows` + `40` WSV `wws`),
+       (`105` hosted stage stations in Table 1: `65` Land Berlin `ows` + `40`
+       WSV `wws`; Land MV gauge `5811000` *Bolt OP* appears in the page's map
+       script with an empty current reading rather than Table 1, and its stage
+       membership is established directly by `de-berlin-tabelle-ow-ms-all`'s
+       `thema=wws` link, its `station.php?anzeige=i&thema=wws&station=5811000`
+       info page with `Pegelnullpunkt = 60.00 m +NHN`, and Step 1's retained
+       `de-berlin-xml-5811000-wws-tw` witness, yielding `106` stage gauges in
+       total),
      - `https://wasserportal.berlin.de/messwerte.php?anzeige=tabelle&thema=odf`
        (`29` hosted discharge stations: `15` Land Berlin `odf` + `13` WSV `wdf` +
        `1` Land MV `wdf`),
@@ -97,17 +104,23 @@ immediately after SHA-256 parity verification:
   `PyprojCrsConversion` (`crs = "EPSG:4326"`, verified `0` anomalies across all
   `118` stations: `52.132°–53.514° N`, `12.674°–14.656° E`).
 
-### `provider.json` verbatim terms and attribution
+### `provider.json` and provenance terms/attribution
 
-- Follow [docs/catalogue-provenance.md](../../docs/catalogue-provenance.md#provider-maintenance):
-  - `license`: `"dl-de/by-2-0"` (matching verbatim `dl-de-by-2-0` / `dl-de/by-2-0`
-    in the retained GovData licence recording; verify exact string against
-    `verified_public_recording` `exact_text` parity).
-  - `terms`: verbatim German clause `(1)` / `(2)` from
-    `de-berlin-govdata-dl-de-by-2-0` (`kind="terms"`).
-  - `citation`: verbatim official CKAN `attribution_text`
+- Follow [docs/catalogue-provenance.md](../../docs/catalogue-provenance.md#provider-maintenance)
+  and `PROVIDER_INFO_CATALOG_SCHEMA` (`provider.json` carries `license` and
+  `citation`; detailed `SourceStatement(kind="terms")` clauses live in
+  `provenance.json` / `croissant.json`, not as a `provider.json` key):
+  - `provider.json["license"]`: verbatim `"dl-de/by-2-0"` sourced from
+    `SourceStatement(kind="license")` citing `de-berlin-govdata-dl-de-by-2-0`
+    (which contains the literal short identifier `dl-de/by-2-0` in clause `(2)`).
+  - `provenance.json` / `croissant.json` terms (`SourceStatement(kind="terms")`):
+    verbatim German licence clauses `(1)`–`(3)` from
+    `de-berlin-govdata-dl-de-by-2-0` (plus CKAN `license_title` / PDF Section
+    1.2 supporting statements as needed).
+  - `provider.json["citation"]`: verbatim official CKAN `attribution_text`
     `"Wasserportal Berlin / [Titel des Datensatzes/ Nummer der Messstelle]"`
-    from `de-berlin-ckan-package-show` (`kind="citation"`).
+    sourced from `SourceStatement(kind="citation")` citing
+    `de-berlin-ckan-package-show`.
   - Every `verified_public_recording` `SourceStatement.exact_text` must be copied
     verbatim from its cited retained recording in the original language and pass
     `verify_provenance_statement_recordings` automatically.
@@ -116,7 +129,11 @@ immediately after SHA-256 parity verification:
 
 Declare in `origins.py` and mirror identically in
 `RivRetrieve/verification-evidence` at
-`declarations/de_berlin/station_metadata.json`:
+`declarations/de_berlin/station_metadata.json`, following the v4 documentation
+policy in `docs/maintenance/provider-ports.md` (concise plain-English
+`description` + official `http`/`https` `reference_url` where the portal
+documents the field; leave `description=None` rather than guessing where the
+portal publishes no documentation):
 
 - **Shared core columns (3 populated, 1 absent):**
   - `Messstellenname` (`String`, `core_column="station_name"`, `118/118`):
@@ -125,10 +142,19 @@ Declare in `origins.py` and mirror identically in
   - `Gewässer` (`String`, `core_column="water_body_name"`, `118/118`): official
     water-body name from `tabelle_ow`.
   - `Pegelnullpunkt (m +NHN)` (`Float64`, `core_column="elevation_m"`,
-    `source_unit="m"`, `datum="NHN"`, `datum_support=("source.station.pegelnullpunkt_nhn",)`,
-    `106/118` populated on all stage gauges `25.32–60.16 m+NHN`; null on the
-    `12` `owq` water-temperature-only stations). Retain `"NHN"` faithfully
-    without inventing a specific DHHN realization not stated by the portal.
+    `source_unit="m"`, `106/118` populated on all stage gauges
+    `25.32–60.16 m+NHN`; null on the `12` `owq` water-temperature-only
+    stations). To avoid emitting a spurious `elevation_datum="NHN"` on the `12`
+    `owq` stations that have no `Pegelnullpunkt` (because a single-scope
+    constant `datum="NHN"` applies to null-elevation rows in that scope), use
+    either a per-row `datum_field` (`datum_dtype="String"`, populated with
+    `"NHN"` strictly on the `106` stage gauges and null on the `12` `owq`
+    stations, with `datum_support=("source.station.pegelnullpunkt_nhn",)`) or
+    `merge_scoped_station_metadata` with a dedicated `106`-station stage-info
+    scope. Retain `"NHN"` faithfully without inventing a DHHN realization, and
+    state clearly in `description` and `STATION_METADATA_NOTICE` that
+    `Pegelnullpunkt (m +NHN)` is gauge-zero altitude rather than ground
+    elevation.
   - `drainage_area_km2` remains **null** (unpublished on Wasserportal Berlin and
     Berlin GDI WFS; documented in `limitations`).
 - **Curated provider-specific extra columns (`core_column=None`):**
@@ -138,7 +164,10 @@ Declare in `origins.py` and mirror identically in
     (`Wasserstand`, `Wasserstand | Durchfluss`, `Online-Messstelle`,
     `Messstation`).
   - `Flusskilometer` (`Float64`, `89/118` populated; `""` and `"keine Angabe"`
-    mapped to null): river kilometer along the water body.
+    mapped to null; `source_unit=None` unless an official retained source
+    explicitly states the unit, since the HTML header prints only
+    `Flusskilometer` without an explicit unit suffix): river stationing along the
+    named water body.
   - `Messstellenstatus` (`String`, `77/118` populated on Land Berlin; null on
     WSV/MV): operational status (`Aktiv`, `Inaktiv`, `Defekt`,
     `Inbetriebnahme`).
@@ -175,13 +204,16 @@ Step 3; keep provisional temporal/datum facts honest and never guess):
   `water_temperature_monthly_max` (`P1M`, `max`), `water_temperature_15min`
   (`PT15M`).
 - **`station_products.parquet`:** Attach rows strictly for each station's
-  verified parameter families (`106×3 + 29×5 + 65×7 = 918` rows), setting
-  `availability="unknown"` with explicit reasons because `messwerte.php`
-  establishes station-parameter membership without guaranteeing every individual
+  verified parameter families (`106×3 + 29×5 + 65×7 = 918` rows: stage from
+  `messwerte.php?thema=ows` Table 1 [`105`] union `tabelle_ow` `thema=wws`
+  [`+1` for `5811000` *Bolt OP*], discharge from `messwerte.php?thema=odf`
+  [`29`], water temperature from `messwerte.php?thema=owt` [`65`]), setting
+  `availability="unknown"` with explicit reasons because those tables establish
+  station-parameter membership without guaranteeing every individual
   `tw`/`mw`/`ew` aggregation is populated (e.g., inactive stations lack rolling
   5-year `ew`, and some WSV `wws` stations lack `mw`).
 - **Plugin registration:** Register `PLUGIN` in `plugin.py` with
-  `observations=CatalogueOnly(...)` and conservative `PublisherServicePolicy`
+  `observations=CatalogueOnly()` and conservative `PublisherServicePolicy`
   (promoted to `LiveStages` in Step 5).
 
 ## Verification and completion gate
