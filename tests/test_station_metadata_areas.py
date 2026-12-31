@@ -52,6 +52,7 @@ SOURCE_FIELDS = {
     "is_imo": ("station_no", {}),
     "it_arpae": ("station_id", {}),
     "it_bolzano": ("station_id", {}),
+    "it_lombardia": ("station_id", {}),
     "it_piemonte": ("station_id", {"superficie_bacino": "km2", "basin_surface": "km2"}),
     "it_sir": ("station_id", {"sup_kmq": "km2"}),
     "lt_lhmt": ("code", {}),
