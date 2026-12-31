@@ -20,13 +20,11 @@ from rivretrieve._internal.engine import (
 )
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.request_policy import OperatingRecommendation, PublisherServicePolicy
 
 from .plugin import PROVIDER_ID
 from .series import PRODUCT_SPECS
 
 BASE_URL: Final[str] = "https://hsi-sh.de/pegel/download"
-SERVICE_ID: Final[str] = f"{PROVIDER_ID}.hsi"
 
 _EXPECTED_SUFFIX: Final[dict[str, Literal["q", "w"]]] = {
     "abfluss": "q",
@@ -59,22 +57,6 @@ class DeShRouteCoordinates:
                 f"Unsupported {PROVIDER_ID} route coordinates: product_id={self.product_id!r}, suffix={self.suffix!r}"
             )
 
-
-HSI_SERVICE_POLICY: Final[PublisherServicePolicy] = PublisherServicePolicy(
-    service_id=SERVICE_ID,
-    host_origins=("https://hsi-sh.de",),
-    operations=("observations",),
-    recommendations=OperatingRecommendation(
-        minimum_interval_seconds=1.0,
-        max_in_flight=1,
-        timeout_seconds=60.0,
-        reason="Conservative RivRetrieve operating recommendation for hsi-sh.de static observation CSV downloads.",
-    ),
-    notes=(
-        "hsi-sh.de returns HTTP 404 on /robots.txt and publishes no numeric rate limit; "
-        "offline catalogue capture on opendata.schleswig-holstein.de separately honors Crawl-delay: 10."
-    ),
-)
 
 # Each product can carry mw, ew, thw, or tlw dynamically; keep UnknownTemporalSupport and engine default
 # fetch_padding=None (+/- 2 days) so intraday queries cover 00:00:00 for response-discovered mw streams.
@@ -119,8 +101,6 @@ def window_declarations() -> ProductWindowDeclarations:
 
 __all__ = [
     "BASE_URL",
-    "HSI_SERVICE_POLICY",
-    "SERVICE_ID",
     "DeShRouteCoordinates",
     "config",
     "validate_station_id",

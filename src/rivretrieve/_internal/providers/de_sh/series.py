@@ -195,6 +195,7 @@ def physical_facts(product_id: str, value_type: ValueType) -> PhysicalFacts:
     return fact.model_copy(update={"facts_id": stable_id(fact.model_dump_json(exclude={"facts_id"}))})
 
 
+@lru_cache(maxsize=8)
 def placeholder_identity(product_id: str) -> SourceIdentity:
     """Build offline catalogue response-origin placeholder ``SourceIdentity`` (``published_id=None``)."""
     spec = _require_spec(product_id)
@@ -206,6 +207,7 @@ def placeholder_identity(product_id: str) -> SourceIdentity:
     )
 
 
+@lru_cache(maxsize=16)
 def series_identity(product_id: str, value_type: ValueType) -> SourceIdentity:
     """Build concrete response-discovered ``SourceIdentity`` keyed by publisher ``valueType``."""
     spec = _require_spec(product_id)

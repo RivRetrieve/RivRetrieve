@@ -29,9 +29,9 @@ from rivretrieve._internal.request_planning import (
 )
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
-from .config import BASE_URL, SERVICE_ID, DeShRouteCoordinates, validate_station_id
+from .config import BASE_URL, DeShRouteCoordinates, validate_station_id
 from .parse import parse
-from .plugin import PROVIDER_ID
+from .plugin import PROVIDER_ID, SERVICE_ID
 from .series import concrete_known_series
 
 _CSV_HEADERS: dict[str, str] = {"Accept": "text/csv,*/*"}

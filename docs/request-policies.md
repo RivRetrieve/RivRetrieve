@@ -219,6 +219,8 @@ column.
 | [`de_niwis`](providers/de_niwis.md) | `de_niwis.api` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | window 14,000 d (correctness max 14,999 d) | none |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `de_pegelonline.rest_v2` | public | `observations` | 0.25 s | 2 | none | none |
 | [`de_rlp`](providers/de_rlp.md) | `de_rlp.restdienste` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
+| [`de_sh`](providers/de_sh.md) | `de_sh.hsi` | public | `observations` | 1 s | 1 | none | none |
+| [`de_sh`](providers/de_sh.md) | `de_sh.opendata` | public | `catalogue_capture` | 10.5 s (publisher min 10 s) | 1 | none | none |
 | [`dk_vanda`](providers/dk_vanda.md) | `dk_vanda.vanda` | public | `observations` | 0.25 s | 2 | none | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.estmodel` | public | `observations` | 0.2 s | 4 | window 25 y | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.keskkonnaandmed` | public | `observations`, `lookup` | 0.25 s | 2 | page max 20,000 (publisher); window 365 d | none |

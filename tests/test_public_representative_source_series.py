@@ -168,6 +168,7 @@ def test_public_nve_failed_explicit_version_survives_physical_predicate(
         pytest.param("be_wal", marks=pytest.mark.recorded("maintenance/observations/be_wal/retrieval")),
         pytest.param("bg_nimh", marks=pytest.mark.recorded("maintenance/observations/bg_nimh/retrieval")),
         pytest.param("co_ideam", marks=pytest.mark.recorded("maintenance/observations/co_ideam/retrieval")),
+        pytest.param("de_sh", marks=pytest.mark.recorded("maintenance/observations/de_sh/retrieval")),
         pytest.param("ee_est", marks=pytest.mark.recorded("maintenance/observations/ee_est/retrieval")),
         pytest.param("ie_opw", marks=pytest.mark.recorded("maintenance/observations/ie_opw/retrieval")),
         pytest.param("is_imo", marks=pytest.mark.recorded("maintenance/observations/is_imo/retrieval")),
@@ -313,6 +314,38 @@ def test_public_explicit_series_cache_and_bundle_preserve_identity(provider, mon
             statistic="mean",
         )
         start, end = "2023-05-01", "2023-05-10"
+    elif provider == "de_sh":
+        from rivretrieve._internal.transport import TransportResponse
+
+        web_dir = retained_evidence_root / "maintenance/observations/de_sh/retrieval/access_web"
+        body = (web_dir / "de-sh-114069-q-csv.body").read_bytes()
+        receipt = json.loads((web_dir / "de-sh-114069-q-csv.receipt.json").read_text(encoding="utf-8"))
+        expected_url = str(receipt["request_url"])
+        retrieved_at = datetime.fromisoformat(str(receipt["acquired_at"]).replace("Z", "+00:00")).astimezone(UTC)
+
+        class _DeShReplay:
+            def send(self, req):
+                assert req.url == expected_url
+                assert req.headers.get("Accept") == "text/csv,*/*"
+                return TransportResponse(
+                    content=body,
+                    status_code=200,
+                    retrieved_at=retrieved_at,
+                    content_type="text/csv",
+                    url=req.url,
+                    request_parameters={},
+                )
+
+            def close(self) -> None:
+                return None
+
+        monkeypatch.setattr(discovery, "HttpClient", _DeShReplay)
+        selection = rr.find(
+            provider=provider,
+            station="114069",
+            quantity="discharge",
+        )
+        start, end = "2020-01-01", "2020-01-05"
     elif provider == "ee_est":
         from tests.test_ee_est_recorded_public import _response_matching_request
 

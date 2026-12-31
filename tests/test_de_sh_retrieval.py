@@ -93,13 +93,12 @@ def _make_payload(
 
 def test_config_window_declarations_routes_policy_and_station_id_validation() -> None:
     from rivretrieve._internal.providers.de_sh.config import (
-        HSI_SERVICE_POLICY,
-        SERVICE_ID,
         DeShRouteCoordinates,
         config,
         validate_station_id,
         window_declarations,
     )
+    from rivretrieve._internal.providers.de_sh.plugin import OPENDATA_SERVICE_ID, PLUGIN, SERVICE_ID
 
     cfg = config()
     assert cfg.zone == ZoneValue("unknown")
@@ -121,12 +120,15 @@ def test_config_window_declarations_routes_policy_and_station_id_validation() ->
         assert decl.fetch_padding is None
 
     assert SERVICE_ID == "de_sh.hsi"
-    assert HSI_SERVICE_POLICY.service_id == SERVICE_ID
-    assert HSI_SERVICE_POLICY.host_origins == ("https://hsi-sh.de",)
-    assert HSI_SERVICE_POLICY.recommendations is not None
-    assert HSI_SERVICE_POLICY.recommendations.minimum_interval_seconds == 1.0
-    assert HSI_SERVICE_POLICY.recommendations.max_in_flight == 1
-    assert HSI_SERVICE_POLICY.recommendations.timeout_seconds == 60.0
+    assert OPENDATA_SERVICE_ID == "de_sh.opendata"
+    policies_by_id = {policy.service_id: policy for policy in PLUGIN.service_policies}
+    assert set(policies_by_id) == {SERVICE_ID, OPENDATA_SERVICE_ID}
+    hsi_policy = policies_by_id[SERVICE_ID]
+    assert hsi_policy.host_origins == ("https://hsi-sh.de",)
+    assert hsi_policy.recommendations is not None
+    assert hsi_policy.recommendations.minimum_interval_seconds == 1.0
+    assert hsi_policy.recommendations.max_in_flight == 1
+    assert hsi_policy.recommendations.timeout_seconds == 60.0
 
     assert validate_station_id("114069") == "114069"
     assert validate_station_id("000123") == "000123"
@@ -142,9 +144,10 @@ def test_config_window_declarations_routes_policy_and_station_id_validation() ->
 
 def test_request_planner_plans_unwindowed_gets_filters_placeholders_and_keeps_404_failed() -> None:
     from rivretrieve._internal.engine import RenderedWindow
-    from rivretrieve._internal.providers.de_sh.config import SERVICE_ID, config
+    from rivretrieve._internal.providers.de_sh.config import config
     from rivretrieve._internal.providers.de_sh.fetch import DeShRequestPlanner
     from rivretrieve._internal.providers.de_sh.parse import parse
+    from rivretrieve._internal.providers.de_sh.plugin import SERVICE_ID
     from rivretrieve._internal.providers.de_sh.series import (
         placeholder_identity,
         placeholder_physical_facts,
