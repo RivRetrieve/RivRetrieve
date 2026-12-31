@@ -24,10 +24,7 @@ from rivretrieve._internal.acquisition_provenance import (
     verify_provenance_statement_recordings,
 )
 from rivretrieve._internal.catalogue_origins import OriginDeclarations, enforce_catalogue_origins
-from rivretrieve._internal.catalogues.artifact import (
-    PackagedCatalogArtifact,
-    packaged_catalogue_artifact_from_components,
-)
+from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifact_from_components
 from rivretrieve._internal.catalogues.inputs import (
     read_original_recording,
     read_selection_document,
@@ -43,18 +40,17 @@ from rivretrieve._internal.catalogues.schemas import (
     StationCatalog,
     StationProductCatalog,
 )
-from rivretrieve._internal.catalogues.source_descriptions import generic_source_descriptions
 from rivretrieve._internal.catalogues.source_series import SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
 
 from .plugin import PROVIDER_ID
+from .series import describe_catalogue_placeholders
 
 __all__ = [
     "NATIVE_SOURCE_SCHEMA",
     "DeShCatalogueSources",
     "GeneratedDeShCatalogue",
     "build_catalogue",
-    "describe_catalogue_sources",
     "main",
     "read_catalogue_sources",
     "read_native_sources",
@@ -110,6 +106,7 @@ class GeneratedDeShCatalogue:
     stations: StationCatalog
     station_products: StationProductCatalog
     acquisition_provenance: AcquisitionProvenance
+    source_descriptions: SourceDescriptions
     station_metadata: pl.DataFrame
     metadata_field_catalog: list[dict[str, Any]]
 
@@ -201,7 +198,9 @@ def _parse_ckan_package(
                 tag_names.add(name)
     wb_tags = tag_names - _BOILERPLATE_TAGS
     if len(wb_tags) > 1:
-        raise FatalContractError(f"{PROVIDER_ID} station {mstnr} ({param}) has multiple water-body tags: {sorted(wb_tags)!r}")
+        raise FatalContractError(
+            f"{PROVIDER_ID} station {mstnr} ({param}) has multiple water-body tags: {sorted(wb_tags)!r}"
+        )
     water_body_name = next(iter(wb_tags)) if wb_tags else None
 
     status_tags = tag_names & _STATUS_TAGS
@@ -255,8 +254,7 @@ def _parse_ckan_package(
     for raw_res in resources:
         res = _as_dict(raw_res)
         if res is not None and (
-            str(res.get("mimetype", "")).lower() == "text/csv"
-            or str(res.get("url", "")).lower().endswith(".csv")
+            str(res.get("mimetype", "")).lower() == "text/csv" or str(res.get("url", "")).lower().endswith(".csv")
         ):
             csv_resources.append(res)
     if len(csv_resources) != 1:
@@ -329,7 +327,14 @@ def station_native_table(
         pkgs = by_station[station_id]
         canonical = pkgs.get("Wasserstand") or next(iter(pkgs.values()))
         for other_param, other in pkgs.items():
-            for field in ("station_name", "water_body_name", "betriebsstatus", "contact_name", "latitude_raw", "longitude_raw"):
+            for field in (
+                "station_name",
+                "water_body_name",
+                "betriebsstatus",
+                "contact_name",
+                "latitude_raw",
+                "longitude_raw",
+            ):
                 if canonical[field] != other[field]:
                     raise FatalContractError(
                         f"{PROVIDER_ID} station {station_id} field {field!r} disagrees across packages ({other_param})"
@@ -349,8 +354,7 @@ def station_native_table(
             longitude: float | None = None
         else:
             if not (
-                _SH_LAT_BOUNDS[0] <= lat_raw <= _SH_LAT_BOUNDS[1]
-                and _SH_LON_BOUNDS[0] <= lon_raw <= _SH_LON_BOUNDS[1]
+                _SH_LAT_BOUNDS[0] <= lat_raw <= _SH_LAT_BOUNDS[1] and _SH_LON_BOUNDS[0] <= lon_raw <= _SH_LON_BOUNDS[1]
             ):
                 raise FatalContractError(
                     f"{PROVIDER_ID} station {station_id} coordinates ({lat_raw}, {lon_raw}) outside Schleswig-Holstein bounds"
@@ -388,9 +392,7 @@ def station_native_table(
                     else None
                 ),
                 "pnp": (
-                    _parse_optional_float(llur["pnp"], field="pnp", station_id=station_id)
-                    if llur is not None
-                    else None
+                    _parse_optional_float(llur["pnp"], field="pnp", station_id=station_id) if llur is not None else None
                 ),
                 "pnp_gueltig_ab": (
                     _parse_optional_iso_date(llur["pnp_gueltig_ab"], field="pnp_gueltig_ab", station_id=station_id)
@@ -408,11 +410,6 @@ def station_native_table(
         raise FatalContractError(f"{PROVIDER_ID} CKAN package_search yielded zero retained stations after filtering")
     frame = pl.DataFrame(rows, schema=NATIVE_SOURCE_SCHEMA).sort("station_id")
     return stamp_native_table(frame, retrieved_at)
-
-
-def describe_catalogue_sources(artifact: PackagedCatalogArtifact) -> SourceDescriptions:
-    """Keep Step 2 product physical facts unestablished until Step 3 settles observation semantics."""
-    return generic_source_descriptions(artifact, None)
 
 
 def _build_products() -> ProductCatalog:
@@ -515,15 +512,16 @@ def build_catalogue(
     products = _build_products()
     station_products = _build_station_products(native_table, checked_on)
     provider_info = _build_provider_info(checked_on, provenance)
-    artifact = packaged_catalogue_artifact_from_components(
+    source_descriptions = describe_catalogue_placeholders()
+    packaged_catalogue_artifact_from_components(
         provider_info,
         products,
         stations,
         station_products,
         acquisition_provenance=provenance,
+        source_descriptions=source_descriptions,
         on_issue="raise",
     )
-    describe_catalogue_sources(artifact)
     if station_metadata is None or metadata_field_catalog is None:
         station_metadata, metadata_field_catalog = project_station_metadata(native_table, stations)
     return GeneratedDeShCatalogue(
@@ -532,6 +530,7 @@ def build_catalogue(
         stations=stations,
         station_products=station_products,
         acquisition_provenance=provenance,
+        source_descriptions=source_descriptions,
         station_metadata=station_metadata,
         metadata_field_catalog=metadata_field_catalog,
     )

@@ -20,7 +20,6 @@ from rivretrieve._internal.issues import FatalContractError
 
 from .generate_catalogue import (
     build_catalogue,
-    describe_catalogue_sources,
     read_catalogue_sources,
     read_native_sources,
 )
@@ -97,6 +96,7 @@ def _build(
         stations=generated.stations,
         station_products=generated.station_products,
         acquisition_provenance=generated.acquisition_provenance,
+        source_descriptions=generated.source_descriptions,
         station_metadata=generated.station_metadata,
         metadata_field_catalog=generated.metadata_field_catalog,
     )
@@ -116,7 +116,6 @@ CATALOGUE_PLUGIN: Final[CatalogueBuildPlugin] = CatalogueBuildPlugin(
         f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py",
         "project_station_metadata",
     ),
-    source_describer=describe_catalogue_sources,
     selection_path=_SELECTION_PATH,
     evidence_scopes=EvidenceScopes(
         certification_scopes=(
