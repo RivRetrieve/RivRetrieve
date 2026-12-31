@@ -1,3 +1,7 @@
+---
+description: Maintenance conventions and provenance lineage for packaged provider station catalogues in RivRetrieve.
+---
+
 # Catalogue provenance and maintenance
 
 This document owns the maintenance conventions for packaged provider catalogues. The

@@ -237,7 +237,10 @@ def test_it_umbria_page_catalogue_links_and_offline_examples(monkeypatch: pytest
     station_metadata_doc = (ROOT / "docs/station-metadata.md").read_text(encoding="utf-8")
     assert "[`it_umbria`](providers/it_umbria.md)" in station_metadata_doc
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "| Italy | Regione Umbria, Servizio Idrografico | `it_umbria` | 52 | Bulk download |" in readme_text
+    assert (
+        "| Italy | [Regione Umbria, Servizio Idrografico](https://rivretrieve.github.io/providers/it_umbria/) | `it_umbria` | 52 | Bulk download |"
+        in readme_text
+    )
     assert "https://rivretrieve.github.io/providers/it_umbria/" in readme_text
 
     # Compile local store with verified 354500 rows and assert exact output parity

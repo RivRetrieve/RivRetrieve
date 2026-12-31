@@ -1,3 +1,7 @@
+---
+description: Normative Hive-partitioned Parquet and manifest contract for local RivRetrieve observation stores.
+---
+
 # Observation store layout
 
 ## Status and authority

@@ -63,3 +63,16 @@ State what the reader needs to understand or do rather than how maintainers veri
   interface. Document non-obvious constraints, units, return contents, side effects,
   and failure behavior, and add examples when they clarify use.
 - Follow the prose rules above and keep docstrings accurate when interfaces change.
+
+## Page metadata
+
+- New user-facing pages in `docs/` (outside `docs/providers/`) should include a
+  double-quoted YAML frontmatter `description` (concise, factual, around 120 to
+  160 characters, no em dashes).
+- Provider guides under `docs/providers/<provider>.md` get their
+  `<meta name="description">` automatically from their `#` heading and opening
+  summary table via `docs/hooks.py`; add explicit frontmatter `description` only
+  when an override is needed.
+- `docs/providers/index.md` and `docs/index.md` are populated from `README.md`
+  during the MkDocs build. Keep provider agency names linked to
+  `https://rivretrieve.github.io/providers/<provider>/` in the `README.md` table.

@@ -1,3 +1,7 @@
+---
+description: Maintainer workflow for the private RivRetrieve verification evidence archive and controlled source verification.
+---
+
 # Verification evidence
 
 The private [source archive](https://github.com/RivRetrieve/verification-evidence)

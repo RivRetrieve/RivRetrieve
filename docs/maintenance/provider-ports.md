@@ -684,7 +684,7 @@ that RivRetrieve composes as a suggested citation so readers can distinguish it
 from the publisher's own wording.
 
 Follow [documentation guidance](../AGENTS.md) and use existing
-[provider pages](../providers/) for scope. Link general usage rather
+[provider pages](../providers/index.md) for scope. Link general usage rather
 than repeat it. Do not present a successful example as proof of continuous coverage.
 
 Reuse shared layout verbatim rather than inventing a new shape per provider.
@@ -729,3 +729,12 @@ the new page.
 
 **Outcome:** users can understand the result and its limits without reconstructing
 the investigation. Documentation and implemented behavior agree.
+
+When registering the new provider in `README.md` ("Providers and access" table),
+link the agency name directly to `https://rivretrieve.github.io/providers/<provider>/`
+and keep the bare `` `<provider>` `` code in the `Provider` column. You do not need
+to edit `docs/providers/index.md` (it is populated from `README.md` at docs build
+time) or add manual YAML `description` frontmatter to `docs/providers/<provider>.md`
+(`docs/hooks.py` derives each provider page's `<meta name="description">` from its
+`#` heading and opening summary table, while still honoring an explicit frontmatter
+`description` if provided).
