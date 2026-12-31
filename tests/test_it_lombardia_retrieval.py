@@ -90,9 +90,9 @@ def test_config_and_window_declarations_cover_all_four_products() -> None:
 
 def test_two_tier_service_policy_and_crawl_delay_floor() -> None:
     from rivretrieve._internal.providers.it_lombardia.plugin import PLUGIN, SOCRATA_SERVICE_ID
-    from rivretrieve._internal.providers.registration import CatalogueOnly
+    from rivretrieve._internal.providers.registration import LiveStages
 
-    assert isinstance(PLUGIN.observations, CatalogueOnly)
+    assert isinstance(PLUGIN.observations, LiveStages)
     assert SOCRATA_SERVICE_ID == "it_lombardia.socrata"
 
     anon = rr.policy("it_lombardia", auth_tier=AuthTier.ANONYMOUS)
