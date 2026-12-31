@@ -1,3 +1,7 @@
+---
+description: Specification of RivRetrieve's rr:absence vocabulary for distinguishing unpublished and withheld catalogue facts.
+---
+
 # Catalogue absence vocabulary
 
 RivRetrieve's local `rr:absence` property records why catalogue information is unavailable.

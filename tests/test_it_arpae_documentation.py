@@ -144,7 +144,7 @@ def test_it_arpae_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "providers/it_arpae.md" in (ROOT / "mkdocs.yml").read_text()
     assert "[`it_arpae`](providers/it_arpae.md)" in (ROOT / "docs/station-metadata.md").read_text()
     assert (
-        "| Italy | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |"
+        "| Italy | [Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC)](https://rivretrieve.github.io/providers/it_arpae/) | `it_arpae` | 380 | Open |"
         in (ROOT / "README.md").read_text()
     )
 

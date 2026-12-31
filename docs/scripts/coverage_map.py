@@ -88,6 +88,35 @@ def country_counts(
 
 def draw(world, stations: pl.DataFrame, out: Path) -> None:
     """Render implemented and planned countries on a transparent sea, without station geometry."""
+    _render_map(world, stations, out, transparent=True, figsize=(14, 7), dpi=200)
+
+
+def draw_social_card(world, stations: pl.DataFrame, out: Path) -> None:
+    """Render an opaque 1200x630 social preview card (Bluesky, X, Open Graph)."""
+    _render_map(
+        world,
+        stations,
+        out,
+        transparent=False,
+        figsize=(12, 6.3),
+        dpi=100,
+        title="RivRetrieve",
+        subtitle="Global river gauge data in Python",
+    )
+
+
+def _render_map(
+    world,
+    stations: pl.DataFrame,
+    out: Path,
+    *,
+    transparent: bool,
+    figsize: tuple[float, float],
+    dpi: int,
+    title: str | None = None,
+    subtitle: str | None = None,
+) -> None:
+    """Render implemented and planned countries without station geometry."""
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch
 
@@ -100,14 +129,23 @@ def draw(world, stations: pl.DataFrame, out: Path) -> None:
     land = land.to_crs(ROBINSON)
     planned = land.loc[land["ADM0_A3"].isin(PLANNED_COUNTRY.keys() - counts.keys())]
     plt.rcParams["hatch.linewidth"] = 0.9
-    fig, ax = plt.subplots(figsize=(14, 7))
+    fig, ax = plt.subplots(figsize=figsize, dpi=dpi)
+    if not transparent:
+        fig.patch.set_facecolor("white")
+        ax.set_facecolor("white")
     land.plot(ax=ax, color=LAND, edgecolor="white", linewidth=0.25)
     land.loc[land["gauges"].notna()].plot(ax=ax, color=IMPLEMENTED, edgecolor="white", linewidth=0.25)
     if not planned.empty:
         planned.plot(ax=ax, facecolor="none", edgecolor=PLANNED, hatch="////", linewidth=0.5)
     ax.set_axis_off()
     ax.margins(0.01)
-    fig.subplots_adjust(left=0, right=1, top=1, bottom=0.08)
+    if title:
+        fig.subplots_adjust(left=0.02, right=0.98, top=0.84, bottom=0.10)
+        fig.text(0.5, 0.935, title, ha="center", va="top", fontsize=22, fontweight="bold", color="#0F172A")
+        if subtitle:
+            fig.text(0.5, 0.875, subtitle, ha="center", va="top", fontsize=12.5, color="#475569")
+    else:
+        fig.subplots_adjust(left=0, right=1, top=1, bottom=0.08)
     handles = [
         Patch(facecolor=IMPLEMENTED, edgecolor="none", label="Implemented"),
         Patch(facecolor="none", edgecolor=PLANNED, hatch="////", label="Coming soon"),
@@ -124,9 +162,9 @@ def draw(world, stations: pl.DataFrame, out: Path) -> None:
         edgecolor="none",
         framealpha=1,
         labelcolor="#1F2328",
-        borderpad=0.8,
+        borderpad=0.6 if title else 0.8,
     )
-    fig.savefig(out, dpi=200, transparent=True)
+    fig.savefig(out, dpi=dpi, transparent=transparent, facecolor="none" if transparent else "white")
     plt.close(fig)
 
 
@@ -136,6 +174,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Draw country coverage by unique gauging station count")
     parser.add_argument("--world", default=BOUNDARIES, help="Natural Earth Admin 0 Countries ZIP or shapefile")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--social-out",
+        type=Path,
+        default=None,
+        help="Output path for the opaque 1200x630 Open Graph social card (defaults to social-card.png beside --out)",
+    )
     args = parser.parse_args()
     supported = [
         plugin.provider_id
@@ -154,7 +198,11 @@ def main() -> None:
         f"{sum(counts.values()):,} unique provider-station records; {len(supported)} providers; {len(counts)} countries"
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    draw(gpd.read_file(args.world), stations, args.out)
+    world = gpd.read_file(args.world)
+    draw(world, stations, args.out)
+    social_out = args.social_out or args.out.with_name("social-card.png")
+    social_out.parent.mkdir(parents=True, exist_ok=True)
+    draw_social_card(world, stations, social_out)
 
 
 if __name__ == "__main__":

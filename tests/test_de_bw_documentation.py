@@ -81,6 +81,11 @@ def test_de_bw_guide_is_linked_plain_and_matches_packaged_catalogue() -> None:
     assert "- Germany (Baden-Württemberg, LUBW UDO 4.0): providers/de_bw.md" in mkdocs_cfg
     assert "| [`de_bw`](providers/de_bw.md) | `Station` | `Gewässer` | — | — | — |" in metadata_doc
     assert "[LUBW's UIS terms](providers/de_bw.md#terms-and-citation)" in metadata_doc
+    assert (
+        "| Germany | [LUBW Landesanstalt für Umwelt Baden-Württemberg (UDO 4.0)]"
+        "(https://rivretrieve.github.io/providers/de_bw/) | `de_bw` | 255 | Open |"
+        in (ROOT / "README.md").read_text(encoding="utf-8")
+    )
 
     selected = rr.find(provider="de_bw")
     catalogue_root = ROOT / "src/rivretrieve/_internal/providers/de_bw/catalogue"

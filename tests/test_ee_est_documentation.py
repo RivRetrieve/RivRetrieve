@@ -202,7 +202,7 @@ def test_ee_est_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "[`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — |" in station_metadata_doc
     assert "[Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation)" in station_metadata_doc
     assert (
-        "| Estonia | Estonian Environment Agency (Keskkonnaagentuur) | `ee_est` | 60 | Open |"
+        "| Estonia | [Estonian Environment Agency (Keskkonnaagentuur)](https://rivretrieve.github.io/providers/ee_est/) | `ee_est` | 60 | Open |"
         in (ROOT / "README.md").read_text()
     )
 

@@ -177,7 +177,7 @@ def test_si_arso_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "providers/si_arso.md" in (ROOT / "mkdocs.yml").read_text()
     assert "[`si_arso`](providers/si_arso.md)" in (ROOT / "docs/station-metadata.md").read_text()
     assert (
-        "| Slovenia | Agencija Republike Slovenije za okolje (ARSO) | `si_arso` | 615 | Open |"
+        "| Slovenia | [Agencija Republike Slovenije za okolje (ARSO)](https://rivretrieve.github.io/providers/si_arso/) | `si_arso` | 615 | Open |"
         in (ROOT / "README.md").read_text()
     )
 

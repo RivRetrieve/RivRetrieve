@@ -1,3 +1,7 @@
+---
+description: "Offline station metadata in RivRetrieve: coordinates, drainage area, elevation, provider-specific extra fields, units, datums, and data rights."
+---
+
 # Station metadata
 
 `rr.metadata(selection)` returns one row per selected gauge in a fixed ten-column
