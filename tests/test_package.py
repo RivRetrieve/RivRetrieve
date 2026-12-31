@@ -96,6 +96,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "cz_chmi": (4_155, 0, 0),
         "de_bayern": (7_116, 0, 0),
         "de_niwis": (790, 0, 0),
+        "de_nrw": (502, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
         "dk_vanda": (4_695, 0, 0),
@@ -190,6 +191,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
         ),
         "de_niwis": (None, None),
+        "de_nrw": ("Datenlizenz Deutschland – Zero – Version 2.0", None),
         "de_pegelonline": (
             "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
             None,
