@@ -238,7 +238,7 @@ def parse_payload_rows(
     spec = _spec_for_product(product_id)
     try:
         payload = json.loads(raw_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, ValueError) as exc:
         raise UnsupportedSourceStructureError(f"de_bw {product_id} payload is not valid UTF-8 JSON") from exc
     if not isinstance(payload, dict):
         raise UnsupportedSourceStructureError(f"de_bw {product_id} payload must be a JSON object")

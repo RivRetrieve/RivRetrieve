@@ -356,7 +356,6 @@ def test_parse_daily_splits_historical_interval_and_recent_mutating_tail_plus_un
     assert by_ts[datetime(2026, 12, 29, 0, 0)] == pytest.approx(12.4)
     assert by_ts[datetime(2026, 12, 30, 0, 0)] == pytest.approx(-0.823)
 
-    by_cov = [(o.status, o.coverage, o.window.start, o.window.end, o.observation_keys) for o in parsed.outcomes]
     hist = [o for o in parsed.outcomes if o.status is OutcomeStatus.SUCCESS and o.coverage == "interval"]
     tail = [o for o in parsed.outcomes if o.status is OutcomeStatus.SUCCESS and o.coverage == "observations"]
     unres = [o for o in parsed.outcomes if o.status is OutcomeStatus.UNRESOLVED]
@@ -385,7 +384,6 @@ def test_parse_daily_splits_historical_interval_and_recent_mutating_tail_plus_un
         start=datetime(2026, 12, 25, 0, 0),
         end=datetime(2026, 12, 30, 23, 59, 59, 999999),
     )
-    assert by_cov  # keep reference clean
 
 
 def test_parse_daily_historical_only_tail_only_and_internal_gaps() -> None:
@@ -864,3 +862,29 @@ def test_accumulated_store_daily_reuse_mutating_today_replacement_and_15min_roll
     assert s2_vals[datetime(2026, 12, 26, 0, 0)] == pytest.approx(0.79)
     assert s2_vals[datetime(2026, 12, 27, 0, 0)] == pytest.approx(0.81)
     assert s2_vals[datetime(2026, 12, 31, 0, 0)] == pytest.approx(0.82)
+
+    # Third call targeting strictly aged-out Dec 26 window (new response starts Dec 27 -> UNRESOLVED):
+    # previously cached Dec 26 row must still be served alongside the unresolved outcome!
+    req_aged_out = ObservationRequest(
+        provider_id=PROVIDER_ID,
+        stations=("105",),
+        products=(ProductId("15min_stage"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2026, 12, 26, 0, 0)),
+            WindowEndpoint.from_datetime(datetime(2026, 12, 26, 23, 59, 59, 999999)),
+        ),
+        known_series=(sub_known,),
+        scope=sub_scope,
+    )
+    s3 = drive(
+        req_aged_out,
+        _DeBwStages(),
+        provenance=_provenance(req_aged_out, requested_at=datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC)),
+        transport=sub_transport,
+        cache="reuse",
+        store=sub_store,
+    )
+    assert sub_transport.calls == 3
+    s3_vals = dict(zip(s3.canonical_rows["time"].to_list(), s3.canonical_rows["value"].to_list(), strict=True))
+    assert s3_vals == {datetime(2026, 12, 26, 0, 0): pytest.approx(0.79)}
+    assert any(o.status is OutcomeStatus.UNRESOLVED for o in s3.outcomes)

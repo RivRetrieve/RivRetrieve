@@ -125,9 +125,12 @@ def _parse_kml_stations(kml_bytes: bytes) -> dict[str, tuple[str, str, float | N
             str(el.attrib.get("name", "")): (el.text or "").strip() for el in pm.findall(".//kml:SimpleData", _KML_NS)
         }
         raw_id = sd.get("Messstellennummer", "").strip()
-        if not raw_id or not raw_id.isdigit():
+        if not raw_id or not raw_id.isascii() or not raw_id.isdigit():
             raise FatalContractError(f"de_bw KML Placemark has invalid Messstellennummer {raw_id!r}")
-        sid = str(int(raw_id))
+        numeric_id = int(raw_id)
+        if numeric_id <= 0:
+            raise FatalContractError(f"de_bw KML Placemark has non-positive Messstellennummer {raw_id!r}")
+        sid = str(numeric_id)
         if sid in stations:
             raise FatalContractError(f"Duplicate Messstellennummer {sid!r} in de_bw KML")
         station_name = sd.get("Station", "").strip()
@@ -178,7 +181,10 @@ def _parse_d_messstelle_tabledata(tabledata_bytes: bytes) -> dict[str, str]:
         values = row.get("values") if isinstance(row, dict) else None
         if not isinstance(values, list) or len(values) < 3:
             raise FatalContractError(f"de_bw D Messstelle row has unexpected shape: {row!r}")
-        sid = str(int(values[1]))
+        raw_id = values[1]
+        if type(raw_id) is not int or raw_id <= 0:
+            raise FatalContractError(f"de_bw D Messstelle row has invalid Messstellennummer: {raw_id!r}")
+        sid = str(raw_id)
         river = str(values[2]).strip()
         if sid in rivers_by_id:
             raise FatalContractError(f"Duplicate Messstellennummer {sid!r} in de_bw D Messstelle")

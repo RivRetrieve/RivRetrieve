@@ -129,7 +129,7 @@ station_info = rr.metadata(kirchen).select("station_name", "water_body_name")
 
 UDO 4.0 does not publish gauge-zero elevations, vertical datums, or catchment
 drainage areas for `de_bw`, so stage `vertical_reference` and `vertical_datum`
-remain unknown (`source_silent`) and `rr.metadata(...)` exposes `station_name` and
+remain unknown (`None`) and `rr.metadata(...)` exposes `station_name` and
 `water_body_name` with no extra columns. Inspect declared fields offline with
 `rr.metadata_fields("de_bw")`.
 
@@ -150,12 +150,17 @@ values to three significant figures (for example `0.001 m³/s` below `1 m³/s`,
 ## Time, coverage, and API behavior
 
 UDO 4.0 `EXPORTVIEWS` responses omit time-zone and day-boundary columns, and
-published LUBW workbook metadata and HVZ hydrology documentation do not agree on a
-single fixed offset versus civil local time across daylight saving transitions.
-RivRetrieve therefore keeps `time_zone` as `"unknown"` on every row and refuses UTC
-conversion: calling `rr.to_utc(result)` raises `FatalContractError`. Naive `start`
-and `end` bounds passed to `rr.fetch(...)` are matched directly against the
-source's naive timestamps.
+published LUBW workbook metadata (`Europe/Berlin`) and HVZ hydrology documentation
+(`MEZ`, UTC+01:00) do not agree on a single fixed offset versus civil local time
+across daylight saving transitions. RivRetrieve therefore keeps `time_zone` as
+`"unknown"` on every row and refuses UTC conversion: calling `rr.to_utc(result)`
+raises `FatalContractError`. Naive `start` and `end` bounds passed to
+`rr.fetch(...)` are matched directly against the source's naive timestamps.
+Because the rolling five-day 15-minute feed has not yet been observed across an
+October daylight saving fall-back transition, and RivRetrieve rejects duplicate
+timestamps rather than guessing an offset, a 15-minute fetch spanning a fall-back
+Sunday will fail with `source.unsupported_structure` if LUBW emits repeated
+`02:00` to `02:45` wall-clock timestamps without a UTC offset.
 
 Daily and 15-minute routes differ in historical reach and update behavior:
 

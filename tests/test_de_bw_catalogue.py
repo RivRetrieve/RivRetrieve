@@ -603,3 +603,31 @@ def test_de_bw_packaged_discovery_and_metadata_fields() -> None:
     assert fields["source_field"].to_list() == ["Station", "Gewässer"]
     assert fields["core_column"].to_list() == ["station_name", "water_body_name"]
     assert fields["in_extra"].to_list() == [False, False]
+
+
+@pytest.mark.parametrize("bad_kml_id", ["0", "00", "١٠٥", "-105", "abc"])
+def test_kml_station_parser_rejects_zero_and_non_ascii_ids(bad_kml_id: str) -> None:
+    from rivretrieve._internal.providers.de_bw.generate_catalogue import _parse_kml_stations
+
+    bad_kml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark>'
+        "<ExtendedData><SchemaData>"
+        f'<SimpleData name="Messstellennummer">{bad_kml_id}</SimpleData>'
+        '<SimpleData name="Station">Test</SimpleData>'
+        '<SimpleData name="Gewässer">Donau</SimpleData>'
+        "</SchemaData></ExtendedData>"
+        "<Point><coordinates>8.68,47.92</coordinates></Point>"
+        "</Placemark></Document></kml>"
+    ).encode()
+    with pytest.raises(FatalContractError):
+        _parse_kml_stations(bad_kml)
+
+
+@pytest.mark.parametrize("bad_table_id", [True, False, 0, -5, "105", 105.0])
+def test_d_messstelle_parser_rejects_booleans_and_non_positive_ints(bad_table_id: object) -> None:
+    from rivretrieve._internal.providers.de_bw.generate_catalogue import _parse_d_messstelle_tabledata
+
+    bad_table = json.dumps({"rowsTotal": 1, "rows": [{"values": ["Test", bad_table_id, "Donau"]}]}).encode()
+    with pytest.raises(FatalContractError):
+        _parse_d_messstelle_tabledata(bad_table)
