@@ -6,6 +6,7 @@ import json
 from datetime import UTC, date, datetime
 from hashlib import sha256
 from pathlib import Path
+from typing import Literal
 
 import polars as pl
 import pytest
@@ -83,7 +84,10 @@ def _sample_ckan_payload() -> dict[str, object]:
                     "title": "Hydrologisches Pegel-Messnetz",
                     "tags": [{"name": "Pegel"}],
                     "extras": [
-                        {"key": "uri", "value": "http://registry.gdi-de.org/id/de.sh/1f7866d9-c39c-4e55-823d-3c4faf7d299c"}
+                        {
+                            "key": "uri",
+                            "value": "http://registry.gdi-de.org/id/de.sh/1f7866d9-c39c-4e55-823d-3c4faf7d299c",
+                        }
                     ],
                     "resources": [],
                 },
@@ -339,6 +343,22 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
         media_type="application/json",
         sha256="d" * 64,
     )
+    rec_schema_q = RecordingReference(
+        recording_id="de-sh-schema-abfluss",
+        repository_path="maintenance/catalogue/de_sh/official/access_web/de-sh-schema-abfluss.body",
+        source_url="https://opendata.schleswig-holstein.de/schema/pegel-abfluss.json",
+        retrieved_at=retrieved_at,
+        media_type="application/json",
+        sha256="e" * 64,
+    )
+    rec_schema_w = RecordingReference(
+        recording_id="de-sh-schema-wasserstand",
+        repository_path="maintenance/catalogue/de_sh/official/access_web/de-sh-schema-wasserstand.body",
+        source_url="https://opendata.schleswig-holstein.de/schema/pegel-wasserstand.json",
+        retrieved_at=retrieved_at,
+        media_type="application/json",
+        sha256="f" * 64,
+    )
 
     acquisitions = (
         AcquisitionRecord(
@@ -371,6 +391,15 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
             requested_from=(rec_llur_pkg.source_url,),
             recording_ids=("de-sh-ckan-pkg-pegel-stammdaten",),
         ),
+        AcquisitionRecord(
+            acquisition_id="de-sh-schemas-2026-12-31",
+            method="http_campaign",
+            instant_type="retrieval",
+            retrieved_at_start=retrieved_at,
+            description="Synthetic Frictionless schema capture",
+            requested_from=(rec_schema_q.source_url, rec_schema_w.source_url),
+            recording_ids=("de-sh-schema-abfluss", "de-sh-schema-wasserstand"),
+        ),
     )
     source_bindings = (
         FactBinding(
@@ -398,6 +427,12 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
             source_id="de_sh",
             acquisition_id="de-sh-terms-llur-2026-12-31",
             facts=("source.provider.terms_llur_dl_by_de_2",),
+        ),
+        FactBinding(
+            fact_group="de_sh_frictionless_schemas",
+            source_id="de_sh",
+            acquisition_id="de-sh-schemas-2026-12-31",
+            facts=("source.product.frictionless_schemas",),
         ),
     )
     statements = (
@@ -427,7 +462,7 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
             sha256=native_sha,
             byte_size=len(native_bytes),
         ),
-        (rec_ckan, rec_llur_csv, rec_llur_schema, rec_llur_pkg),
+        (rec_ckan, rec_llur_csv, rec_llur_schema, rec_llur_pkg, rec_schema_q, rec_schema_w),
         acquisitions=acquisitions,
         source_bindings=source_bindings,
         statements=statements,
@@ -447,7 +482,12 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
     assert catalogue.station_products.height == 4
     assert catalogue.station_products["availability"].cast(pl.String).unique().to_list() == ["unknown"]
 
-    def _ref(artifact_id: str, digest: str, size: int = 10, role: str = "response_recording") -> ArchiveMemberReference:
+    def _ref(
+        artifact_id: str,
+        digest: str,
+        size: int = 10,
+        role: Literal["publisher_original", "response_recording", "derived_input"] = "response_recording",
+    ) -> ArchiveMemberReference:
         return ArchiveMemberReference(
             archive_repository="https://github.com/RivRetrieve/verification-evidence",
             archive_revision="0" * 40,
@@ -484,6 +524,42 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
                 revision="0" * 40,
                 repository_path="src/rivretrieve/_internal/providers/de_sh/origins.py",
                 symbol="STATION_METADATA_NOTICE",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_sh/annotations.py",
+                symbol="DE_SH_ABFLUSS_OBSERVATION_SCHEMA",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_sh/annotations.py",
+                symbol="DE_SH_WASSERSTAND_OBSERVATION_SCHEMA",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_sh/series.py",
+                symbol="PRODUCT_SPECS",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_sh/series.py",
+                symbol="placeholder_physical_facts",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_sh/series.py",
+                symbol="physical_facts",
+            ),
+            CodeReference(
+                repository="https://github.com/RivRetrieve/RivRetrieve",
+                revision="0" * 40,
+                repository_path="src/rivretrieve/_internal/providers/de_sh/series.py",
+                symbol="describe_catalogue_placeholders",
             ),
             CodeReference(
                 repository="https://github.com/RivRetrieve/RivRetrieve",
@@ -540,6 +616,16 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
                 usage="recording",
                 facts=("source.provider.terms_llur_dl_by_de_2",),
             ),
+            RetainedInputUse(
+                reference=_ref("de-sh-schema-abfluss-body", rec_schema_q.sha256),
+                usage="recording",
+                facts=("source.product.frictionless_schemas",),
+            ),
+            RetainedInputUse(
+                reference=_ref("de-sh-schema-wasserstand-body", rec_schema_w.sha256),
+                usage="recording",
+                facts=("source.product.frictionless_schemas",),
+            ),
         ),
     )
 
@@ -552,6 +638,7 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
             stations=catalogue.stations,
             station_products=catalogue.station_products,
             acquisition_provenance=catalogue.acquisition_provenance,
+            source_descriptions=catalogue.source_descriptions,
             station_metadata=catalogue.station_metadata,
             metadata_field_catalog=catalogue.metadata_field_catalog,
         ),
@@ -662,10 +749,11 @@ def test_selected_supporting_inputs_maps_capture_receipts_and_requires_them() ->
 
     first_body = provenance.source_records[0].evidence[0].recording.repository_path
     receipt_path = first_body.removesuffix(".body") + ".receipt.json"
-    supported = gen.selected_supporting_inputs(provenance, {"captures": [{"body": first_body, "receipt": receipt_path}]})
+    supported = gen.selected_supporting_inputs(
+        provenance, {"captures": [{"body": first_body, "receipt": receipt_path}]}
+    )
     assert list(supported) == [receipt_path]
     assert len(supported[receipt_path]) >= 1
 
     with pytest.raises(KeyError):
         gen.selected_supporting_inputs(provenance, {"captures": [{"body": first_body}]})
-

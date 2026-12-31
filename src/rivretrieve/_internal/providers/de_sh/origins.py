@@ -170,7 +170,10 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.ckan_lfu_pegel",
         "source.station.llur_stammdaten",
     ),
-    "product": ("source.product.ckan_pegel_listings",),
+    "product": (
+        "source.product.ckan_pegel_listings",
+        "source.product.frictionless_schemas",
+    ),
     "station_product": (
         "source.station.ckan_lfu_pegel",
         "source.station_product.ckan_membership",
@@ -197,8 +200,8 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     required_statements=(StatementRequirement("terms", require_fact=True),),
     forbidden_statement_kinds=("license", "citation"),
     carrier_transformation_name=(
-        "Schleswig-Holstein LfU CKAN and LLUR source facts to canonical {carrier}; "
-        "Step 3 physical semantics and availability remain unestablished"
+        "Schleswig-Holstein LfU CKAN, LLUR, and Frictionless schema source facts to canonical {carrier}; "
+        "response-discovered valueType stream cadence and station availability remain unestablished offline"
     ),
     terms_transformation_name=(
         "Selected LfU SH (CC BY 4.0) and predecessor LLUR (dl-by-de/2.0) dual-licence terms and attribution notices"
@@ -233,6 +236,12 @@ CATALOGUE_BUILD_DECLARATIONS = (
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "DE_SH_ABFLUSS_OBSERVATION_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "DE_SH_WASSERSTAND_OBSERVATION_SCHEMA"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "placeholder_physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "describe_catalogue_placeholders"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/station_metadata.py", "project_station_metadata"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "build_catalogue"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/generate_catalogue.py", "read_catalogue_sources"),
