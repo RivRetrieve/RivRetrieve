@@ -163,7 +163,7 @@ Policy and quota failures use distinct codes and exceptions:
 
 ## Shared transport defaults
 
-Across all 50 built-in services, the following transport defaults are uniform
+Across all 56 built-in services, the following transport defaults are uniform
 and omitted from the per-service table below:
 
 - `timeout_seconds`: `60.0` s per HTTP attempt.
@@ -174,11 +174,12 @@ and omitted from the per-service table below:
 - `max_pending_results`: `8` completed worker responses buffered in memory.
 - `max_quota_wait_seconds`: `None` (unbounded for known-reset quotas).
 
-Streaming defaults for bulk downloads differ on four services:
+Streaming defaults for bulk downloads differ on five services:
 `stream_read_timeout_seconds` is `120.0` s on `ca_eccc.hydat`,
-`cl_dga.mop_bulk`, `es_cedex.cedex_portal`, and `pl_imgw.danepubliczne`
-(`60.0` s elsewhere), and `stream_chunk_bytes` is `262,144` bytes on
-`ca_eccc.hydat`, `cl_dga.mop_bulk`, and `es_cedex.cedex_portal` (`65,536` bytes
+`cl_dga.mop_bulk`, `de_nrw.opengeodata_nrw`, `es_cedex.cedex_portal`, and
+`pl_imgw.danepubliczne` (`60.0` s elsewhere), and `stream_chunk_bytes` is
+`262,144` bytes on `ca_eccc.hydat`, `cl_dga.mop_bulk`,
+`de_nrw.opengeodata_nrw`, and `es_cedex.cedex_portal` (`65,536` bytes
 elsewhere).
 
 Header-guided rate-limit feedback (`rate_limit_feedback`) is currently declared
@@ -217,6 +218,7 @@ column.
 | [`cz_chmi`](providers/cz_chmi.md) | `cz_chmi.opendata` | public | `observations`, `catalogue_capture` | 0.1 s | 4 | none | none |
 | [`de_bayern`](providers/de_bayern.md) | `de_bayern.gkd` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`de_niwis`](providers/de_niwis.md) | `de_niwis.api` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | window 14,000 d (correctness max 14,999 d) | none |
+| [`de_nrw`](providers/de_nrw.md) | `de_nrw.opengeodata_nrw` | public | `bulk_index`, `bulk_download`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `de_pegelonline.rest_v2` | public | `observations` | 0.25 s | 2 | none | none |
 | [`de_rlp`](providers/de_rlp.md) | `de_rlp.restdienste` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`dk_vanda`](providers/dk_vanda.md) | `dk_vanda.vanda` | public | `observations` | 0.25 s | 2 | none | none |
