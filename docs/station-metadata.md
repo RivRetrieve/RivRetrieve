@@ -147,7 +147,7 @@ established. A dash means the provider declares no field for that role.
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
 | [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
-| `de_nrw` | `station_name` | — | `EZG` (km2) | `Nullpunkt` (m) | `Betreiber`, `Datenpfleger`, `Errichtung`, `GewS`, `Kommune`, `Kreis`, `Meldepegel`, `Name`, `Zweck` |
+| [`de_nrw`](providers/de_nrw.md) | `station_name` | — | `EZG` (km2) | `Nullpunkt` (m) | `Betreiber`, `Datenpfleger`, `Errichtung`, `GewS`, `Kommune`, `Kreis`, `Meldepegel`, `Name`, `Zweck` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
