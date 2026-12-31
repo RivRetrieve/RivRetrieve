@@ -11,7 +11,7 @@
 Finalize the exact `SourceIdentity`, `PhysicalFacts`, missing-value sentinel rules, encoding/deduplication invariants, cadence mismatch handling, and declared `AnnotationSchema` for all **15** `de_berlin` surface-water products so that:
 
 1. Catalogue publication (`src/rivretrieve/_internal/providers/de_berlin/catalogue/`), offline unit tests, and later Steps 4–5 live retrieval/parsing share one evidence-backed semantic contract.
-2. Every adopted physical fact cites retained verification witnesses in `RivRetrieve/verification-evidence` (extended with a fresh Step 3 collection `de_berlin-series-2026-12-31-v1`), and every unestablished fact remains honestly `EvidenceState.SOURCE_SILENT`.
+2. Every adopted physical fact cites retained verification witnesses in `RivRetrieve/verification-evidence` (extended with a fresh Step 3 collection `de_berlin-series-2026-12-31-v1`), every source-silent temporal fact remains honestly `EvidenceState.SOURCE_SILENT`, and non-applicable vertical fields on discharge and water-temperature products remain `EvidenceFact()` (`EvidenceState.NOT_ESTABLISHED`).
 3. No shared-engine code outside `src/rivretrieve/_internal/providers/de_berlin/` is modified.
 
 ## Settled product & physical-meaning contract (15 products)
@@ -67,7 +67,7 @@ All 15 Step 2 products remain in scope across the 3 parameter families (`3` stag
    - Register `de_berlin-series-2026-12-31-v1` in `inventory/collections.json`, wire `source.product.series_meaning_witnesses` in `declarations/de_berlin/catalogue.json` and `archive/test_bindings.py`, and extend `research/de-berlin-source-access.md` with the Step 3 section.
 2. **Provider code & certified catalogue (`RivRetrieve/RivRetrieve` on `port/de-berlin`):**
    - Add `src/rivretrieve/_internal/providers/de_berlin/annotations.py` (`DE_BERLIN_OBSERVATION_SCHEMA`).
-   - Update `src/rivretrieve/_internal/providers/de_berlin/series.py`, `origins.py`, and `generate_catalogue.py` with the settled `PhysicalFacts`, `SeriesMapping` / `reuse_known_series`-compatible definitions, `SERIES_MEANING_EVIDENCE`, sentinel/cadence/deduplication helpers, and `annotations.py` declaration registration.
+   - Update `src/rivretrieve/_internal/providers/de_berlin/series.py`, `origins.py`, and `generate_catalogue.py` with the settled `PhysicalFacts`, bespoke `ProductSpec` / `SourceSeries` builders paired with `reuse_known_series` (matching `de_bw`/`de_niwis`/`de_rlp` so `SOURCE_SILENT` temporal facts and `OutcomeStatus.UNSUPPORTED` daily-cadence `wdf` `ew` handling remain explicit), `SERIES_MEANING_EVIDENCE`, sentinel/cadence/deduplication helpers, and `annotations.py` declaration registration.
    - Rebuild and commit the updated Format v4 catalogue (`src/rivretrieve/_internal/providers/de_berlin/catalogue/`) via controlled `verify.py --catalogue-inputs` against the merged `verification-evidence` SHA.
    - Add focused unit tests (`tests/test_de_berlin_series.py` + updates to `tests/test_de_berlin_catalogue.py`) covering `PhysicalFacts`, `vertical_reference`/`vertical_datum`, `ew` `statistic="mean"`, `DE_BERLIN_OBSERVATION_SCHEMA`, stage sentinel (`PNP - 7.77`) vs `-777` vs genuine negative discharge, lossless summer-DST deduplication + fail-closed value conflict, ISO-8859-15 decoding, and daily-cadence `wdf` `ew` detection.
 3. **Verification:**
