@@ -74,6 +74,7 @@ SOURCE_FIELDS = {
             "reservoirAreaOut": "km2",
         },
     ),
+    "pa_acp": ("LocationIdentifier", {"Área de drenaje": "km²"}),
     "pe_senamhi": ("stationId", {}),
     "pl_imgw": ("gauge_id", {"area": "square kilometre"}),
     "se_smhi": ("station_id", {"catchmentSize": "km2"}),

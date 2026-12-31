@@ -167,6 +167,7 @@ established. A dash means the provider declares no field for that role.
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — | `BEGIN_DATE` |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | `Omschrijving` |
 | [`no_nve`](providers/no_nve.md) | `stationName` | `lakeName`, `reservoirName`, `riverName` | `drainageBasinArea` (km2) | `masl` (m) | `areaReservoirs`, `drainageBasinAreaNorway`, `lakeArea`, `regulationArea`, `remainingArea`, `reservoirAreaIn`, `reservoirAreaOut`, `transferAreaIn`, `transferAreaOut` (km2); `catchmentRegTypeName`, `councilName`, `councilNumber`, `countyName`, `firstYearRegulation`, `hierarchy`, `lakeNo`, `numberReservoirs`, `owner`, `regineNo`, `reservoirNo`, `stationStatusName`, `stationTypeName`; `reservoirVolumeIn`, `reservoirVolumeOut`, `volumeReservoirs` (million m3) |
+| `pa_acp` | `Location` | `Río o Lago o Mar` | `Área de drenaje` (km²) | — | — |
 | [`pe_senamhi`](providers/pe_senamhi.md) | `name` | `waterBody` | — | `altitude` (m) | `automaticCode`, `categoryAbbreviation`, `categoryDescription`, `categoryId`, `classId`, `conditionId`, `conventionalCode`, `departmentId`, `districtId`, `legacyStationId`, `levelType`, `provinceId`, `receptionTypeDescription`, `receptionTypeId`, `subTypeDescription`, `subTypeId`, `typeDescription`, `typeId`, `waterBodyType`, `zonalDirectionId` |
 | [`pl_imgw`](providers/pl_imgw.md) | — | — | `area` (square kilometre) | `gauge_altitude` (m) | — |
 | [`se_smhi`](providers/se_smhi.md) | `name` | — | `catchmentSize` (km2) | — | `active`, `catchmentName`, `catchmentNumber`, `measuringStations`, `owner` |
@@ -982,6 +983,18 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `reservoirAreaOut` | - | Yes | `Float64` | `km2` | Surface area of reservoirs regulated or transferred out of the drainage basin, in square kilometres. | [Agency docs](https://hydapi.nve.no/swagger/v1/swagger.json) |
 | `reservoirVolumeIn` | - | Yes | `Float64` | `million m3` | Total volume of reservoirs regulated or transferred into the drainage basin, in million cubic metres. | [Agency docs](https://hydapi.nve.no/swagger/v1/swagger.json) |
 | `reservoirVolumeOut` | - | Yes | `Float64` | `million m3` | Total volume of reservoirs regulated or transferred out of the drainage basin, in million cubic metres. | [Agency docs](https://hydapi.nve.no/swagger/v1/swagger.json) |
+
+</details>
+
+<details>
+<summary><code>pa_acp</code> (4 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `Location` | `station_name` | No | `String` | - | `aquarius_webportal` | Station name as published in ACP's portal, including missing accents. | [Agency docs](https://panama.aquaticinformatics.net/) |
+| `Río o Lago o Mar` | `water_body_name` | No | `String` | - | `anuario_2024` | River on which the gauge stands, from Table 16 of ACP's Anuario Hidrológico 2024. | [Agency docs](https://pancanal.com/wp-content/uploads/2021/09/Anuario-Hidrologico-2024.pdf) |
+| `Área de drenaje` | `drainage_area_km2` | No | `Float64` | `km²` | `anuario_2024` | Drainage area in km² from Table 16 of ACP's Anuario Hidrológico 2024. | [Agency docs](https://pancanal.com/wp-content/uploads/2021/09/Anuario-Hidrologico-2024.pdf) |
+| `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
 
