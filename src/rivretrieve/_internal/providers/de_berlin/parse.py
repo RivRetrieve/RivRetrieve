@@ -252,7 +252,7 @@ def _decode_csv_group(
     if stripped.startswith("<"):
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} received HTML/XML body instead of CSV for {context}")
 
-    reader = csv.reader(io.StringIO(text), delimiter=";", quotechar='"')
+    reader = csv.reader(io.StringIO(stripped), delimiter=";", quotechar='"')
     try:
         header = next(reader)
     except StopIteration as exc:
@@ -497,7 +497,7 @@ def _build_parsed_series(
             if decision.status != "supported"
             else (
                 f"Upstream Wasserportal Berlin ew response for station {station!r} ({product}) does not "
-                "have 15-minute cadence (observed daily-only timestamps); use discharge_daily_mean instead."
+                "have 15-minute cadence (observed daily-only timestamps); use the corresponding daily product instead."
             )
         )
         outcome = RetrievalOutcome(
@@ -584,6 +584,11 @@ def _build_parsed_series(
     spec = PRODUCT_SPECS_BY_ID[str(product)]
     if spec.sreihe == "ew":
         in_window = any(window.start <= ts <= window.end for ts in decoded.times)
+        status = OutcomeStatus.SUCCESS if in_window else OutcomeStatus.EMPTY
+    elif spec.sreihe == "mw":
+        start_month = datetime.combine(window.start.date().replace(day=1), time.min)
+        end_day = datetime.combine(window.end.date(), time.max)
+        in_window = any(start_month <= ts <= end_day for ts in decoded.times)
         status = OutcomeStatus.SUCCESS if in_window else OutcomeStatus.EMPTY
     else:
         start_day = datetime.combine(window.start.date(), time.min)
