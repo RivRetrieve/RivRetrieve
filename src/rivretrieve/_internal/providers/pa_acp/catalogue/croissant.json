@@ -76,7 +76,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "86c8fd828f8a0e41e66217825adad7f66c8526285616063b016e870fccd2bb7a",
+      "sha256": "eb20313b561954d9e89293d14c9524960352c2be275ae80df60f5b61f415e47c",
       "contentSize": "36177 B"
     },
     {
@@ -124,7 +124,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "e041ad4a2007bd979063a4954b65dd4e069ed298068b6376a94b66d6db6bd29d",
+      "sha256": "6e40682fb7f2b71d46a1b41eab4a1b568a7e74d7ac8959649424b66bb53dd2c0",
       "contentSize": "118 B"
     },
     {
@@ -978,7 +978,7 @@
           }
         }
       ],
-      "description": "Station metadata from the Autoridad del Canal de Panamá (ACP). This metadata projection is excluded from RivRetrieve's MIT software licence. Station names and positions are from ACP's AQUARIUS WebPortal (https://panama.aquaticinformatics.net/); river names and drainage areas are from Table 16 of ACP's Anuario Hidrológico 2024, which covers nine of the 14 gauges. ACP's terms restrict modification, copying, distribution and publication, and require its prior express authorization for commercial or profit-making use. RivRetrieve treats those terms as covering the portal; ACP has not confirmed this."
+      "description": "Station metadata from the Autoridad del Canal de Panamá (ACP). This metadata projection is excluded from RivRetrieve's MIT software licence. Station names and positions are from ACP's AQUARIUS WebPortal (https://panama.aquaticinformatics.net/); river names and drainage areas are from Table 16 of ACP's Anuario Hidrológico 2024, which covers nine of the 14 gauges. The portal does not name its coordinate system; the EPSG:4326 label rests on the yearbook's statement that ACP's station coordinates are referenced to WGS84. ACP's terms, quoted in Spanish in the catalogue's provenance, restrict reuse and require ACP's prior express authorization for commercial or profit-making use. RivRetrieve treats those terms as covering the portal; ACP has not confirmed this."
     },
     {
       "@id": "provenance_facts",
