@@ -82,8 +82,8 @@ verify against retained genuine originals, not adopted authority.
 - **Request pacing and published limits:** No numeric request-rate limit is
   published on `opengeodata.nrw.de`. Use polite sequential pacing during Step 1
   captures and adopt a conservative bounded-parallel `PublisherServicePolicy`
-  for `bulk_index` and `bulk_download` (aligned with `pl_imgw` / `es_cedex`)
-  in Steps 4–5 unless throttling is observed.
+  for `bulk_index`, `bulk_download`, and `catalogue_capture` (aligned with
+  `pl_imgw` / `es_cedex`) in Steps 4–5 unless throttling is observed.
 
 ## Settled product and station scope
 
@@ -166,9 +166,9 @@ for both in-scope datasets:
   licence page) in `RivRetrieve/verification-evidence`. Verify any
   `verified_public_recording` `exact_text` verbatim in German against raw
   retained bytes (never translate or paraphrase inside `exact_text`). Leave
-  `citation = null` unless a publisher-prescribed attribution line appears in
-  retained official metadata; label any RivRetrieve-composed citation as a
-  suggested citation in Step 7.
+  `citation = null` unless a publisher-prescribed citation or exact instruction
+  about whom to credit appears in retained official metadata; label any
+  RivRetrieve-composed citation as a suggested citation in Step 7.
 - **Agency correspondence:** Proceed without contacting LANUK. Do not send
   external correspondence without explicit maintainer authorization.
 
@@ -206,8 +206,10 @@ for both in-scope datasets:
 
 No `de_nrw` record exists yet in the private
 [verification-evidence](https://github.com/RivRetrieve/verification-evidence)
-repository. Follow `verification-evidence`'s branch (`port/de-nrw`) and
-archive-intake conventions during Step 1:
+repository. Follow `verification-evidence`'s own branch and archive-intake
+conventions during Step 1, targeting `main` in `RivRetrieve/verification-evidence`
+(for example via an effort branch such as `effort/1771-de-nrw-source-access`
+branched from and merged into `verification-evidence` `main`):
 
 1. **Mark Step 1 in progress on tracker `#870` when execution starts:** Fetch
    the latest body of [#870](https://github.com/RivRetrieve/RivRetrieve/issues/870)
@@ -234,12 +236,13 @@ archive-intake conventions during Step 1:
      historical (e.g., `1910-1919` / `1900-1909` or `1950-1959`) ZIP from both
      `hydro/q/` and `hydro/w/` across distinct catchments;
    - Official licence and terms recordings: `open.nrw` CKAN `package_show` JSON
-     for `86fb0ea0-7f6e-462a-bad1-80496a5ac1ff` (`hydro/q`),
+     (`https://open.nrw/api/3/action/package_show?id=<uuid>`) for
+     `86fb0ea0-7f6e-462a-bad1-80496a5ac1ff` (`hydro/q`),
      `90dd4fb9-1182-455c-9154-ff465c1fe33d` (`hydro/w`), and
      `44fd75ca-f306-424d-aeec-4f6854306277` (`hygon` raw-data warning witness),
      plus `https://www.govdata.de/dl-de/zero-2-0` (and GDI-DE ISO metadata XML
      if directly reachable) to verify `dl-de/zero-2-0` terms and confirm
-     whether any publisher-prescribed attribution exists.
+     whether any publisher-prescribed citation or credit instruction exists.
    - If newer `hydro/` file timestamps, ZIP counts, or station-list editions
      are live on capture day with the same directory/CSV structure and open
      `dl-de/zero-2-0` licence, record the actual retained counts and sizes and
@@ -248,7 +251,7 @@ archive-intake conventions during Step 1:
      `hydro/` routes, or newly blocked access).
 3. **Create the single continuing private research record:** Author
    `research/de-nrw-source-access.md` in `RivRetrieve/verification-evidence`
-   (branch `port/de-nrw`), strictly scoped to Step 1 (verified LANUK / IT.NRW
+   (merged to `main` via PR), strictly scoped to Step 1 (verified LANUK / IT.NRW
    publisher facts, `robots.txt`, full `hydro/q` and `hydro/w` inventory and
    size/cadence summary, settled `BulkStore` + `hydro/`-only v1 scope and
    `hygon/` exclusion rationale, verbatim `dl-de/zero-2-0` terms and dataset
@@ -257,13 +260,13 @@ archive-intake conventions during Step 1:
    unknowns with downstream impacts). Later Efforts extend this same file
    rather than creating parallel records.
 4. **Public handoff:** Once the retained Step 1 originals are published and
-   registered alongside `research/de-nrw-source-access.md` in
+   merged alongside `research/de-nrw-source-access.md` in
    `RivRetrieve/verification-evidence` and substantiate every source, access,
    terms, and scope claim above, post a concise, safe public handoff summary on
    [#1771](https://github.com/RivRetrieve/RivRetrieve/issues/1771) (keeping
-   private originals out of public issues and this repository), close `#1771`,
-   and keep `#870` marked `- [ ] 🚧` (never ticked until Step 8 merges into
-   `main`).
+   private originals out of public issues and this repository), mark `#1771`
+   complete (closed), and keep `#870` marked `- [ ] 🚧` (never ticked until
+   Step 8 merges into `main`).
 
 Step 1 is complete when the manifest-bound Step 1 originals and continuing
 private research record in `RivRetrieve/verification-evidence` substantiate every
