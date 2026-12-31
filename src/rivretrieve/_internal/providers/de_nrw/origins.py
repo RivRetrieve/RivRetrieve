@@ -312,7 +312,10 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.crs_etrs89_utm32",
         "source.station.hygon_wgs84_fallback",
     ),
-    "product": ("source.product.hydro_archive_columns",),
+    "product": (
+        "source.product.hydro_archive_columns",
+        "source.series.meaning_witnesses",
+    ),
     "station_product": (
         "source.station.hydro_table",
         "source.station_product.zip_cd_membership",
@@ -333,7 +336,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     required_statements=(StatementRequirement("license", require_fact=True),),
     forbidden_statement_kinds=("citation",),
     carrier_transformation_name=(
-        "LANUK NRW OpenGeodata source facts to canonical {carrier}; unestablished Step 3 temporal/vertical facts remain source_silent"
+        "LANUK NRW OpenGeodata source facts to canonical {carrier} with verified Step 3 +01:00 time_zone and stage gauge_zero semantics"
     ),
     terms_transformation_name="Selected LANUK NRW open.nrw / GDI-DE Datenlizenz Deutschland Zero 2.0 licence",
     provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",

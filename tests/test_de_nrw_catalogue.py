@@ -287,6 +287,7 @@ def test_station_native_table_and_v4_catalogue_handle_reconciliation_coords_unit
                     "source.station.crs_etrs89_utm32",
                     "source.station.hygon_wgs84_fallback",
                     "source.product.hydro_archive_columns",
+                    "source.series.meaning_witnesses",
                     "source.station_product.zip_cd_membership",
                     "source.provider.license_dl_de_zero",
                 ),
@@ -340,7 +341,7 @@ def test_station_native_table_and_v4_catalogue_handle_reconciliation_coords_unit
     }
     assert units_by_pair[("2766424000100", "discharge")] == "l/s"
     assert units_by_pair[("2766424000100", "stage")] == "mm"
-    assert units_by_pair[("2718193000100", "discharge")] == "m3/s"
+    assert units_by_pair[("2718193000100", "discharge")] == "m³/s"
     assert units_by_pair[("2718193000100", "stage")] == "cm"
     assert units_by_pair[("2785710000100", "stage")] == "m"
 
