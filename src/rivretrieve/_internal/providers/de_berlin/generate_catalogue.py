@@ -520,11 +520,17 @@ def read_catalogue_sources(
         "getting_data_pdf",
         "ckan_package",
         "govdata_dl_de_by",
+        "series_ows_tw_xml",
+        "series_ows_ew_csv",
+        "series_odf_mw_csv",
+        "series_owt_tw_csv",
+        "series_wdf_ew_wsv_daily",
+        "series_wws_tw_mv_xml",
     )
     recordings: list[RecordingReference] = []
     for kind in capture_kinds:
         cap = captures_by_kind[kind]
-        require_term = kind in {"messwerte_ows", "messwerte_odf", "messwerte_owt", "station_info_witness"}
+        require_term = kind not in {"tabelle_ow", "getting_data_pdf", "ckan_package", "govdata_dl_de_by"}
         _, rec = _load_capture_bytes(
             evidence_root,
             cap,

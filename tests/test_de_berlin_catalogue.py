@@ -174,6 +174,7 @@ def _synthetic_provenance(tmp_path: Path) -> object:
             facts=(
                 "source.station.tabelle_ow",
                 "source.product.wasserportal_routes",
+                "source.product.series_meaning_witnesses",
             ),
             source_id="de_berlin",
             acquisition_id="de-berlin-access-2026-12-31",
