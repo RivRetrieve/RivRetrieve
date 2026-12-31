@@ -144,7 +144,7 @@ established. A dash means the provider declares no field for that role.
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
-| `de_bw` | `Station` | `Gewässer` | — | — | — |
+| [`de_bw`](providers/de_bw.md) | `Station` | `Gewässer` | — | — | — |
 | [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
@@ -1384,6 +1384,10 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
   Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
   the licence and data, access/status dates, and an indication of any modifications.
+- [LUBW's UIS terms](providers/de_bw.md#terms-and-citation) (`UIS-Nutzungsvereinbarung`)
+  permit free reuse with mandatory attribution (`Grundlage: Daten aus dem
+  Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg`)
+  and leave a short SPDX licence identifier unestablished (`license` is `None`).
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
