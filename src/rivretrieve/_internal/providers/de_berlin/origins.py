@@ -190,7 +190,10 @@ _CATALOGUE_SOURCE_FACTS = {
         "source.station.tabelle_ow",
         "source.station.station_info",
     ),
-    "product": ("source.product.wasserportal_routes",),
+    "product": (
+        "source.product.wasserportal_routes",
+        "source.product.series_meaning_witnesses",
+    ),
     "station_product": (
         "source.station.tabelle_ow",
         "source.station_product.messwerte_membership",
@@ -249,6 +252,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "DE_BERLIN_OBSERVATION_SCHEMA"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "PRODUCT_SPECS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "physical_facts"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/series.py", "catalogue_product_rows"),

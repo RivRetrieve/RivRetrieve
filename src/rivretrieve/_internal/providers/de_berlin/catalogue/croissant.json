@@ -54,8 +54,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "454d58cb0d159e67b4dd76ba7acaa071ad5667f10ae2ce6000dd06dc7a458efb",
-      "contentSize": "4008 B"
+      "sha256": "86ca621d5ab1291e7edd113985d04f22f0b6e2560dcd575e66159772e4080ba7",
+      "contentSize": "3981 B"
     },
     {
       "@id": "stations.parquet",
@@ -78,55 +78,55 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "6301ee9bfed6220b04989d0967fb6ad9190da2b487caf1ada4bfb0b104d54282",
-      "contentSize": "26928 B"
+      "sha256": "f821aa233a56e8c0bde35e5a2fa267057cda0e56c0d72dd353e25368d7d33815",
+      "contentSize": "38324 B"
     },
     {
       "@id": "provenance_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "2f4a27ca15527a7dceb21cbc2eb5bb01eff424476f154710502a776a973ead44",
-      "contentSize": "2904 B"
+      "sha256": "9dcf7882e85789f233b4ad7b3e77b6b1fc22578aa6a64cd92677434d39172c09",
+      "contentSize": "2921 B"
     },
     {
       "@id": "provenance_acquisitions.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_acquisitions.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "467f2449b1e2a7684f3242e623e4441681b32e6825d0dda82b8d72ea0e1fb36b",
-      "contentSize": "7078 B"
+      "sha256": "2971bd2d3d405b4fddc31816667c06f56fe13230bfe6e4d481080758ea92b09f",
+      "contentSize": "7278 B"
     },
     {
       "@id": "provenance_bindings.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_bindings.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "f25bfb884b6173cd094db06afadcc24fc128e7e777a7a45c6e7ae6408d3db8f2",
-      "contentSize": "2548 B"
+      "sha256": "56d42505d753ee157b4841c491db203535435e97c45fd797b8d48ff4c3ae6b09",
+      "contentSize": "2370 B"
     },
     {
       "@id": "provenance_binding_facts.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_binding_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "984fb4465467bef059a2e616ec914878398ac923d8652ecb15083a95f5fcf05a",
-      "contentSize": "1434 B"
+      "sha256": "716a336e278b751b2595f8c6b09bfb69f48c202eab858a226fc4203bcc5bcd90",
+      "contentSize": "1438 B"
     },
     {
       "@id": "provenance_external_inputs.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "provenance_external_inputs.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "4fea386d9adae80b37796d0934aeb213479b13fed9e34cc5b560d50b5f054a41",
-      "contentSize": "1660 B"
+      "sha256": "f4954927d579441f6de5e942d111340515a82c04facda47742307b4cbb8daa7d",
+      "contentSize": "1664 B"
     },
     {
       "@id": "format.json",
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "d272a0694d13d847a51b24ac78e9922a0b5b17a665fa2b19f5434f65a1278066",
+      "sha256": "8e7c421dea2b03f3e212ff7381ae686a47eb48989d5bbeb1a417b42d90706b88",
       "contentSize": "118 B"
     },
     {
@@ -134,16 +134,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "physical_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "0b1bb601b624ae7a2533aa3bb5620e6bc7bb4a9772c97f54cc8cb66b19205a7e",
-      "contentSize": "21385 B"
+      "sha256": "5f41b73b1aca02b5b8452d6a3c1d3e54fa1496768a3dabc989265ba2b91efeac",
+      "contentSize": "21917 B"
     },
     {
       "@id": "source_series.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "source_series.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ae9892457a19effe3da4220416539ecf449f038b0ee62793eaffdc0913dfcddf",
-      "contentSize": "9300 B"
+      "sha256": "49a871accbc7904125721ecc9e3573f8bb210c3a686dbdcbd3056b7d4874d170",
+      "contentSize": "9352 B"
     },
     {
       "@id": "series_claims.parquet",
