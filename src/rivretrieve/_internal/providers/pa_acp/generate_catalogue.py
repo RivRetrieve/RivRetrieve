@@ -31,9 +31,12 @@ from rivretrieve._internal.catalogues.inputs import (
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
 from rivretrieve._internal.catalogues.plugin import BuiltCatalogue
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.schemas import (
+    PRODUCT_CATALOG_SCHEMA,
     STATION_PRODUCT_CATALOG_SCHEMA,
     AvailabilityDtype,
+    ProductCatalog,
     StationCatalog,
     StationProductCatalog,
 )
@@ -41,7 +44,7 @@ from rivretrieve._internal.issues import FatalContractError
 
 from .origins import build_acquisition_provenance
 from .plugin import PROVIDER_ID
-from .series import candidate_series, catalogue_products, describe_series
+from .series import PRODUCT_SPECS, candidate_series, describe_series
 from .station_metadata import project_station_metadata
 
 PROVIDER_NAME = "Autoridad del Canal de Panamá (ACP)"
@@ -158,6 +161,21 @@ def build_stations(native_table: NativeTable) -> StationCatalog:
         pl.col("LocX").alias("longitude"),
         pl.lit("EPSG:4326").alias("crs"),
     ).sort("station_id")
+
+
+def catalogue_products() -> ProductCatalog:
+    """Build the provisional product table."""
+    rows = [
+        product_row(
+            str(PROVIDER_ID),
+            spec.product_id,
+            spec.parameter_name,
+            observed_property=spec.observed_property,
+            unit="unknown",
+        )
+        for spec in PRODUCT_SPECS
+    ]
+    return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
 
 
 def build_station_products(series: pl.DataFrame, checked_on: date) -> StationProductCatalog:

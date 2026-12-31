@@ -164,8 +164,8 @@ def test_candidate_series_rejects_a_list_belonging_to_another_station() -> None:
 
 
 def test_series_state_only_the_quantity_and_claim_no_coverage() -> None:
-    from rivretrieve._internal.providers.pa_acp.generate_catalogue import build_station_products
-    from rivretrieve._internal.providers.pa_acp.series import candidate_series, catalogue_products, describe_series
+    from rivretrieve._internal.providers.pa_acp.generate_catalogue import build_station_products, catalogue_products
+    from rivretrieve._internal.providers.pa_acp.series import candidate_series, describe_series
 
     series = candidate_series(_series_lists())
     descriptions = describe_series(series).descriptions

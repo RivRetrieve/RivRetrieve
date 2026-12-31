@@ -67,6 +67,8 @@ PORTAL_METADATA_FIELDS: tuple[StationMetadataField, ...] = (
         core_column="station_name",
         source_scope=PORTAL_SCOPE,
         source_facts=("source.station.portal_locations",),
+        description="Station name as published in ACP's portal, including missing accents.",
+        reference_url=PORTAL_URL,
     ),
 )
 YEARBOOK_METADATA_FIELDS: tuple[StationMetadataField, ...] = (

@@ -14,8 +14,6 @@ from typing import Any, Literal
 
 import polars as pl
 
-from rivretrieve._internal.catalogues.products import product_row
-from rivretrieve._internal.catalogues.schemas import PRODUCT_CATALOG_SCHEMA, ProductCatalog
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity, known, stable_id
@@ -88,21 +86,6 @@ def physical_facts(spec: ProductSpec) -> PhysicalFacts:
     """State the listed quantity and leave every other physical fact unestablished."""
     facts = PhysicalFacts(facts_id="unidentified", quantity=known(spec.quantity, _LISTING_EVIDENCE))
     return facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
-
-
-def catalogue_products() -> ProductCatalog:
-    """Build the provisional product table."""
-    rows = [
-        product_row(
-            str(PROVIDER_ID),
-            spec.product_id,
-            spec.parameter_name,
-            observed_property=spec.observed_property,
-            unit="unknown",
-        )
-        for spec in PRODUCT_SPECS
-    ]
-    return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
 
 
 def describe_series(series: pl.DataFrame) -> SourceDescriptions:
