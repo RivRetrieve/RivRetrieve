@@ -635,7 +635,7 @@ def build_catalogue(
         "live_products": False,
         "live_station_products": False,
         "bulk_observations": "not_supported",
-        "catalogue_version": "1",
+        "catalogue_version": checked_on.isoformat(),
         "license": terms.get("license"),
         "citation": terms.get("citation"),
     }

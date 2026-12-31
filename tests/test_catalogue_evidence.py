@@ -227,7 +227,6 @@ def test_complete_ordered_provenance_roundtrip(provider):
         "be_wal",
         "bg_nimh",
         "co_ideam",
-        "de_berlin",
         "de_bw",
         "es_aca",
         "es_cedex",

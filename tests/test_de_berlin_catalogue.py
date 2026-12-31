@@ -321,6 +321,7 @@ def test_build_catalogue_reprojects_utm33_and_assigns_datum_strictly_to_stage_ga
     # 3 stage stations * 3 + 2 discharge * 5 + 2 water_temp * 7 = 9 + 10 + 14 = 33
     assert built.station_products.height == 33
     assert built.station_products["availability"].unique().to_list() == ["unknown"]
+    assert built.provider_info["catalogue_version"] == "2026-12-31"
     assert built.provider_info["license"] == VERIFIED_LICENSE
     assert built.provider_info["citation"] == VERIFIED_CITATION
     assert PLUGIN.provider_id == str(PROVIDER_ID)
