@@ -26,7 +26,7 @@ Step 6 finalized `provider.json["bulk_observations"]` and recertified the Format
 - **In scope (`RivRetrieve/RivRetrieve` → `port/de-nrw`):**
   - Author `docs/providers/de_nrw.md` matching existing bulk provider guides (`docs/providers/es_cedex.md`) and `docs/AGENTS.md` prose rules.
   - Wire `de_nrw` in alphabetical Germany order in `docs/README.md`, `mkdocs.yml`, and `README.md` (updating provider count from `forty-six` to `forty-seven` in `thirty-four` countries, adding the `de_nrw` row with `251` stations and `Bulk download`, and noting German provider overlap), plus a concise cross-reference to `de_nrw` in `docs/providers/de_niwis.md`.
-  - Run `scripts/generate_reference.py` to regenerate `docs/_generated/reference-tables.md` and `docs/request-policies.md` (`57` service-policy rows), and update `assert len(data_rows) == 56` to `57` in `tests/test_documentation.py`.
+  - Run `scripts/generate_reference.py` to regenerate `docs/_generated/reference-tables.md` and `docs/request-policies.md` (`57` service-policy rows), update `docs/request-policies.md` `Shared transport defaults` prose (listing `de_nrw.opengeodata_nrw` alongside the existing bulk services with `stream_read_timeout_seconds=120.0` and `stream_chunk_bytes=262_144` and updating the built-in service count), regenerate `docs/station-metadata.md` via `docs/scripts/metadata_fields.py --write` (linking ``[`de_nrw`](providers/de_nrw.md)`` once the provider page exists), update `docs/catalogue-provenance.md` (`46` → `47` providers, `4` → `5` bulk stores), and update the service-policy row count assertion (`56` → `57`) in both `tests/test_documentation.py` (`line 271`) and `tests/test_reference_contracts.py` (`line 238`).
   - Verify `docs/scripts/metadata_fields.py --check`, `scripts/generate_reference.py --check`, `tests/test_documentation.py`, `tests/test_coverage_map.py`, and `tests/test_reference_contracts.py` (including strict `mkdocs` site build).
 - **Explicit exclusions:**
   - **Zero `src/` edits** (no provider code, shared engine, or catalogue changes).
@@ -71,7 +71,10 @@ Follow `docs/AGENTS.md` strictly: factual, explanatory hydrology voice, **no em 
 - `mkdocs.yml`: add `- Germany (North Rhine-Westphalia, LANUK NRW): providers/de_nrw.md` in alphabetical Germany order.
 - `README.md`: update `forty-six` to `forty-seven` providers in `thirty-four` countries, add `| Germany | Landesamt für Natur, Umwelt und Klima Nordrhein-Westfalen (LANUK NRW) | \`de_nrw\` | 251 | Bulk download |` in alphabetical order, and add a brief NRW overlap/scope footnote with an absolute `https://rivretrieve.github.io/providers/de_nrw/` link (required by `test_readme_links_work_outside_the_repository`).
 - `docs/providers/de_niwis.md`: add `[Germany (North Rhine-Westphalia): LANUK NRW (\`de_nrw\`)](de_nrw.md)` alongside the existing `de_bayern` and `de_rlp` cross-references.
-- Regenerate `docs/_generated/reference-tables.md` and `docs/request-policies.md` via `scripts/generate_reference.py` (`57` rows in the service-policies table), and update `assert len(data_rows) == 56` → `57` in `tests/test_documentation.py`.
+- Regenerate `docs/_generated/reference-tables.md` and `docs/request-policies.md` via `scripts/generate_reference.py` (`57` rows in the service-policies table), and update `docs/request-policies.md`'s `Shared transport defaults` paragraph to reflect `56` built-in services and include `de_nrw.opengeodata_nrw` in the `stream_read_timeout_seconds=120.0` and `stream_chunk_bytes=262_144` streaming-default exceptions.
+- Regenerate `docs/station-metadata.md` via `docs/scripts/metadata_fields.py --write` so the `de_nrw` overview row links to `providers/de_nrw.md`, then confirm `docs/scripts/metadata_fields.py --check` passes.
+- Update `docs/catalogue-provenance.md` enrolled counts (`46` → `47` providers across `34` countries, `4` → `5` bulk stores including Germany NRW).
+- Update the service-policy row count assertion (`56` → `57`) in both `tests/test_documentation.py` (`assert len(data_rows) == 57`) and `tests/test_reference_contracts.py` (`assert len(rows) == 57`).
 
 ---
 
@@ -81,5 +84,5 @@ Follow `docs/AGENTS.md` strictly: factual, explanatory hydrology voice, **no em 
   - `scripts/generate_reference.py --check`
   - `docs/scripts/metadata_fields.py --check`
   - `pytest -q tests/test_documentation.py tests/test_coverage_map.py tests/test_reference_contracts.py` (including strict `mkdocs` site build, README absolute link check, local anchor validation, Python syntax check, and `README.md` count parity)
-  - `ruff check tests/test_documentation.py`
+  - `ruff check tests/test_documentation.py tests/test_reference_contracts.py`
   - Independent PR review (`APPROVE`), post-merge target verification on `port/de-nrw`, and Effort [#1783](https://github.com/RivRetrieve/RivRetrieve/issues/1783) closed (`COMPLETED`).
