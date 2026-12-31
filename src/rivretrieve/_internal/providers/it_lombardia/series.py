@@ -33,6 +33,7 @@ from typing import Literal
 
 import polars as pl
 
+from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.engine import RowsSchema
 from rivretrieve._internal.issues import FatalContractError
@@ -55,7 +56,8 @@ from rivretrieve._internal.source_series import (
     stable_id,
 )
 
-PROVIDER_ID = "it_lombardia"
+from .plugin import PROVIDER_ID
+
 SOCRATA_NAMESPACE = f"{PROVIDER_ID}.socrata.v1"
 FIXED_CET_TIME_ZONE = "+01:00"
 
@@ -342,6 +344,14 @@ def source_series(station_id: str, product_id: str) -> SourceSeries:
     )
 
 
+def catalogue_product_rows() -> list[dict[str, object]]:
+    """Project the four admitted ``it_lombardia`` products into canonical ``products.parquet`` rows."""
+    return [
+        product_row(str(PROVIDER_ID), spec.product_id, spec.native_id, product_facts(spec.product_id))
+        for spec in SERIES_SPECS
+    ]
+
+
 @lru_cache(maxsize=1)
 def source_descriptions() -> SourceDescriptions:
     """Return stable source descriptions matching the four ``it_lombardia`` products."""
@@ -598,6 +608,7 @@ __all__ = [
     "VALIDATED_QUALITY_DOCS_URL",
     "VALIDATED_STATO_FIELD",
     "VALIDATED_UNMEASURED_STATUS_CODES",
+    "catalogue_product_rows",
     "parse_socrata_rows",
     "product_facts",
     "product_identity",
