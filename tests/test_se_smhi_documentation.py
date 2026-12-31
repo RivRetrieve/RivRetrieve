@@ -147,9 +147,10 @@ def test_se_smhi_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "providers/se_smhi.md" in (ROOT / "docs/README.md").read_text(encoding="utf-8")
     assert "providers/se_smhi.md" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     assert "[`se_smhi`](providers/se_smhi.md)" in (ROOT / "docs/station-metadata.md").read_text(encoding="utf-8")
-    assert "| Sweden | Swedish Meteorological and Hydrological Institute (SMHI) | `se_smhi` | 878 | Open |" in (
-        ROOT / "README.md"
-    ).read_text(encoding="utf-8")
+    assert (
+        "| Sweden | [Swedish Meteorological and Hydrological Institute (SMHI)](https://rivretrieve.github.io/providers/se_smhi/) | `se_smhi` | 878 | Open |"
+        in (ROOT / "README.md").read_text(encoding="utf-8")
+    )
 
 
 @pytest.mark.recorded(_SCOPE)

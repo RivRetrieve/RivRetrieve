@@ -1,3 +1,7 @@
+---
+description: Upstream API rate limits, pacing defaults, quota wait handling, and per-provider request policies in RivRetrieve.
+---
+
 # Request policies and rate limits
 
 RivRetrieve declares a request policy for each upstream service before any

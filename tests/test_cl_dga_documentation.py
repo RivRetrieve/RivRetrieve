@@ -194,7 +194,7 @@ def test_cl_dga_page_catalogue_links_and_offline_selection(monkeypatch: pytest.M
     assert "| [`cl_dga`](providers/cl_dga.md) | `NOMBRE ESTACION` | — | — | `ALTITUD` (m) |" in station_metadata_doc
     assert "(providers/cl_dga.md#terms-and-citation)" in station_metadata_doc
     assert (
-        "| Chile | Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP) | `cl_dga` | 784 | Bulk download |"
+        "| Chile | [Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP)](https://rivretrieve.github.io/providers/cl_dga/) | `cl_dga` | 784 | Bulk download |"
         in (ROOT / "README.md").read_text(encoding="utf-8")
     )
     assert "`cl_dga`" in (ROOT / "docs/usage.md").read_text(encoding="utf-8")

@@ -1,3 +1,7 @@
+---
+description: "Architecture of RivRetrieve: stage contracts, physical fact harmonisation, source fidelity boundaries, and provider plugin responsibilities."
+---
+
 # Architecture
 
 RivRetrieve gives river-gauge observations a common access path while preserving
