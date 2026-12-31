@@ -1,4 +1,4 @@
-"""Italy (Lombardy) ARPA Lombardia runtime provider plugin descriptor."""
+"""Italy (Lombardy) ARPA Lombardia runtime provider plugin descriptor with lazy stage loading."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Final
 
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.providers.plugin import ProviderPlugin
-from rivretrieve._internal.providers.registration import CatalogueOnly, CredentialHeaderBinding
+from rivretrieve._internal.providers.registration import CredentialHeaderBinding, LiveStages
 from rivretrieve._internal.request_policy import (
     AuthTier,
     ConstraintBasis,
@@ -21,6 +21,37 @@ from rivretrieve._internal.request_policy import (
 
 PROVIDER_ID: Final[ProviderId] = ProviderId("it_lombardia")
 SOCRATA_SERVICE_ID: Final[str] = f"{PROVIDER_ID}.socrata"
+
+_CATALOGUE_DIR: Final[Path] = Path(__file__).with_name("catalogue")
+
+
+def _load_stages() -> type:
+    from .config import config as _config
+    from .config import window_declarations as _window_declarations
+    from .fetch import ItLombardiaRequestPlanner, load_sensor_ids
+    from .parse import parse as _parse
+    from .parse import parse_group as _parse_group
+
+    sensor_ids = load_sensor_ids(_CATALOGUE_DIR)
+
+    def _bound_parse(payload, cfg):
+        return _parse(payload, cfg, sensor_ids=sensor_ids)
+
+    def _bound_parse_group(payload, pair_payloads, cfg):
+        return _parse_group(payload, pair_payloads, cfg, sensor_ids=sensor_ids)
+
+    class _Stages:
+        """ARPA Lombardia live Socrata SODA 2.1 observation stages consumed by the shared engine."""
+
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = ItLombardiaRequestPlanner(sensor_ids=sensor_ids)
+        parse = staticmethod(_bound_parse)
+        parse_group = staticmethod(_bound_parse_group)
+
+    return _Stages
+
 
 _SOCRATA_POLICY = PublisherServicePolicy(
     service_id=SOCRATA_SERVICE_ID,
@@ -99,8 +130,8 @@ _SOCRATA_POLICY = PublisherServicePolicy(
 PLUGIN: Final[ProviderPlugin] = ProviderPlugin(
     provider_id=str(PROVIDER_ID),
     countries=("ITA",),
-    catalogue=Path(__file__).with_name("catalogue"),
-    observations=CatalogueOnly(),
+    catalogue=_CATALOGUE_DIR,
+    observations=LiveStages(stages_loader=_load_stages),
     required_credentials=(),
     optional_credentials=("IT_LOMBARDIA_APP_TOKEN",),
     credential_headers=(
