@@ -159,6 +159,7 @@ established. A dash means the provider declares no field for that role.
 | [`is_imo`](providers/is_imo.md) | `station_name` | `river` | — | — | `active`, `owner`, `site_name`, `site_no`, `station_created`, `station_elevation`, `station_type` |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | `basin_name`, `macroarea_name`, `maintainer`, `municipality_name`, `owner`, `province_name`, `region_name`; `river_gauge_datum` (m) |
 | [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
+| `it_lombardia` | `nomestazione` | — | — | — | `provincia`, `quota` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
 | [`it_sir`](providers/it_sir.md) | `name` | `fiume` | `sup_kmq` (km2) | `quota` (m) | `comune`, `provincia`, `zona`; `zero_idrometrico` (m) |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
@@ -801,6 +802,17 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `NAME_EN` | - | Yes | `String` | - | `wfs_gauging_stations` | Not documented | - |
 | `ELEVATION` | `elevation_m` | Yes | `Float64` | `m` | `wfs_gauging_stations` | Retired station elevation in metres above sea level from the WFS GaugingStations layer (no named vertical datum). | [Agency docs](https://daten.buergernetz.bz.it/de/dataset/stazioni-idrometriche) |
 | `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
+
+</details>
+
+<details>
+<summary><code>it_lombardia</code> (3 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `nomestazione` | `station_name` | No | `String` | `nf78_nj6b` | Not documented | - |
+| `provincia` | - | Yes | `String` | `nf78_nj6b` | Not documented | - |
+| `quota` | - | Yes | `Float64` | `nf78_nj6b` | Not documented | - |
 
 </details>
 
