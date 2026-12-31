@@ -122,20 +122,20 @@ Inspect all station-metadata columns with `rr.metadata_fields("it_lombardia")` o
 
 - **No river name or drainage area:** `nf78-nj6b` omits watercourse names and catchment areas, so core `water_body_name` and `drainage_area_km2` are always null.
 - **Uncalibrated `quota` field:** Every station includes numeric `quota` (values 10 to 2300), kept as an extra column (`rr.metadata(selection, extra=True)`) because ARPA Lombardia does not declare its unit or vertical datum in Socrata metadata. Core `elevation_m` therefore remains null.
-- **Withheld sensor-level `note` remarks:** Three stage sensors carry free-text remarks in `nf78-nj6b` (absent on co-located discharge rows) that are excluded from station-level metadata: sensor `3092` (station `1364`, *Orio Litta v.Francigena*), sensor `22029` (station `886`, *Vigevano SS494*), and sensor `3062` (station `1363`, *Ponte Coperto Ticino* / gauge-zero or continuation notes). Check the registry directly if your study depends on historical gauge-zero shifts at those sites.
+- **Withheld sensor-level `note` remarks:** Three stage sensors carry free-text predecessor-sensor continuation or gauge-zero remarks in `nf78-nj6b` (absent on co-located discharge rows) that are excluded from station-level metadata: sensor `3092` (station `1364`, *Orio Litta v.Francigena*), sensor `22029` (station `886`, *Vigevano SS494*), and sensor `3062` (station `1363`, *Golasecca Miorina misuratore*). Check the registry directly if your study depends on historical gauge-zero shifts or sensor continuations at those sites.
 
 ## Observation annotations, quality codes, and sentinels
 
 RivRetrieve attaches source quality metadata through two observation-level annotation schemas (`result.to_polars(annotations=True)` for measured rows, or `rr.annotations(result, schema=...)` for full slot tables including unmeasured rows):
 
-- **Validated observations (`it_lombardia.validated_observation`):** Exposes ARPA Lombardia's numeric `stato` quality code (such as `"1"` validated, `"82"` valid/reconstructed, and `"7"` dry-bed zero). RivRetrieve retains `stato="7"` values verbatim as measured readings. Unmeasured quality codes (for example `"160"`, `"201"`, `"255"`) are omitted from `result.data` and preserved as `measured=False` slots in `rr.annotations(result, schema="it_lombardia.validated_observation")`.
+- **Validated observations (`it_lombardia.validated_observation`):** Exposes ARPA Lombardia's numeric `stato` quality code (such as `"1"` recorded good quality, `"2"` processed or reconstructed, `"82"` linearly interpolated, and `"7"` dry riverbed). RivRetrieve retains `stato="7"` values verbatim as measured readings. Unmeasured quality codes (for example `"160"`, `"201"`, `"255"`) are omitted from `result.data` and preserved as `measured=False` slots in `rr.annotations(result, schema="it_lombardia.validated_observation")`.
 - **Live observations (`it_lombardia.live_observation`):** Exposes `stato` and `idoperatore`. Rows with measured status codes (`VA`, `VV`, `NI`) are kept in `result.data`, while rows with unmeasured status codes (`NA`, `NV`, `NC`, `ND`) are omitted from `result.data` and preserved as `measured=False` slots in `rr.annotations(result, schema="it_lombardia.live_observation")`.
 - **Missing-value sentinels (`-999` and `-9999`):** On both live products, `-9999` is treated as an unmeasured sentinel. For `-999`, `stage_live` preserves `-999 cm` (`-9.99 m`) when `stato` is a measured code (`VA`, `VV`, `NI`) because local stage gauges can record negative values, whereas `discharge_live` treats `-999` as an unmeasured sentinel.
 
 ## Time and units
 
 - **Fixed CET (`+01:00`) year-round:** ARPA Lombardia publishes observation timestamps in solar time (UTC+1, `+01:00`) throughout the year with no daylight saving time shift. RivRetrieve records `time_zone="+01:00"` on all rows.
-- **Units and stage datum:** RivRetrieve converts stage from centimetres (`cm`) to metres (`m`) and keeps discharge in cubic metres per second (`m3/s`). ARPA Lombardia does not declare a vertical datum or hydrometric zero reference in the Socrata feeds, so stage readings reflect local gauge zeros.
+- **Units and stage datum:** RivRetrieve converts stage from centimetres (`cm`) to metres (`m`) and keeps discharge in cubic metres per second (`m3/s`). ARPA Lombardia references stage readings to each station's local hydrometric zero (`vertical_reference="gauge_zero"`), while omitting a geodetic vertical datum or gauge-zero elevation (`vertical_datum` stays unset).
 
 ## Access and request policy
 
