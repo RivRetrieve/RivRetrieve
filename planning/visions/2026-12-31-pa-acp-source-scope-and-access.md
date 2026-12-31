@@ -55,15 +55,15 @@ A listed start or end date does not establish continuous coverage.
 
 ## Work required
 
-- Before starting, cut `port/pa-acp` from the latest `main` and mark the `pa_acp` line in #870 in progress, following the [tracker rules](../../docs/maintenance/provider-ports.md#keep-the-provider-ports-tracker-current). All Step 1–7 pull requests target that branch, never `main`.
+- Work from the existing `port/pa-acp` branch, which holds this vision; do not recreate it. Before starting, mark the `pa_acp` line in #870 in progress, following the [tracker rules](../../docs/maintenance/provider-ports.md#keep-the-provider-ports-tracker-current). All Step 1–7 pull requests target that branch, never `main`.
 - Start one continuing research record for `pa_acp` in the private `RivRetrieve/verification-evidence` repository. None existed on 2026-12-31.
 - Retain original responses with acquisition receipts for:
   - ACP's terms page and the portal's `robots.txt`;
   - the location list and series lists;
   - small genuine observation samples covering each included product: 15-minute, daily and monthly discharge, stage, and water temperature.
 - Open the portal in a real browser and record any disclaimer shown on its dashboards or data views. #1153 quotes a notice that water levels have not been reviewed by ACP staff. The 2026-12-31 check did not find it, but several dashboard panels did not load, so its absence is not established.
-- In the same way, read the [platform terms](https://us.aquaticinformatics.net/legal/terms-of-use) linked from the portal. That page had no readable text when fetched without a browser. Record whether they restrict automated access or reuse of ACP's data; bring any such restriction to the maintainer.
-- Look for published rate limits and any attribution ACP requests. Record what was checked if none are found.
+- In the same way, read the [platform terms](https://us.aquaticinformatics.net/legal/terms-of-use) linked from the portal. That page had no readable text when fetched without a browser. Record whether they restrict automated access or reuse of ACP's data; bring any such restriction to the maintainer. If the page is still unreadable, ask the maintainer to open it; do not record the terms as absent.
+- Look for published rate limits and any attribution ACP requests. Record what was checked if none are found. Check the attribution wording reported in #1153 against an original ACP source before adopting it.
 - Confirm the access kind, countries, credentials and a cautious pacing recommendation for later Efforts.
 
 Keep requests to ACP's portal small and polite. Keep raw source bodies, receipts and private research out of public repositories, issues and pull requests. Provider work stays out of the shared engine.
@@ -79,7 +79,7 @@ Keep requests to ACP's portal small and polite. Keep raw source bodies, receipts
 #1797 is complete when:
 
 - the research record accounts for the source, scope, access conditions, terms and attribution, and separates established facts from assumptions and open questions;
-- the retained material passes the archive's validation, and an independent fetch returns identical bytes;
+- the retained material is published as a private archive collection that passes `archive validate`, and an independent `archive fetch` returns identical bytes;
 - #1153 and #1797 carry short, disclosure-safe summaries that state the terms position and any corrections to earlier findings.
 
 Capture method, sample selection and request pacing are left to the implementing agent. Keep #1153 and the later Efforts open.
