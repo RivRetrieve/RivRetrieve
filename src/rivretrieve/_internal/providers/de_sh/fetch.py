@@ -42,7 +42,7 @@ def _validated_route(product: ProductId, provider_config: ProviderConfig) -> DeS
     if product_cfg is None:
         raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product!r}")
     coordinates = product_cfg.coordinates.value
-    if not isinstance(coordinates, DeShRouteCoordinates):
+    if not isinstance(coordinates, DeShRouteCoordinates) or coordinates.product_id != str(product):
         raise FatalContractError(f"{PROVIDER_ID} product has invalid source coordinates: {product!r}")
     return coordinates
 

@@ -43,7 +43,7 @@ def _validated_coordinates(
     if product_cfg is None:
         raise FatalContractError(f"{PROVIDER_ID} product is absent from provider config: {product!r}")
     configured = product_cfg.coordinates.value
-    if not isinstance(configured, DeShRouteCoordinates):
+    if not isinstance(configured, DeShRouteCoordinates) or configured.product_id != str(product):
         raise FatalContractError(f"{PROVIDER_ID} configured product lacks DeShRouteCoordinates: {product!r}")
     if not isinstance(payload_coords, DeShRouteCoordinates):
         raise FatalContractError(f"{PROVIDER_ID} payload has unsupported coordinate type: {type(payload_coords)!r}")

@@ -28,7 +28,7 @@ from rivretrieve._internal.engine import (
     _make_fetch_window,
 )
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.primitives import ProductId
+from rivretrieve._internal.primitives import ProductId, ProviderId
 from rivretrieve._internal.request_planning import ConsumerNeed
 from rivretrieve._internal.source_acquisition import SourceRequestTarget
 from rivretrieve._internal.source_annotations import validate_bundle_for_result
@@ -353,6 +353,11 @@ def test_parse_mixed_ew_mw_archive_coverage_clipping_annotations_and_post_tail()
             end=datetime(2027, 1, 5, 23, 59, 59),
             axis=TimeAxis.NATIVE,
         )
+    validate_bundle_for_result(
+        post_parsed.annotations,
+        post_parsed.rows.with_columns(pl.lit("de_sh").alias("provider_id")),
+        source_series=post_parsed.series,
+    )
 
     # 3. Unmeasured-only window preserves slot annotations while emitting EMPTY + COMPLETE
     null_only = parse(
@@ -461,6 +466,44 @@ def test_parse_post_archive_only_header_only_and_tidal_source_timestamp_post_tai
             end=datetime(2026, 1, 12, 0, 0),
             axis=TimeAxis.NATIVE,
         )
+    validate_bundle_for_result(
+        tidal.annotations,
+        tidal.rows.with_columns(pl.lit("de_sh").alias("provider_id")),
+        source_series=tidal.series,
+    )
+
+    # 4. Populated abfluss CSV verifies m3/s, time_zone="unknown", and placeholder filtering in parse()
+    from rivretrieve._internal.providers.de_sh.series import placeholder_identity, placeholder_physical_facts
+
+    q_placeholder = SourceSeries(
+        series_id=stable_id("de_sh", "114396", "de_sh.abfluss", None),
+        provider_id="de_sh",
+        station_id="114396",
+        product_id="abfluss",
+        identity=placeholder_identity("abfluss"),
+        variant=None,
+        facts=(placeholder_physical_facts("abfluss"),),
+    )
+    q_parsed = parse(
+        _make_payload(
+            station_id="114396",
+            product_id="abfluss",
+            content=retired_csv,
+            start=datetime(1996, 1, 1, 0, 0),
+            end=datetime(1997, 10, 31, 23, 59, 59),
+            known_series=(q_placeholder,),
+        ),
+        cfg,
+    )
+    assert len(q_parsed.series) == 1
+    assert q_parsed.series[0].identity.published_id == "mw"
+    assert q_parsed.rows["source_unit"].to_list() == ["m3/s"]
+    assert q_parsed.rows["time_zone"].to_list() == ["unknown"]
+    validate_bundle_for_result(
+        q_parsed.annotations,
+        q_parsed.rows.with_columns(pl.lit("de_sh").alias("provider_id")),
+        source_series=q_parsed.series,
+    )
 
 
 def test_parse_structural_failure_bounded_and_contract_errors_fatal() -> None:
@@ -491,6 +534,7 @@ def test_parse_structural_failure_bounded_and_contract_errors_fatal() -> None:
     assert failed.outcomes[0].series_id is None
     assert len(failed.issues) == 1
     assert failed.issues[0].code == "source.unsupported_structure"
+    assert failed.issues[0].provider_id == ProviderId("de_sh")
 
     # 2. Caller/payload contract violations raise FatalContractError
     base = _make_payload(
@@ -601,7 +645,7 @@ def test_recorded_de_sh_retrieval_boundary_and_multi_office_replay(
         source_series=parsed_114511.series,
     )
 
-    # 4. Multi-office & mixed-stream replay across Steps 1 and 3 retained CSVs
+    # 4. Multi-office & mixed-stream replay across retained CSVs
     witnesses: list[tuple[Path, str, Literal["abfluss", "wasserstand"], tuple[str, ...], datetime, datetime]] = [
         (
             access_web / "de-sh-114069-q-csv.body",
@@ -640,8 +684,8 @@ def test_recorded_de_sh_retrieval_boundary_and_multi_office_replay(
             "110046",
             "wasserstand",
             ("thw", "tlw"),
-            datetime(2020, 1, 1),
-            datetime(2020, 12, 31, 23, 59, 59),
+            datetime(1984, 1, 1),
+            datetime(2026, 12, 31, 23, 59, 59),
         ),
         (
             series_web / "de-sh-114546-w-csv.body",
@@ -679,7 +723,7 @@ def test_recorded_de_sh_retrieval_boundary_and_multi_office_replay(
             cfg,
         )
         assert tuple(s.variant for s in parsed.series) == expected_variants
-        assert parsed.rows.height > 0
+        assert parsed.rows.height > 0, (station_id, product_id)
         assert parsed.inventories[0].completeness is InventoryCompleteness.COMPLETE
         validate_bundle_for_result(
             parsed.annotations,
