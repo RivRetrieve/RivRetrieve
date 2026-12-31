@@ -41,6 +41,15 @@ def test_it_lombardia_page_prose_and_offline_discovery(monkeypatch: pytest.Monke
     assert "it_piemonte" in page
     assert "it_arpae" in page
     assert "ch_foen" in page
+    assert "providers/it_lombardia.md" in (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    assert "providers/it_lombardia.md" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    assert "[`it_lombardia`](providers/it_lombardia.md)" in (ROOT / "docs/station-metadata.md").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        "| Italy | [ARPA Lombardia (Servizio IdroNivoMeteoClima)](https://rivretrieve.github.io/providers/it_lombardia/) | `it_lombardia` | 80 | Open (optional API key) |"
+        in (ROOT / "README.md").read_text(encoding="utf-8")
+    )
 
     blocks = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
     assert len(blocks) == 2

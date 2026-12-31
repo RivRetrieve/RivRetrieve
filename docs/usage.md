@@ -1,3 +1,7 @@
+---
+description: "Search the offline RivRetrieve station catalogue, select discharge, stage, or water temperature series, fetch data, and inspect issues and annotations."
+---
+
 # Usage
 
 [Documentation index](README.md) · [API reference](reference.md)

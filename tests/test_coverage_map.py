@@ -375,6 +375,18 @@ def test_draw_needs_only_station_identity_not_unestablished_coordinates(tmp_path
     module["draw"](world, stations, output)
     assert output.read_bytes().startswith(b"\x89PNG")
 
+    social = tmp_path / "social-card.png"
+    module["draw_social_card"](world, stations, social)
+    social_bytes = social.read_bytes()
+    assert social_bytes.startswith(b"\x89PNG")
+    assert len(social_bytes) < 1_000_000
+    from PIL import Image
+
+    with Image.open(social) as img:
+        assert img.size == (1200, 630)
+        # Corner pixel must be opaque white so Bluesky/X JPEG conversion never flattens to black.
+        assert img.convert("RGBA").getpixel((0, 0)) == (255, 255, 255, 255)
+
 
 @pytest.mark.usefixtures("reuse_packaged_catalogues")
 def test_catalogue_counts_match_readme_and_observation_capabilities():

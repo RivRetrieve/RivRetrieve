@@ -39,53 +39,53 @@ for how to supply them.
 
 | Country | Agency | Provider | Stations | Access |
 |---|---|---|---:|---|
-| Argentina | Instituto Nacional del Agua (INA), Alerta5 | `ar_ina` | 829 | Open |
-| Argentina | Subsecretaría de Recursos Hídricos (SSRH), SNIH | `ar_snih` | 778 | Open |
-| Australia | Bureau of Meteorology (BoM) | `au_bom` | 8,120 | Open |
-| Austria | Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, Regions and Water Management / Bundesministerium für Land- und Forstwirtschaft, Klima- und Umweltschutz, Regionen und Wasserwirtschaft (BMLUK), eHYD | `at_ehyd` | 744 | Open |
-| Belgium | Flanders Hydraulics Research, Hydrological Information Centre (HIC) | `be_hic` | 259 | Open |
-| Belgium | Vlaamse Milieumaatschappij (VMM), Waterinfo.be | `be_vmm` | 1,333 | Open |
-| Belgium | Service public de Wallonie (SPW), Hydrométrie | `be_wal` | 338 | Open |
-| Bosnia and Herzegovina | Agencija za vodno područje rijeke Save (AVP Sava) | `ba_fhmzbih` | 60 | Open |
-| Brazil | Agência Nacional de Águas e Saneamento Básico (ANA) | `br_ana` | 17,914 | Credentials required |
-| Bulgaria | National Institute of Meteorology and Hydrology (NIMH) | `bg_nimh` | 68 | Open |
-| Canada | Environment and Climate Change Canada (ECCC) | `ca_eccc` | 8,057 | Bulk download |
-| Chile | Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP) | `cl_dga` | 784 | Bulk download |
-| Colombia | Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM) | `co_ideam` | 1,372 | Open |
-| Czechia | Czech Hydrometeorological Institute (CHMI) | `cz_chmi` | 831 | Open |
-| Denmark | Miljøstyrelsen (Danish Environmental Protection Agency) / Danmarks Miljøportal (VandA) | `dk_vanda` | 1,388 | Open |
-| Estonia | Estonian Environment Agency (Keskkonnaagentuur) | `ee_est` | 60 | Open |
-| Finland | Finnish Environment Institute (Syke), Hydrologiarajapinta | `fi_syke` | 2,543 | Open |
-| France | Hub'Eau | `fr_hubeau` | 7,347 | Open |
-| France | HydroPortail | `fr_hydroportail` | 6,409 | Open |
-| Germany | Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern) | `de_bayern` | 593 | Open |
-| Germany | Bundesanstalt für Gewässerkunde (BfG) / LAWA NIWIS | `de_niwis` | 395 | Open |
-| Germany | Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE | `de_pegelonline` | 764 | Open |
-| Germany | Landesamt für Umwelt Rheinland-Pfalz (LfU RLP), Wasserportal RLP | `de_rlp` | 138 | Open |
-| Iceland | Icelandic Meteorological Office (Veðurstofa Íslands, IMO) | `is_imo` | 67 | Open |
-| Ireland | Office of Public Works (OPW) | `ie_opw` | 385 | Open |
-| Israel | Israel Water Authority, Hydrological Service (השירות ההידרולוגי) | `il_iwa` | 459 | Open |
-| Italy | Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC) | `it_arpae` | 380 | Open |
-| Italy | Provincia Autonoma di Bolzano – Alto Adige (South Tyrol), Ufficio Idrologia e dighe | `it_bolzano` | 55 | Open |
-| Italy | ARPA Lombardia (Servizio IdroNivoMeteoClima) | `it_lombardia` | 80 | Open (optional API key) |
-| Italy | Arpa Piemonte (MeteoIdro) | `it_piemonte` | 144 | Open |
-| Italy | Settore Idrologico e Geologico Regionale (SIR), Regione Toscana | `it_sir` | 218 | Open |
-| Latvia | VSIA "Latvijas Vides, ģeoloģijas un meteoroloģijas centrs" (LVĢMC), data.gov.lv | `lv_lvgmc` | 74 | Open |
-| Lithuania | Lithuanian Hydrometeorological Service (LHMT) | `lt_lhmt` | 97 | Open |
-| Netherlands | Rijkswaterstaat (Waterwebservices DDAPI 2.0) | `nl_rws` | 689 | Open |
-| Norway | Norwegian Water Resources and Energy Directorate (NVE) | `no_nve` | 3,804 | Credentials required |
-| Peru | Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI) | `pe_senamhi` | 270 | Open |
-| Poland | Institute of Meteorology and Water Management (IMGW) | `pl_imgw` | 1,301 | Bulk download |
-| Slovenia | Agencija Republike Slovenije za okolje (ARSO) | `si_arso` | 615 | Open |
-| South Africa | Inkomati-Usuthu Catchment Management Agency (IUCMA), Water DSS | `za_iucma` | 48 | Open |
-| Spain | Agència Catalana de l'Aigua (ACA), Catalonia | `es_aca` | 91 | Open |
-| Spain | MITECO & CEDEX (Anuario de Aforos) | `es_cedex` | 1,479 | Bulk download |
-| Sweden | Swedish Meteorological and Hydrological Institute (SMHI) | `se_smhi` | 878 | Open |
-| Switzerland | Federal Office for the Environment (FOEN) | `ch_foen` | 558 | Open |
-| Thailand | Hydro-Informatics Institute (HII), ThaiWater | `th_thaiwater` | 825 | Open |
-| United Kingdom | Environment Agency (England), Hydrology API | `uk_ea` | 2,984 | Open |
-| United Kingdom | UK National River Flow Archive (UK Centre for Ecology & Hydrology) | `uk_nrfa` | 1,604 | Open |
-| United States | U.S. Geological Survey (USGS) | `us_usgs` | 29,370 | Open (optional API key) |
+| Argentina | [Instituto Nacional del Agua (INA), Alerta5](https://rivretrieve.github.io/providers/ar_ina/) | `ar_ina` | 829 | Open |
+| Argentina | [Subsecretaría de Recursos Hídricos (SSRH), SNIH](https://rivretrieve.github.io/providers/ar_snih/) | `ar_snih` | 778 | Open |
+| Australia | [Bureau of Meteorology (BoM)](https://rivretrieve.github.io/providers/au_bom/) | `au_bom` | 8,120 | Open |
+| Austria | [Federal Ministry of Agriculture and Forestry, Climate and Environmental Protection, Regions and Water Management / Bundesministerium für Land- und Forstwirtschaft, Klima- und Umweltschutz, Regionen und Wasserwirtschaft (BMLUK), eHYD](https://rivretrieve.github.io/providers/at_ehyd/) | `at_ehyd` | 744 | Open |
+| Belgium | [Flanders Hydraulics Research, Hydrological Information Centre (HIC)](https://rivretrieve.github.io/providers/be_hic/) | `be_hic` | 259 | Open |
+| Belgium | [Vlaamse Milieumaatschappij (VMM), Waterinfo.be](https://rivretrieve.github.io/providers/be_vmm/) | `be_vmm` | 1,333 | Open |
+| Belgium | [Service public de Wallonie (SPW), Hydrométrie](https://rivretrieve.github.io/providers/be_wal/) | `be_wal` | 338 | Open |
+| Bosnia and Herzegovina | [Agencija za vodno područje rijeke Save (AVP Sava)](https://rivretrieve.github.io/providers/ba_fhmzbih/) | `ba_fhmzbih` | 60 | Open |
+| Brazil | [Agência Nacional de Águas e Saneamento Básico (ANA)](https://rivretrieve.github.io/providers/br_ana/) | `br_ana` | 17,914 | Credentials required |
+| Bulgaria | [National Institute of Meteorology and Hydrology (NIMH)](https://rivretrieve.github.io/providers/bg_nimh/) | `bg_nimh` | 68 | Open |
+| Canada | [Environment and Climate Change Canada (ECCC)](https://rivretrieve.github.io/providers/ca_eccc/) | `ca_eccc` | 8,057 | Bulk download |
+| Chile | [Dirección General de Aguas (DGA), Ministerio de Obras Públicas (MOP)](https://rivretrieve.github.io/providers/cl_dga/) | `cl_dga` | 784 | Bulk download |
+| Colombia | [Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM)](https://rivretrieve.github.io/providers/co_ideam/) | `co_ideam` | 1,372 | Open |
+| Czechia | [Czech Hydrometeorological Institute (CHMI)](https://rivretrieve.github.io/providers/cz_chmi/) | `cz_chmi` | 831 | Open |
+| Denmark | [Miljøstyrelsen (Danish Environmental Protection Agency) / Danmarks Miljøportal (VandA)](https://rivretrieve.github.io/providers/dk_vanda/) | `dk_vanda` | 1,388 | Open |
+| Estonia | [Estonian Environment Agency (Keskkonnaagentuur)](https://rivretrieve.github.io/providers/ee_est/) | `ee_est` | 60 | Open |
+| Finland | [Finnish Environment Institute (Syke), Hydrologiarajapinta](https://rivretrieve.github.io/providers/fi_syke/) | `fi_syke` | 2,543 | Open |
+| France | [Hub'Eau](https://rivretrieve.github.io/providers/fr_hubeau/) | `fr_hubeau` | 7,347 | Open |
+| France | [HydroPortail](https://rivretrieve.github.io/providers/fr_hydroportail/) | `fr_hydroportail` | 6,409 | Open |
+| Germany | [Bayerisches Landesamt für Umwelt (LfU), Gewässerkundlicher Dienst Bayern (GKD Bayern)](https://rivretrieve.github.io/providers/de_bayern/) | `de_bayern` | 593 | Open |
+| Germany | [Bundesanstalt für Gewässerkunde (BfG) / LAWA NIWIS](https://rivretrieve.github.io/providers/de_niwis/) | `de_niwis` | 395 | Open |
+| Germany | [Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE](https://rivretrieve.github.io/providers/de_pegelonline/) | `de_pegelonline` | 764 | Open |
+| Germany | [Landesamt für Umwelt Rheinland-Pfalz (LfU RLP), Wasserportal RLP](https://rivretrieve.github.io/providers/de_rlp/) | `de_rlp` | 138 | Open |
+| Iceland | [Icelandic Meteorological Office (Veðurstofa Íslands, IMO)](https://rivretrieve.github.io/providers/is_imo/) | `is_imo` | 67 | Open |
+| Ireland | [Office of Public Works (OPW)](https://rivretrieve.github.io/providers/ie_opw/) | `ie_opw` | 385 | Open |
+| Israel | [Israel Water Authority, Hydrological Service (השירות ההידרולוגי)](https://rivretrieve.github.io/providers/il_iwa/) | `il_iwa` | 459 | Open |
+| Italy | [Arpae Emilia-Romagna, Struttura Idro-Meteo-Clima (SIMC)](https://rivretrieve.github.io/providers/it_arpae/) | `it_arpae` | 380 | Open |
+| Italy | [Provincia Autonoma di Bolzano – Alto Adige (South Tyrol), Ufficio Idrologia e dighe](https://rivretrieve.github.io/providers/it_bolzano/) | `it_bolzano` | 55 | Open |
+| Italy | [ARPA Lombardia (Servizio IdroNivoMeteoClima)](https://rivretrieve.github.io/providers/it_lombardia/) | `it_lombardia` | 80 | Open (optional API key) |
+| Italy | [Arpa Piemonte (MeteoIdro)](https://rivretrieve.github.io/providers/it_piemonte/) | `it_piemonte` | 144 | Open |
+| Italy | [Settore Idrologico e Geologico Regionale (SIR), Regione Toscana](https://rivretrieve.github.io/providers/it_sir/) | `it_sir` | 218 | Open |
+| Latvia | [VSIA "Latvijas Vides, ģeoloģijas un meteoroloģijas centrs" (LVĢMC), data.gov.lv](https://rivretrieve.github.io/providers/lv_lvgmc/) | `lv_lvgmc` | 74 | Open |
+| Lithuania | [Lithuanian Hydrometeorological Service (LHMT)](https://rivretrieve.github.io/providers/lt_lhmt/) | `lt_lhmt` | 97 | Open |
+| Netherlands | [Rijkswaterstaat (Waterwebservices DDAPI 2.0)](https://rivretrieve.github.io/providers/nl_rws/) | `nl_rws` | 689 | Open |
+| Norway | [Norwegian Water Resources and Energy Directorate (NVE)](https://rivretrieve.github.io/providers/no_nve/) | `no_nve` | 3,804 | Credentials required |
+| Peru | [Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI)](https://rivretrieve.github.io/providers/pe_senamhi/) | `pe_senamhi` | 270 | Open |
+| Poland | [Institute of Meteorology and Water Management (IMGW)](https://rivretrieve.github.io/providers/pl_imgw/) | `pl_imgw` | 1,301 | Bulk download |
+| Slovenia | [Agencija Republike Slovenije za okolje (ARSO)](https://rivretrieve.github.io/providers/si_arso/) | `si_arso` | 615 | Open |
+| South Africa | [Inkomati-Usuthu Catchment Management Agency (IUCMA), Water DSS](https://rivretrieve.github.io/providers/za_iucma/) | `za_iucma` | 48 | Open |
+| Spain | [Agència Catalana de l'Aigua (ACA), Catalonia](https://rivretrieve.github.io/providers/es_aca/) | `es_aca` | 91 | Open |
+| Spain | [MITECO & CEDEX (Anuario de Aforos)](https://rivretrieve.github.io/providers/es_cedex/) | `es_cedex` | 1,479 | Bulk download |
+| Sweden | [Swedish Meteorological and Hydrological Institute (SMHI)](https://rivretrieve.github.io/providers/se_smhi/) | `se_smhi` | 878 | Open |
+| Switzerland | [Federal Office for the Environment (FOEN)](https://rivretrieve.github.io/providers/ch_foen/) | `ch_foen` | 558 | Open |
+| Thailand | [Hydro-Informatics Institute (HII), ThaiWater](https://rivretrieve.github.io/providers/th_thaiwater/) | `th_thaiwater` | 825 | Open |
+| United Kingdom | [Environment Agency (England), Hydrology API](https://rivretrieve.github.io/providers/uk_ea/) | `uk_ea` | 2,984 | Open |
+| United Kingdom | [UK National River Flow Archive (UK Centre for Ecology & Hydrology)](https://rivretrieve.github.io/providers/uk_nrfa/) | `uk_nrfa` | 1,604 | Open |
+| United States | [U.S. Geological Survey (USGS)](https://rivretrieve.github.io/providers/us_usgs/) | `us_usgs` | 29,370 | Open (optional API key) |
 
 Station counts show gauges with supported series in the packaged catalogues, not guaranteed current data availability.
 See the Argentine provider guides for [`ar_ina`](https://rivretrieve.github.io/providers/ar_ina/) and [`ar_snih`](https://rivretrieve.github.io/providers/ar_snih/) network scope, stage references and limitations.
@@ -300,6 +300,8 @@ streamflow for several gauges at once.
 
 Start with the [documentation index](https://rivretrieve.github.io/).
 
+- [Interactive station map](https://rivretrieve.github.io/map/): browse catalogued gauging stations worldwide and build Python selections.
+- [Providers](https://rivretrieve.github.io/providers/): national and regional agencies, station counts, quantities, and reuse terms.
 - [Usage](https://rivretrieve.github.io/usage/): selections, results, source annotations, windows, issues, credentials, cache and receipts.
 - [Station metadata](https://rivretrieve.github.io/station-metadata/): names, coordinates, areas and elevations, and the
   [field names each provider uses](https://rivretrieve.github.io/station-metadata/#fields-by-provider).
@@ -315,7 +317,7 @@ Data rights remain with the original providers. The MIT licence in LICENSE appli
 RivRetrieve's code, not to provider data, including packaged catalogues, station metadata
 and downloaded observations. Follow each provider's attribution, citation and reuse
 conditions. See [station metadata rights](https://rivretrieve.github.io/station-metadata/#data-rights) and
-the [provider pages](https://rivretrieve.github.io/#river-data-and-where-to-find-them).
+the [provider guides](https://rivretrieve.github.io/providers/).
 
 ## Citation
 

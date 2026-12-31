@@ -1,3 +1,7 @@
+---
+description: Worked Python example downloading 2015 to 2026 daily USGS streamflow observations for CAMELS-US gauges using RivRetrieve and plotting the results.
+---
+
 # Daily streamflow for CAMELS-US gauges, 2015 to 2026
 
 [Documentation index](../README.md) · [Usage](../usage.md)
