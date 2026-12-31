@@ -724,3 +724,147 @@ def test_live_empty_retention_bad_cursor_bad_operator_and_http_400_failures() ->
     assert attempts == 1
     assert len(err_acq.failed_requests) == 1
     assert err_acq.failed_requests[0].failure.status_code == 400
+
+    # 5. Undocumented live stato='XX' fails closed through the pagination pipeline.
+    bad_stato_rows = [
+        {
+            ":id": "row-1",
+            "idsensore": "8383",
+            "data": "2026-12-29T00:00:00.000",
+            "valore": "120",
+            "stato": "XX",
+            "idoperatore": "1",
+        },
+    ]
+
+    def _bad_stato_sender(request: TransportRequest, timeout: float) -> tuple[bytes, int, str]:
+        del request, timeout
+        return json.dumps(bad_stato_rows).encode("utf-8"), 200, "application/json"
+
+    bad_stato_acq = execute_planned_acquisition(
+        planner,
+        (live_need,),
+        cfg,
+        HttpClient(sender=_bad_stato_sender, sleeper=lambda _: None),
+        service_policies={SOCRATA_SERVICE_ID: small_page_policy},
+        default_service_id=SOCRATA_SERVICE_ID,
+    )
+    assert any(i.code == "source.unsupported_structure" for i in bad_stato_acq.issues)
+    assert any(o.status is OutcomeStatus.UNRESOLVED for o in bad_stato_acq.outcomes)
+
+
+def test_batched_multipage_split_midchain_sanitization_and_url_length_cap() -> None:
+    import json
+    from urllib.parse import urlencode
+
+    from rivretrieve._internal.providers.it_lombardia.config import config
+    from rivretrieve._internal.providers.it_lombardia.fetch import (
+        MAX_URL_LENGTH,
+        ItLombardiaRequestPlanner,
+        load_sensor_ids,
+    )
+    from rivretrieve._internal.providers.it_lombardia.plugin import SOCRATA_SERVICE_ID
+    from rivretrieve._internal.request_planning import _ACTIVE_SERVICE_POLICIES, execute_planned_acquisition
+    from rivretrieve._internal.source_series import InventoryCompleteness, OutcomeStatus
+    from rivretrieve._internal.transport import HttpClient, TransportRequest
+
+    cfg = config()
+    planner = ItLombardiaRequestPlanner(sensor_ids=load_sensor_ids())
+
+    # 1. Batched 3-station 2-page pagination: station A on page 1, station B ONLY on page 2, station C unseen -> EMPTY.
+    # page_size=1100 gives row_budget=880 >= 3 * 288 = 864 so all 3 sensors pack into one batch.
+    batch_page_policy = rr.policy(
+        "it_lombardia",
+        policy=RequestPolicy(services={SOCRATA_SERVICE_ID: ServicePolicyOverride(page_size=1100)}),
+    ).services[0]
+    page1 = [
+        {
+            ":id": f"row-p1-{idx:04d}",
+            "idsensore": "8394",
+            "data": f"2024-01-01T{(idx // 60) % 24:02d}:{idx % 60:02d}:00.000",
+            "valore": "-50",
+            "stato": "1",
+        }
+        for idx in range(1100)
+    ]
+    page2 = [
+        {
+            ":id": "row-p2-0001",
+            "idsensore": "8158",
+            "data": "2024-01-01T00:10:00.000",
+            "valore": "12",
+            "stato": "1",
+        }
+    ]
+    batch_needs = (
+        _make_need("916", "stage_validated", (2024, 1, 1), (2024, 1, 1)),  # sensor 8394
+        _make_need("887", "stage_validated", (2024, 1, 1), (2024, 1, 1)),  # sensor 8158
+        _make_need("818", "stage_validated", (2024, 1, 1), (2024, 1, 1)),  # sensor 8112 (unseen)
+    )
+    batch_seen: list[TransportRequest] = []
+
+    def _multipage_batch_sender(request: TransportRequest, timeout: float) -> tuple[bytes, int, str]:
+        del timeout
+        batch_seen.append(request)
+        where = (request.params or {}).get("$where", "")
+        rows = page2 if ":id > 'row-p1-1099'" in where else page1
+        return json.dumps(rows).encode("utf-8"), 200, "application/json"
+
+    acq = execute_planned_acquisition(
+        planner,
+        batch_needs,
+        cfg,
+        HttpClient(sender=_multipage_batch_sender, sleeper=lambda _: None),
+        service_policies={SOCRATA_SERVICE_ID: batch_page_policy},
+        default_service_id=SOCRATA_SERVICE_ID,
+    )
+    assert len(batch_seen) == 2
+    assert not acq.issues
+    all_outcomes = [*acq.outcomes, *(o for interp in acq.interpretations for o in interp.parsed.outcomes)]
+    status_by_station = {
+        o.station_id: [x.status for x in all_outcomes if x.station_id == o.station_id] for o in all_outcomes
+    }
+    assert status_by_station["916"] == [OutcomeStatus.SUCCESS]
+    assert status_by_station["887"] == [OutcomeStatus.SUCCESS]
+    assert status_by_station["818"] == [OutcomeStatus.EMPTY]
+    assert all(inv.completeness is InventoryCompleteness.COMPLETE for inv in acq.inventories)
+
+    # 2. Mid-chain failure on page 2 after valid page 1 sanitizes page 1's rows (SANITIZE_AND_UNRESOLVED).
+    def _midchain_fail_sender(request: TransportRequest, timeout: float) -> tuple[bytes, int, str]:
+        del timeout
+        where = (request.params or {}).get("$where", "")
+        if ":id > 'row-p1-1099'" in where:
+            return b"{not-valid-json", 200, "application/json"
+        return json.dumps(page1).encode("utf-8"), 200, "application/json"
+
+    fail_acq = execute_planned_acquisition(
+        planner,
+        batch_needs,
+        cfg,
+        HttpClient(sender=_midchain_fail_sender, sleeper=lambda _: None),
+        service_policies={SOCRATA_SERVICE_ID: batch_page_policy},
+        default_service_id=SOCRATA_SERVICE_ID,
+    )
+    assert any(i.code == "source.unsupported_structure" for i in fail_acq.issues)
+    assert all(interp.parsed.rows.is_empty() for interp in fail_acq.interpretations)
+    assert {o.station_id for o in fail_acq.outcomes if o.status is OutcomeStatus.UNRESOLVED} == {"916", "887", "818"}
+
+    # 3. MAX_URL_LENGTH=2000 splits batches even when batch_size and row budget are huge.
+    many_sensors = {f"st{i:03d}": {"stage": f"sensor_{i:06d}"} for i in range(200)}
+    big_planner = ItLombardiaRequestPlanner(sensor_ids=many_sensors)
+    many_needs = tuple(_make_need(sid, "stage_validated", (2024, 1, 1), (2024, 1, 1)) for sid in many_sensors)
+    huge_policy = rr.policy(
+        "it_lombardia",
+        policy=RequestPolicy(services={SOCRATA_SERVICE_ID: ServicePolicyOverride(batch_size=500, page_size=1_000_000)}),
+    ).services[0]
+    token = _ACTIVE_SERVICE_POLICIES.set({SOCRATA_SERVICE_ID: huge_policy})
+    try:
+        url_plan = big_planner.plan_observations(many_needs, {}, cfg)
+    finally:
+        _ACTIVE_SERVICE_POLICIES.reset(token)
+
+    assert len(url_plan.requests) > 1
+    assert sum(len(r.consumers) for r in url_plan.requests) == 200
+    for req in url_plan.requests:
+        full_url = f"{req.request.url}?{urlencode(req.request.params or {})}"
+        assert len(full_url) <= MAX_URL_LENGTH
