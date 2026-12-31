@@ -33,6 +33,7 @@ Browse the [provider overview](providers/index.md), or open an individual provid
 - [Finland: Syke](providers/fi_syke.md)
 - [France: Hub'Eau (`fr_hubeau`)](providers/fr_hubeau.md)
 - [France: HydroPortail (`fr_hydroportail`)](providers/fr_hydroportail.md)
+- [Germany (Baden-Württemberg): LUBW (UDO 4.0)](providers/de_bw.md)
 - [Germany (Bavaria): LfU GKD Bayern](providers/de_bayern.md)
 - [Germany (Nationwide): BfG / LAWA NIWIS](providers/de_niwis.md)
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)

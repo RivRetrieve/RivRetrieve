@@ -1251,3 +1251,75 @@ def test_za_iucma_numeric_values_fail_closed_and_preserve_nulls_and_finite_value
         assert changed.rows.height == 2
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (*BAD, "huge_5000_integer", "raw_json_null", "boolean", "sentinel_null", "zero", "finite"),
+)
+def test_de_bw_numeric_values_fail_closed_and_preserve_sentinels_and_finite_values(mutation: str) -> None:
+    from datetime import UTC
+
+    from rivretrieve._internal.providers.de_bw.config import DeBwSeriesRoute
+    from rivretrieve._internal.providers.de_bw.config import config as de_bw_config
+    from rivretrieve._internal.providers.de_bw.parse import parse as de_bw_parse
+    from rivretrieve._internal.providers.de_bw.series import source_series as de_bw_source_series
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    cfg = de_bw_config()
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2026, 12, 23, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2026, 12, 24, 23, 59, 59, 999999)),
+    )
+    origin = SourceCallOrigin(
+        "https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel-bw-tagesmittelwert",
+        {"filter.messstellen-id": "105", "filter.parameter-id": "1", "dataType": "json"},
+        200,
+        datetime(2026, 12, 31, 10, 0, tzinfo=UTC),
+        "application/json",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    coords = SourceCoordinates(DeBwSeriesRoute("landespegel-bw-tagesmittelwert", 1))
+    known = (de_bw_source_series("105", "daily_discharge"),)
+
+    def _payload(raw_value_json: str) -> Payload:
+        body = (
+            '{"columns":["messstellen_id","messzeitpunkt","messwert","dimension"],'
+            f'"values":[[105,"23.12.2026 00:00",{raw_value_json},"m³/s"],'
+            '[105,"24.12.2026 00:00","7,8","m³/s"]]}'
+        ).encode()
+        return Payload(coords, (("105", ProductId("daily_discharge")),), win, body, origin, (), known_series=known)
+
+    baseline = de_bw_parse(_payload('"1,25"'), cfg)
+    assert baseline.rows.height == 2
+
+    raw_tokens = {
+        "huge_integer": f'"{TOKENS["huge_integer"]}"',
+        "large_exponent": f'"{TOKENS["large_exponent"]}"',
+        "nan": f'"{TOKENS["nan"]}"',
+        "infinity": f'"{TOKENS["infinity"]}"',
+        "negative_infinity": f'"{TOKENS["negative_infinity"]}"',
+        "huge_5000_integer": "9" * 5000,
+        "raw_json_null": "null",
+        "boolean": "true",
+        "sentinel_null": '"-999"',
+        "zero": '"0"',
+        "finite": '"1,25"',
+    }
+    changed = de_bw_parse(_payload(raw_tokens[mutation]), cfg)
+
+    if mutation in (*BAD, "huge_5000_integer", "raw_json_null", "boolean"):
+        assert changed.rows.height == 0
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert any(issue.code == "source.unsupported_structure" for issue in changed.issues)
+    elif mutation == "sentinel_null":
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] is None
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+    else:
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))

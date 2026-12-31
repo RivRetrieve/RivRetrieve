@@ -95,6 +95,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "co_ideam": (27_440, 0, 0),
         "cz_chmi": (4_155, 0, 0),
         "de_bayern": (7_116, 0, 0),
+        "de_bw": (1_020, 0, 0),
         "de_niwis": (790, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
@@ -188,6 +189,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "de_bayern": (
             "Namensnennung 4.0 International (CC BY 4.0)",
             "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
+        ),
+        "de_bw": (
+            None,
+            'Bei der Weiterverwendung der Daten ist an geeigneter Stelle wie folgt auf die LUBW hinzuweisen: „Grundlage: Daten aus dem Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg".',
         ),
         "de_niwis": (None, None),
         "de_pegelonline": (
