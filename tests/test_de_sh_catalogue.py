@@ -586,3 +586,86 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
     assert by_col["einzugsgebiet"]["source_unit"] == "km²"
     assert "has_llur_stammdaten" not in by_col
     assert "abfluss_csv_url" not in by_col
+
+
+def test_packaged_de_sh_offline_discovery_format_v4_metadata_and_dual_licence() -> None:
+    import rivretrieve as rr
+
+    providers = rr.providers()
+    assert "de_sh" in providers["provider_id"].to_list()
+    assert sorted(rr.products("de_sh")) == ["abfluss", "wasserstand"]
+
+    sel = rr.find(provider="de_sh")
+    assert len(sel.locations) == 514
+    assert {loc.crs for loc in sel.locations} == {"EPSG:4326"}
+
+    missing_coords = [loc for loc in sel.locations if loc.latitude is None or loc.longitude is None]
+    assert [loc.station_id for loc in missing_coords] == ["114511"]
+
+    packaged_sp = pl.read_parquet(
+        Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/de_sh/catalogue/station_products.parquet"
+    )
+    assert packaged_sp.height == 735
+    assert packaged_sp.filter(pl.col("product_id") == "abfluss").height == 221
+    assert packaged_sp.filter(pl.col("product_id") == "wasserstand").height == 514
+    assert packaged_sp["availability"].cast(pl.String).unique().to_list() == ["unknown"]
+    assert packaged_sp["published_record_start_date"].null_count() == 735
+    assert packaged_sp["published_record_end_date"].null_count() == 735
+
+    core_meta = rr.metadata(sel)
+    assert core_meta.height == 514
+    assert core_meta["station_name"].null_count() == 0
+    assert core_meta["water_body_name"].drop_nulls().len() == 446
+    assert core_meta["drainage_area_km2"].drop_nulls().len() == 384
+    assert core_meta["elevation_m"].null_count() == 514
+    assert core_meta["elevation_datum"].null_count() == 514
+
+    extra_meta = rr.metadata(sel, extra=True)
+    assert extra_meta.height == 514
+    assert extra_meta.schema["stillgelegtAm"] == pl.Date
+    assert extra_meta.schema["pnp_gueltig_ab"] == pl.Date
+    assert extra_meta.schema["source_scopes"] == pl.List(pl.String)
+    assert extra_meta["pnp"].drop_nulls().len() == 463
+    assert extra_meta.filter(pl.col("pnp") == 0.0).height == 136
+    assert extra_meta["stillgelegtAm"].drop_nulls().len() == 161
+    assert extra_meta["gewaesserfolge"].drop_nulls().len() == 91
+    assert extra_meta.filter(pl.col("source_scopes").list.contains("llur_stammdaten")).height == 465
+    assert extra_meta.filter(pl.col("source_scopes").list.len() == 1).height == 49
+    for withheld_col in ("has_llur_stammdaten", "abfluss_csv_url", "wasserstand_csv_url", "latitude_raw"):
+        assert withheld_col not in extra_meta.columns
+
+    fields_df = rr.metadata_fields("de_sh")
+    assert fields_df.height == 10
+    assert fields_df.filter(pl.col("column") == "pnp").row(0, named=True)["core_column"] is None
+    assert fields_df.filter(pl.col("column") == "einzugsgebiet").row(0, named=True)["source_unit"] == "km²"
+
+    descriptor = rr.describe("de_sh")
+    assert descriptor["name"] == "rivretrieve-de_sh-catalogue"
+    assert "license" not in descriptor
+    assert "citation" not in descriptor
+
+    evidence = rr.provenance("de_sh")
+    terms_statements = [st for rec in evidence.header.source_records for st in rec.statements if st.kind == "terms"]
+    assert len(terms_statements) == 5
+
+
+def test_selected_supporting_inputs_maps_capture_receipts_and_requires_them() -> None:
+    from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance
+    from rivretrieve._internal.catalogues.evidence_encoding import reconstruct_provenance
+    from rivretrieve._internal.providers.de_sh import generate_catalogue as gen
+
+    cat_dir = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/de_sh/catalogue"
+    evidence = load_packaged_catalogue_artifact(cat_dir, on_issue="raise").acquisition_provenance
+    assert evidence is not None
+    provenance = reconstruct_provenance(evidence)
+    assert isinstance(provenance, AcquisitionProvenance)
+
+    first_body = provenance.source_records[0].evidence[0].recording.repository_path
+    receipt_path = first_body.removesuffix(".body") + ".receipt.json"
+    supported = gen.selected_supporting_inputs(provenance, {"captures": [{"body": first_body, "receipt": receipt_path}]})
+    assert list(supported) == [receipt_path]
+    assert len(supported[receipt_path]) >= 1
+
+    with pytest.raises(KeyError):
+        gen.selected_supporting_inputs(provenance, {"captures": [{"body": first_body}]})
+
