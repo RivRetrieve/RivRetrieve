@@ -125,6 +125,7 @@ nav:
       - Finland (Syke): providers/fi_syke.md
       - France (Hub'Eau): providers/fr_hubeau.md
       - France (HydroPortail): providers/fr_hydroportail.md
+      - Germany (Baden-Württemberg, LUBW UDO 4.0): providers/de_bw.md
       - Germany (Bavaria, LfU GKD Bayern): providers/de_bayern.md
       - Germany (BfG / LAWA NIWIS): providers/de_niwis.md
       - Germany (PEGELONLINE): providers/de_pegelonline.md

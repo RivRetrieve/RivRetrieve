@@ -146,6 +146,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.br_ana import series as br_ana_series
     from rivretrieve._internal.providers.ch_foen import official_series as ch_foen_series
     from rivretrieve._internal.providers.co_ideam import series as co_ideam_series
+    from rivretrieve._internal.providers.de_bw import series as de_bw_series
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
     from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
@@ -212,6 +213,14 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
 
     co_etiqueta = next(iter(co_ideam_series.SPECS_BY_ETIQUETA))
     assert co_ideam_series.series_physical_facts(co_etiqueta) is co_ideam_series.series_physical_facts(co_etiqueta)
+
+    for bw_spec in de_bw_series.SERIES_SPECS:
+        assert de_bw_series.product_facts(bw_spec.product_id) is de_bw_series.product_facts(bw_spec.product_id)
+        assert de_bw_series.product_identity(bw_spec.product_id) is de_bw_series.product_identity(bw_spec.product_id)
+    bw_a = de_bw_series.source_series("105", "daily_discharge")
+    bw_b = de_bw_series.source_series("1137", "daily_discharge")
+    assert bw_a.facts[0] is bw_b.facts[0]
+    assert bw_a.identity is bw_b.identity
 
     de_a = de_pegelonline_series.source_series("s1", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     de_b = de_pegelonline_series.source_series("s2", "Q", unit="m³/s", equidistance=15, origin="catalogue")

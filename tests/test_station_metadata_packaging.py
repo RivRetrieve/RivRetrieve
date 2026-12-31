@@ -360,6 +360,13 @@ assert za_iucma_summary["drainage_area_km2"] is None
 assert za_iucma_summary["elevation_m"] is None
 assert za_iucma_summary["sub_basin"] == "Sabie-Sand"
 
+de_bw_summary = rr.metadata(rr.find(provider="de_bw", station="105"), extra=True).row(0, named=True)
+assert de_bw_summary["station_name"] == "Kirchen-Hausen"
+assert de_bw_summary["water_body_name"] == "Donau"
+assert de_bw_summary["drainage_area_km2"] is None
+assert de_bw_summary["elevation_m"] is None
+assert de_bw_summary["elevation_datum"] is None
+
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=core_schema))
 assert rr.metadata_by_provider(empty) == {}

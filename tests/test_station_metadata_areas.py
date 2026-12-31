@@ -39,6 +39,7 @@ SOURCE_FIELDS = {
     "co_ideam": ("Codigo", {}),
     "cz_chmi": ("objID", {"PLO_STA": "km²"}),
     "de_bayern": ("station_id", {"Einzugsgebiet": "km2"}),
+    "de_bw": ("station_id", {}),
     "de_niwis": ("station_id", {"ezgGroesse": "km²"}),
     "de_pegelonline": ("uuid", {}),
     "de_rlp": ("station_id", {}),

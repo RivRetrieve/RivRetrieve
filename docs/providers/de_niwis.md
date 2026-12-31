@@ -118,7 +118,8 @@ Mecklenburg-Vorpommern identifiers contain a decimal point (for example
 
 `de_niwis` complements the other German providers in RivRetrieve
 ([Germany: PEGELONLINE (`de_pegelonline`)](de_pegelonline.md),
-[Germany (Bavaria): LfU GKD Bayern (`de_bayern`)](de_bayern.md), and
+[Germany (Bavaria): LfU GKD Bayern (`de_bayern`)](de_bayern.md),
+[Germany (Baden-Württemberg): LUBW (UDO 4.0) (`de_bw`)](de_bw.md), and
 [Germany (Rhineland-Palatinate): LfU RLP Wasserportal (`de_rlp`)](de_rlp.md)):
 
 - `de_niwis` provides multi-decade (`1991` to present) daily means across a
@@ -127,9 +128,9 @@ Mecklenburg-Vorpommern identifiers contain a decimal point (for example
 - `de_pegelonline` provides high-resolution sub-daily telemetry (1- to 15-minute
   intervals, plus water temperature) over a rolling ~31-day buffer on WSV
   federal waterways.
-- `de_bayern` and `de_rlp` provide denser state-level networks and sub-daily or
-  water-temperature products for Bavaria and Rhineland-Palatinate. Series
-  remain separate across providers.
+- `de_bayern`, `de_bw`, and `de_rlp` provide denser state-level networks and
+  sub-daily or water-temperature products for Bavaria, Baden-Württemberg, and
+  Rhineland-Palatinate. Series remain separate across providers.
 
 ## What you can retrieve
 
