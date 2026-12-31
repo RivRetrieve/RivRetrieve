@@ -432,15 +432,16 @@ def deduplicate_calendar_rows(
 
 
 def is_ew_fifteen_minute_cadence(timestamps: Sequence[datetime]) -> bool:
-    """Return ``True`` if ``ew`` timestamps represent 15-minute cadence rather than daily-only ``wdf`` data."""
+    """Return ``True`` if ``ew`` timestamps represent 15-minute cadence rather than daily/hourly data."""
     if not timestamps:
         return True
-    if any(ts.hour != 0 or ts.minute != 0 or ts.second != 0 for ts in timestamps):
+    if any(ts.second != 0 or ts.minute % 15 != 0 for ts in timestamps):
+        return False
+    ordered = sorted(set(timestamps))
+    if len(ordered) < 2:
         return True
-    if len(timestamps) < 2:
-        return True
-    deltas = {int((b - a).total_seconds()) for a, b in zip(timestamps, timestamps[1:], strict=False) if b > a}
-    return 900 in deltas
+    deltas = {int((b - a).total_seconds()) for a, b in zip(ordered, ordered[1:], strict=False)}
+    return 900 in deltas or any(ts.minute in (15, 30, 45) for ts in ordered)
 
 
 @cache
@@ -494,7 +495,7 @@ def resolve_source_series(
     """Construct or reuse the canonical ``SourceSeries`` for one ``(station_id, product_id)``."""
     identity = product_identity(product_id)
     facts = physical_facts(product_id)
-    series_id = stable_id(f"{PROVIDER_ID}|{station_id}|{product_id}|{identity.namespace}|{identity.published_id}")
+    series_id = stable_id(str(PROVIDER_ID), station_id, identity.namespace, identity.published_id)
     definition = SourceSeries(
         provider_id=str(PROVIDER_ID),
         station_id=station_id,
