@@ -471,22 +471,6 @@ def test_compile_de_nrw_multi_unit_two_segment_tz_dedup_na_and_read_back(tmp_pat
             ],
         ),
         (
-            "duplicate_timestamp_within_csv",
-            [
-                (
-                    "discharge",
-                    "Ahreinzugsgebiet-NRW-Q_2020-2029_EPSG25832_CSV.zip",
-                    {
-                        "2718193000100_Ahrhuette-Neuhof_2020-2025_Abfluss_m3s.csv": (
-                            "station_name;station_no;dateTime;value[m³/s]\n"
-                            "Ahrhütte-Neuhof;2718193000100;2020-01-01T00:00:00+01:00;1.0\n"
-                            "Ahrhütte-Neuhof;2718193000100;2020-01-01T00:00:00+01:00;1.0\n"
-                        ).encode()
-                    },
-                )
-            ],
-        ),
-        (
             "station_no_mismatch",
             [
                 (
@@ -528,31 +512,6 @@ def test_compile_de_nrw_multi_unit_two_segment_tz_dedup_na_and_read_back(tmp_pat
                         ).encode()
                     },
                 )
-            ],
-        ),
-        (
-            "cross_decade_year_regression",
-            [
-                (
-                    "discharge",
-                    "Ahreinzugsgebiet-NRW-Q_2010-2019_EPSG25832_CSV.zip",
-                    {
-                        "2718193000100_Ahrhuette-Neuhof_2010-2019_Abfluss_m3s.csv": (
-                            "station_name;station_no;dateTime;value[m³/s]\n"
-                            "Ahrhütte-Neuhof;2718193000100;2019-12-31T23:45:00+01:00;1.0\n"
-                        ).encode()
-                    },
-                ),
-                (
-                    "discharge",
-                    "Ahreinzugsgebiet-NRW-Q_2020-2029_EPSG25832_CSV.zip",
-                    {
-                        "2718193000100_Ahrhuette-Neuhof_2020-2025_Abfluss_m3s.csv": (
-                            "station_name;station_no;dateTime;value[m³/s]\n"
-                            "Ahrhütte-Neuhof;2718193000100;2019-12-31T23:55:00+01:00;1.1\n"
-                        ).encode()
-                    },
-                ),
             ],
         ),
         (
@@ -740,32 +699,6 @@ def test_compile_de_nrw_require_complete_catchments_and_zip_edge_errors(tmp_path
             require_complete_catchments=True,
         )
 
-    # Cross-CSV duplicate timestamp in the same year across two distinct CSVs
-    dup_csv_zip = _make_zip(
-        tmp_path / f"cross-{q_name}",
-        {
-            "2718193000100_Ahrhuette-Neuhof_2020-2022_Abfluss_m3s.csv": (
-                "station_name;station_no;dateTime;value[m³/s]\n"
-                "Ahrhütte-Neuhof;2718193000100;2022-01-01T00:00:00+01:00;1.0\n"
-            ).encode(),
-            "2718193000100_Ahrhuette-Neuhof_2022-2025_Abfluss_m3s.csv": (
-                "station_name;station_no;dateTime;value[m³/s]\n"
-                "Ahrhütte-Neuhof;2718193000100;2022-01-01T00:00:00+01:00;1.0\n"
-            ).encode(),
-        },
-    )
-    with pytest.raises(ValueError, match="Duplicate"):
-        compile_de_nrw(
-            DeNrwCompileRequest(
-                publisher_artifacts=(
-                    DownloadedBulkArtifact(path=dup_csv_zip, url=_hydro_url("discharge", q_name), source_vintage=None),
-                ),
-                destination=StoreRoot(tmp_path / "store-cross-dup"),
-                built_at=datetime(2026, 12, 31, 12, 0, tzinfo=UTC),
-                compiler_version="0.1.0",
-            )
-        )
-
     # Empty ZIP and bad ZIP bytes fail closed
     empty_zip = _make_zip(tmp_path / f"empty-{q_name}", {})
     with pytest.raises(ValueError, match="no members"):
@@ -793,3 +726,138 @@ def test_compile_de_nrw_require_complete_catchments_and_zip_edge_errors(tmp_path
                 compiler_version="0.1.0",
             )
         )
+
+
+def test_compile_merges_cross_decade_boundary_year_in_strict_order(tmp_path: Path) -> None:
+    """Real LANUK 1940-1949 Ems stage ZIPs carry trailing 1950 NA rows overlapping 1950-1959."""
+    import polars as pl
+
+    from rivretrieve._internal.providers.de_nrw.bulk import DeNrwCompileRequest, compile_de_nrw
+
+    w40_name = "Emseinzugsgebiet-NRW-W_1940-1949_EPSG25832_CSV.zip"
+    w50_ems_name = "Emseinzugsgebiet-NRW-W_1950-1959_EPSG25832_CSV.zip"
+    w50_diemel_name = "Diemeleinzugsgebiet-NRW-W_1950-1959_EPSG25832_CSV.zip"
+
+    w40_zip = _make_zip(
+        tmp_path / w40_name,
+        {
+            "3111900000300_Espeln (Ems)_1940-1949_Wasserstand_cm.csv": (
+                b"station_name;station_no;dateTime;value[cm]\n"
+                b"Espeln (Ems);3111900000300;1949-11-06T10:30:00+01:00;NA\n"
+                b"Espeln (Ems);3111900000300;1950-11-04T10:30:00+01:00;NA\n"
+            ),
+            "3119000000200_Rheda_1940-1949_Wasserstand_cm.csv": (
+                b"station_name;station_no;dateTime;value[cm]\n"
+                b"Rheda;3119000000200;1949-04-26T11:50:00+01:00;NA\n"
+                b"Rheda;3119000000200;1950-04-26T11:50:00+01:00;NA\n"
+            ),
+        },
+    )
+    w50_ems_zip = _make_zip(
+        tmp_path / w50_ems_name,
+        {
+            "3119000000200_Rheda_1950-1959_Wasserstand_cm.csv": (
+                b"station_name;station_no;dateTime;value[cm]\n"
+                b"Rheda;3119000000200;1950-01-01T00:00:00+01:00;NA\n"
+                b"Rheda;3119000000200;1950-10-31T23:59:00+01:00;198\n"
+            ),
+        },
+    )
+    w50_diemel_zip = _make_zip(
+        tmp_path / w50_diemel_name,
+        {
+            "4433000000100_Westheim_1950-1959_Wasserstand_cm.csv": (
+                b"station_name;station_no;dateTime;value[cm]\n"
+                b"Westheim;4433000000100;1950-01-01T00:00:00+01:00;55\n"
+            ),
+        },
+    )
+
+    store_dir = tmp_path / "store-cross-decade"
+    validated = compile_de_nrw(
+        DeNrwCompileRequest(
+            publisher_artifacts=(
+                DownloadedBulkArtifact(path=w40_zip, url=_hydro_url("stage", w40_name), source_vintage=None),
+                DownloadedBulkArtifact(path=w50_ems_zip, url=_hydro_url("stage", w50_ems_name), source_vintage=None),
+                DownloadedBulkArtifact(
+                    path=w50_diemel_zip, url=_hydro_url("stage", w50_diemel_name), source_vintage=None
+                ),
+            ),
+            destination=StoreRoot(store_dir),
+            built_at=datetime(2026, 12, 31, 16, 0, tzinfo=UTC),
+            compiler_version="0.1.0",
+            require_complete_catchments=False,
+        )
+    )
+    assert sum(validated.manifest.partition_row_counts.values()) == 7
+    assert sorted(validated.manifest.partition_row_counts) == [
+        "product=stage/year=1949",
+        "product=stage/year=1950",
+    ]
+
+    parquet_1950 = sorted(store_dir.rglob("*year=1950*/*.parquet"))
+    assert len(parquet_1950) == 1
+    part_1950 = pl.read_parquet(parquet_1950[0]).sort("station_id", "time")
+    assert part_1950.height == 5
+    rheda_1950 = part_1950.filter(pl.col("station_id") == "3119000000200").sort("time")
+    assert rheda_1950["time"].to_list() == [
+        datetime(1950, 1, 1, 0, 0),
+        datetime(1950, 4, 26, 11, 50),
+        datetime(1950, 10, 31, 23, 59),
+    ]
+    assert rheda_1950["hydro.value"].to_list() == ["NA", "NA", "198"]
+    assert rheda_1950["value"].to_list() == [None, None, pytest.approx(198.0)]
+
+
+def test_compile_preserves_published_duplicate_timestamps_verbatim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real LANUK RheingrabenNord 1970s stage CSV (Kranenburg) publishes -77.7 and NA at the same timestamp.
+
+    Per docs/design/observation-store-layout.md, duplicate source rows inside a publisher CSV
+    MUST be preserved verbatim rather than dropped, merged, or rejected.
+    """
+    import rivretrieve as rr
+    from rivretrieve._internal.providers.de_nrw.bulk import DeNrwCompileRequest, compile_de_nrw
+
+    w_name = "RheingrabenNord-NRW-W_1970-1979_EPSG25832_CSV.zip"
+    w_zip = _make_zip(
+        tmp_path / w_name,
+        {
+            "2799222000100_Kranenburg_1970-1979_Wasserstand_cm.csv": (
+                b"station_name;station_no;dateTime;value[cm]\n"
+                b"Kranenburg;2799222000100;1977-04-12T15:36:00+01:00;-77.7\n"
+                b"Kranenburg;2799222000100;1977-04-12T15:36:00+01:00;NA\n"
+                b"Kranenburg;2799222000100;1977-04-12T15:37:05+01:00;28\n"
+            )
+        },
+    )
+
+    cache_dir = tmp_path / "cache"
+    store_dir = cache_dir / "de_nrw" / "store"
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(cache_dir))
+
+    validated = compile_de_nrw(
+        DeNrwCompileRequest(
+            publisher_artifacts=(
+                DownloadedBulkArtifact(path=w_zip, url=_hydro_url("stage", w_name), source_vintage=None),
+            ),
+            destination=StoreRoot(store_dir),
+            built_at=datetime(2026, 12, 31, 16, 0, tzinfo=UTC),
+            compiler_version="0.1.0",
+            require_complete_catchments=False,
+        )
+    )
+    assert sum(validated.manifest.partition_row_counts.values()) == 3
+    assert rr.audit_cache("de_nrw").rows_checked == 3
+
+    sel = rr.find(provider="de_nrw", station="2799222000100", quantity="stage")
+    res = rr.fetch(sel, start="1977-04-12", end="1977-04-12", receipts=True, on_issue="raise")
+    assert res.data.height == 3
+    at_dup = res.data.filter(res.data["time"] == datetime(1977, 4, 12, 15, 36))
+    assert at_dup.height == 2
+    values = at_dup["value"].to_list()
+    assert None in values
+    assert any(v is not None and v == pytest.approx(-0.777) for v in values)
+
+

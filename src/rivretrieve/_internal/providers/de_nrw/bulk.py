@@ -14,10 +14,13 @@ without unpacking all decades simultaneously:
   ``SourceSeries.facts`` timezone-segment set.
 - **Pass 2 (bounded ``(product, decade)`` spill-and-yield):** spills only the
   active decade's non-duplicate rows to per-year spill files (max ``3.40 GB``),
-  routes rows by parsed timestamp year, sorts each year by ``station_id``,
-  rejects duplicate ``(station_id, product, timestamp)`` rows, yields batches
-  in strictly increasing ``(product, year)`` and non-decreasing ``station_id``
-  order, and unlinks each year spill file immediately after yielding.
+  routes rows by parsed timestamp year, holds any cross-decade boundary year
+  open until its final decade finishes while flushing all strictly earlier years
+  immediately, sorts each year by ``station_id``, preserves within-CSV published
+  duplicate timestamps verbatim per ``docs/design/observation-store-layout.md``,
+  yields batches in strictly increasing ``(product, year)`` and non-decreasing
+  ``station_id`` order, and unlinks each year spill file immediately after
+  yielding.
 """
 
 from __future__ import annotations
@@ -429,12 +432,13 @@ def decode_de_nrw_batches(
     year_inventory: dict[tuple[ProductName, int], _YearInventory] = {}
     max_decade_uncompressed = 0
     ts_cache: dict[str, tuple[int, datetime, str, bool]] = {}
-    max_closed_year_by_product: dict[ProductName, int | None] = {"discharge": None, "stage": None}
+    decade_years_by_group: list[set[int]] = []
+    decade_year_bytes_by_group: list[dict[int, int]] = []
 
-    for product_id, start_year, end_year, group_artifacts in decade_groups:
+    for product_id, _start_year, _end_year, group_artifacts in decade_groups:
         decade_uncompressed = 0
         decade_years: set[int] = set()
-        prior_max_year = max_closed_year_by_product[product_id]
+        decade_year_bytes: dict[int, int] = {}
 
         for artifact_idx, artifact_path in group_artifacts:
             try:
@@ -509,11 +513,6 @@ def decode_de_nrw_batches(
                             year, _naive_dt, _tz_str, tz_known = _parse_ts_cached(raw_ts, ts_cache, label=label)
                             parse_hydro_csv_value(raw_val)
 
-                            if prior_max_year is not None and year <= prior_max_year:
-                                raise ValueError(
-                                    f"{PROVIDER_ID} {product_id} decade {start_year}-{end_year} contains "
-                                    f"year {year} <= already-closed year {prior_max_year} in {label!r}"
-                                )
                             decade_years.add(year)
                             if tz_known:
                                 tz_flags[0] = True
@@ -530,6 +529,7 @@ def decode_de_nrw_batches(
                             inv.hasher.update(encoded)
                             inv.row_count += 1
                             inv.bytes_written += len(encoded)
+                            decade_year_bytes[year] = decade_year_bytes.get(year, 0) + len(encoded)
                             row_count += 1
 
                     if row_count == 0:
@@ -538,11 +538,38 @@ def decode_de_nrw_batches(
 
         if decade_uncompressed > max_decade_uncompressed:
             max_decade_uncompressed = decade_uncompressed
-        if decade_years:
-            max_closed_year_by_product[product_id] = max(decade_years)
+        decade_years_by_group.append(decade_years)
+        decade_year_bytes_by_group.append(decade_year_bytes)
 
     if not year_inventory:
         raise ValueError(f"{PROVIDER_ID} archive set contains zero observation rows")
+
+    # Compute the earliest year present in any later decade group of the same product so
+    # cross-decade boundary spill years (e.g. 1950 rows inside 1940-1949 ZIPs) stay open
+    # until their final decade finishes while all strictly earlier years flush immediately.
+    flush_before_year_by_group: list[int | None] = [None] * len(decade_groups)
+    suffix_min_year_by_product: dict[ProductName, int | None] = {"discharge": None, "stage": None}
+    for group_idx in range(len(decade_groups) - 1, -1, -1):
+        product_id = decade_groups[group_idx][0]
+        flush_before_year_by_group[group_idx] = suffix_min_year_by_product[product_id]
+        years = decade_years_by_group[group_idx]
+        if years:
+            group_min = min(years)
+            current_min = suffix_min_year_by_product[product_id]
+            suffix_min_year_by_product[product_id] = group_min if current_min is None else min(current_min, group_min)
+
+    max_active_spill_bytes = 0
+    active_bytes_by_product: dict[ProductName, dict[int, int]] = {"discharge": {}, "stage": {}}
+    for group_idx, (product_id, _sy, _ey, _ga) in enumerate(decade_groups):
+        active_map = active_bytes_by_product[product_id]
+        for yr, byte_len in decade_year_bytes_by_group[group_idx].items():
+            active_map[yr] = active_map.get(yr, 0) + byte_len
+        current_active = sum(active_map.values())
+        if current_active > max_active_spill_bytes:
+            max_active_spill_bytes = current_active
+        cutoff = flush_before_year_by_group[group_idx]
+        for yr in [y for y in active_map if cutoff is None or y < cutoff]:
+            del active_map[yr]
 
     for (product_id, year), inv in year_inventory.items():
         inv.unit_name = f"{product_id}/{year:04d}/{inv.hasher.hexdigest()[:16]}"
@@ -570,7 +597,12 @@ def decode_de_nrw_batches(
         sort_workspace = (3 * max_year_bytes + 1) // 2
         output_bytes = max(32 * total_rows, sum(inv.bytes_written for inv in year_inventory.values()) // 3)
         growth = compiled_store_growth(CompilationPhase.COMPILE, len(sorted_units), output_bytes)
-        resources.check(CompilationSpaceEstimate(CompilationPhase.COMPILE, growth + max_decade_uncompressed + sort_workspace))
+        resources.check(
+            CompilationSpaceEstimate(
+                CompilationPhase.COMPILE,
+                growth + max(max_decade_uncompressed, max_active_spill_bytes) + sort_workspace,
+            )
+        )
 
     spill_dir = tempfile.TemporaryDirectory(prefix=".de-nrw-spill-", dir=parent_dir)
     spill_root = Path(spill_dir.name)
@@ -591,8 +623,9 @@ def decode_de_nrw_batches(
             facts_id_cache[key] = val
             return val
 
-        for product_id, _start_year, _end_year, group_artifacts in decade_groups:
-            decade_spills: dict[int, _YearSpill] = {}
+        active_spills_by_product: dict[ProductName, dict[int, _YearSpill]] = {"discharge": {}, "stage": {}}
+        for group_idx, (product_id, _start_year, _end_year, group_artifacts) in enumerate(decade_groups):
+            decade_spills = active_spills_by_product[product_id]
             pool = SpillHandlePool(DE_NRW_MAX_OPEN_SPILLS)
             try:
                 for artifact_idx, artifact_path in group_artifacts:
@@ -629,15 +662,15 @@ def decode_de_nrw_batches(
             finally:
                 pool.close_all()
 
-            for year in sorted(decade_spills):
-                spill = decade_spills[year]
+            cutoff = flush_before_year_by_group[group_idx]
+            ready_years = sorted(yr for yr in decade_spills if cutoff is None or yr < cutoff)
+            for year in ready_years:
+                spill = decade_spills.pop(year)
                 inv = year_inventory[(product_id, year)]
                 columns = _new_empty_batch_columns()
                 new_series: list[SourceSeries] = []
                 batch_len = 0
                 unit_registered = False
-                current_station: str | None = None
-                seen_timestamps: set[datetime] = set()
 
                 def _flush(count: int, *, _inv: _YearInventory = inv) -> NativeObservationBatch:
                     nonlocal columns, new_series, unit_registered
@@ -671,16 +704,6 @@ def decode_de_nrw_batches(
                         _yr, naive_dt, tz_str, tz_known = _parse_ts_cached(
                             raw_ts, ts_cache, label=f"{product_id}/{year:04d}"
                         )
-                        if station_id != current_station:
-                            current_station = station_id
-                            seen_timestamps = {naive_dt}
-                        elif naive_dt in seen_timestamps:
-                            raise ValueError(
-                                f"Duplicate (station_id={station_id!r}, product={product_id!r}, "
-                                f"dateTime={raw_ts!r}) in {PROVIDER_ID} year {year:04d}"
-                            )
-                        else:
-                            seen_timestamps.add(naive_dt)
 
                         entry = series_by_key[(station_id, product_id)]
                         if entry.series_id not in emitted_series_ids:

@@ -454,7 +454,7 @@ def test_de_nrw_defensive_validation_and_abandoned_iterator_cleanup(
             )
         )
 
-    # Same-timestamp mixed-timezone (+01:00 vs naive) duplicate row fails closed
+    # Same wall-clock timestamp with mixed timezones (+01:00 vs naive) is preserved verbatim as two distinct segment rows
     mixed_tz_zip = tmp_path / f"mixed-{q_name}"
     mixed_tz_zip.write_bytes(
         _zip_bytes(
@@ -467,15 +467,16 @@ def test_de_nrw_defensive_validation_and_abandoned_iterator_cleanup(
             }
         )
     )
-    with pytest.raises(ValueError, match="Duplicate"):
-        compile_de_nrw(
-            DeNrwCompileRequest(
-                publisher_artifacts=(DownloadedBulkArtifact(path=mixed_tz_zip, url=q_url, source_vintage=None),),
-                destination=StoreRoot(tmp_path / "s-mixed"),
-                built_at=datetime(2026, 12, 31, 12, 0, tzinfo=UTC),
-                compiler_version="0.1.0",
-            )
+    mixed_store = compile_de_nrw(
+        DeNrwCompileRequest(
+            publisher_artifacts=(DownloadedBulkArtifact(path=mixed_tz_zip, url=q_url, source_vintage=None),),
+            destination=StoreRoot(tmp_path / "s-mixed"),
+            built_at=datetime(2026, 12, 31, 12, 0, tzinfo=UTC),
+            compiler_version="0.1.0",
         )
+    )
+    assert sum(mixed_store.manifest.partition_row_counts.values()) == 2
+    assert len(mixed_store.manifest.series[0].facts) == 2
 
     # Abandoned iterator closes SQLite sort DB before removing spill directory
     # Use two catchments so station 2718193000100 (Ahr) precedes 1000000000001 (Diemel), forcing external sort.

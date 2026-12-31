@@ -497,7 +497,11 @@ def build_catalogue(
         "live_stations": False,
         "live_products": False,
         "live_station_products": False,
-        "bulk_observations": "none",
+        "bulk_observations": (
+            "true: explicit download compiles LANUK NRW's 16-catchment hydro/q and hydro/w decade ZIP archives "
+            "into a local native observation store; retrieval reads that store without network access or "
+            "implicit download; no authentication required"
+        ),
     }
     packaged_catalogue_artifact_from_components(
         provider_info,
