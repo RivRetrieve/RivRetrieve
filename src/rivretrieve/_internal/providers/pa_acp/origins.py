@@ -52,7 +52,9 @@ STATION_METADATA_NOTICE = (
     "Station names and positions are from ACP's AQUARIUS WebPortal "
     f"({PORTAL_URL}); river names and drainage areas are from Table 16 of ACP's "
     "Anuario Hidrológico 2024, which covers nine of the 14 gauges. "
-    "ACP's terms restrict modification, copying, distribution and publication, and require its prior "
+    "The portal does not name its coordinate system; the EPSG:4326 label rests on the yearbook's "
+    "statement that ACP's station coordinates are referenced to WGS84. "
+    "ACP's terms, quoted in Spanish in the catalogue's provenance, restrict reuse and require ACP's prior "
     "express authorization for commercial or profit-making use. RivRetrieve treats those terms "
     "as covering the portal; ACP has not confirmed this."
 )
