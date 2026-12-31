@@ -147,6 +147,7 @@ established. A dash means the provider declares no field for that role.
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
 | [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
+| `de_nrw` | `station_name` | — | `EZG` (km2) | `Nullpunkt` (m) | `Betreiber`, `Datenpfleger`, `Errichtung`, `GewS`, `Kommune`, `Kreis`, `Meldepegel`, `Name`, `Zweck` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
@@ -577,6 +578,26 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `lageGewaesser` | - | Yes | `String` | - | - | `niwis_stammdaten` | Not documented | - |
 | `bemerkung` | - | Yes | `String` | - | - | `niwis_stammdaten` | Agency remarks on gauge regulation, hydrometric conditions, or site changes (German: Bemerkungen); preserves '0' verbatim on 16 DENW (LANUV NRW) stations. | [Agency docs](https://niwis-online.de/api/redaktion/215) |
 | `hoehensystem` | `elevation_datum` | No | `String` | - | - | `niwis_stammdaten` | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>de_nrw</code> (12 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `station_name` | `station_name` | No | `String` | - | `nrw_hydro` | Gauge name from LANUK's Hydrologische-Stationen-NRW CSV (232 gauges), OpenHygon-Pegel-Stationen_EPSG4326.txt fallback (12 post-2024-06-12 gauges), or hydro/ archive CSV filename (7 archive-only historical gauges). | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `EZG` | `drainage_area_km2` | No | `Float64` | `km2` | `nrw_hydro` | Catchment area (Einzugsgebiet) in km² from Hydrologische-Stationen-NRW CSV; published numeric values are preserved verbatim, including 0.0 on 3 gauges (2745400000100 Bliesheim2, 2764590000200 Hemer_Hüttenspring, 2850000000200 Veert) where 0.0 acts as an agency placeholder, while NA maps to null. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Nullpunkt` | `elevation_m` | No | `Float64` | `m` | `nrw_hydro` | Gauge-zero elevation (Pegelnullpunkt) in metres from Hydrologische-Stationen-NRW CSV; published numeric values are preserved verbatim, including 0.0 on 2 gauges (2764590000200 Hemer_Hüttenspring, 2721421000100 Langenfeld) and sentinel 9999.9 on 2766424000100 Rehringhausen. Per-station vertical datum (DHHN92 vs. DHHN2016) is unpublished. | [Agency docs](https://open.nrw/dataset/90dd4fb9-1182-455c-9154-ff465c1fe33d) |
+| `Name` | - | Yes | `String` | - | `nrw_hydro` | NRW catchment polygon name (Einzugsgebiet) from Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Betreiber` | - | Yes | `String` | - | `nrw_hydro` | Station operator name as published in Hydrologische-Stationen-NRW CSV (older rows still show LANUV). | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Datenpfleger` | - | Yes | `String` | - | `nrw_hydro` | Responsible regional data-stewardship office in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Zweck` | - | Yes | `String` | - | `nrw_hydro` | Monitoring network tier (Grundmessnetz, Verdichtungsmessnetz, or Sondermessnetz des Landes). | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Meldepegel` | - | Yes | `String` | - | `nrw_hydro` | Flood-reporting gauge indicator ('ja' or 'nein') in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Errichtung` | - | Yes | `Date` | - | `nrw_hydro` | Station establishment date parsed from YYYYMMDD in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Kommune` | - | Yes | `String` | - | `nrw_hydro` | Municipality (Kommune) where the gauge is located in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Kreis` | - | Yes | `String` | - | `nrw_hydro` | Administrative district (Kreis) in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `GewS` | - | Yes | `Float64` | - | `nrw_hydro` | Not documented | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
 
 </details>
 

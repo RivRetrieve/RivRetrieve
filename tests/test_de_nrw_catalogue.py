@@ -417,3 +417,48 @@ def test_station_native_table_and_v4_catalogue_handle_reconciliation_coords_unit
     prov_json = json.loads((out_dir / "provider.json").read_text("utf-8"))
     assert prov_json["license"] == "Datenlizenz Deutschland – Zero – Version 2.0"
     assert prov_json["citation"] is None
+
+
+def test_packaged_de_nrw_catalogue_public_api_contract() -> None:
+    import rivretrieve as rr
+
+    providers = rr.providers()
+    nrw_row = providers.filter(pl.col("provider_id") == "de_nrw").row(0, named=True)
+    assert nrw_row["access"] == "open"
+    assert nrw_row["required_credentials"] == []
+
+    sel = rr.find(provider="de_nrw")
+    assert len(sel.series) == 489
+    assert len(sel.locations) == 251
+
+    meta = rr.metadata(sel, extra=True)
+    assert meta.height == 251
+    assert dict(meta.group_by("crs").len().iter_rows()) == {"EPSG:4326": 244, "unknown": 7}
+    assert meta["water_body_name"].null_count() == 251
+    assert meta["elevation_datum"].null_count() == 251
+
+    by_id = {row["station_id"]: row for row in meta.iter_rows(named=True)}
+    # Verbatim numeric sentinels preserved in Float64 core
+    assert by_id["2766424000100"]["elevation_m"] == 9999.9
+    assert by_id["2766424000100"]["station_name"] == "Rehringhausen"
+    assert by_id["2745400000100"]["drainage_area_km2"] == 0.0
+    assert by_id["2764590000200"]["drainage_area_km2"] == 0.0
+    assert by_id["2764590000200"]["elevation_m"] == 0.0
+    assert by_id["2721421000100"]["elevation_m"] == 0.0
+    assert by_id["2824900000200"]["drainage_area_km2"] is None
+    # OpenHygon fallback station
+    assert by_id["2785710000100"]["crs"] == "EPSG:4326"
+    assert by_id["2785710000100"]["station_name"] == "Hovestadt"
+    assert by_id["2785710000100"]["drainage_area_km2"] is None
+    # Archive-only historical station
+    assert by_id["4611900000100"]["crs"] == "unknown"
+    assert by_id["4611900000100"]["latitude"] is None
+
+    fields = rr.metadata_fields("de_nrw")
+    assert fields.height == 12
+    desc = rr.describe("de_nrw")
+    assert desc["license"] == "Datenlizenz Deutschland – Zero – Version 2.0"
+    assert desc.get("citeAs") is None
+    sm_record = next(rec for rec in desc["recordSet"] if rec["@id"] == "station_metadata")
+    assert sm_record["description"] == CATALOGUE_PLUGIN.station_metadata_notice
+

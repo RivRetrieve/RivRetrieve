@@ -40,6 +40,7 @@ SOURCE_FIELDS = {
     "cz_chmi": ("objID", {"PLO_STA": "km²"}),
     "de_bayern": ("station_id", {"Einzugsgebiet": "km2"}),
     "de_niwis": ("station_id", {"ezgGroesse": "km²"}),
+    "de_nrw": ("station_id", {"EZG": "km2"}),
     "de_pegelonline": ("uuid", {}),
     "de_rlp": ("station_id", {}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
