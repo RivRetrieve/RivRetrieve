@@ -57,9 +57,10 @@ and zero use of Impressum-bound `hsi-sh.de/pegel/stamm_csv/*` files:
        `web/de-sh-schema-abfluss.body`, `web/de-sh-schema-wasserstand.body`,
        and `web/de-sh-hsi-impressum.body`.
    - Step 2 does **not** crawl individual observation CSVs. Optionally run one
-     dated bounded check on `WFS_UWAT` (`GetCapabilities`) only if desired; if
-     it remains unreachable (or if skipped), keep the retained CKAN + `llur`
-     inputs as the complete Step 2 basis without blocking.
+     dated bounded check on `WFS_UWAT` (`GetCapabilities`); whether it remains
+     unreachable or succeeds, log the observation in
+     `research/de-sh-source-access.md` for future reference without expanding
+     Step 2's CKAN + `llur` scope.
    - Any maintained offline capture/refresh helper added under
      `src/rivretrieve/_internal/providers/de_sh/` must obtain transport via
      `build_publisher_transport(resolve_service_policy(...))` (`TID251`-clean)
@@ -68,17 +69,27 @@ and zero use of Impressum-bound `hsi-sh.de/pegel/stamm_csv/*` files:
    - Implement `--native-only` in `generate_catalogue.py` / `catalogue_build.py`
      to materialize `native.parquet` deterministically offline from the verified
      `de_sh-access-2026-12-31-v1` recordings (`de-sh-ckan-lfu-pegel-all.body`
-     and `de-sh-llur-pegel-csv.body`), preserving the retained station rows and
-     raw fields needed for lineage and station metadata (plus raw station-product
-     booleans `has_abfluss`, `has_wasserstand` and CKAN CSV download URLs).
+     and `de-sh-llur-pegel-csv.body`). Apply the metadata-only `106`-station
+     exclusion during `--native-only` so `native.parquet` holds the exact
+     **`514` post-filter stations** (needing no `project_native_for_origins`
+     hook, matching `de_niwis`'s surface-water native table pattern), retaining:
+     - the raw CKAN and matched `llur` columns needed for coordinates, lineage,
+       and `StationMetadataField` projection;
+     - an explicit `has_llur_stammdaten` (`Boolean`) match indicator so
+       `merge_scoped_station_metadata` accurately assigns `llur_stammdaten`
+       scope membership even if a matched station's exposed `llur` columns are
+       all null;
+     - per-station product presence booleans (`has_abfluss`, `has_wasserstand`)
+       and raw CKAN CSV download URLs (`abfluss_csv_url`, `wasserstand_csv_url`)
+       verified against the deterministic template during `--native-only`.
    - Publish `native.parquet` as a private manifest-bound collection (e.g.,
      `de_sh-catalogue-native-2026-12-31-v1`, validated via `archive validate`
      and independent `archive fetch` SHA-256 parity; remove local staging dirs
      immediately after verification).
    - Author in `RivRetrieve/verification-evidence`:
      - `declarations/de_sh/catalogue.json` (selection document binding
-       `de_sh-access-2026-12-31-v1` recordings and `de_sh-catalogue-native-2026-12-31-v1`
-       `native.parquet`);
+       `de_sh-access-2026-12-31-v1` recordings and
+       `de_sh-catalogue-native-2026-12-31-v1` `native.parquet`);
      - `declarations/de_sh/station_metadata.json` (following the closed schema
        enforced by `tests/source/test_station_metadata_sources.py`, recording
        every exposed field and every withheld raw field with reasons);
@@ -86,8 +97,8 @@ and zero use of Impressum-bound `hsi-sh.de/pegel/stamm_csv/*` files:
        catalogue checks as needed for `verify.py --catalogue-inputs`.
    - Extend the single continuing private research record
      `research/de-sh-source-access.md` with Step 2 catalogue findings (exact
-     metadata-only exclusion counts, supersession of Step 1's provisional
-     lake/estuarine notes, CKAN vs. `llur` name/water-body/coordinate
+     `620 → 514` metadata-only exclusion counts, supersession of Step 1's
+     provisional lake/estuarine notes, CKAN vs. `llur` name/water-body/coordinate
      reconciliation, `pnp` caveat, and verification results).
 
 ## Station universe, metadata-only filtering, and Step 1 refinement
@@ -102,12 +113,15 @@ and zero use of Impressum-bound `hsi-sh.de/pegel/stamm_csv/*` files:
   this supersession in `research/de-sh-source-access.md` and as a brief comment
   on `#1301`. Runtime handling of `valueType` (`mw`, `ew`, `thw`, `tlw`) is
   deferred cleanly to Step 3 (`#1775`).
-- **Exact exclusion rule (`106` stations excluded, `0` Q):**
-  Derive each station's explicit publisher water body as its CKAN water-body
-  tag (removing `"Pegel"`, `"Abfluss"`, `"Wasserstand"`, `"in Betrieb"`, and
-  `"stillgelegt"`), falling back to `llur` `pegel.csv` `gewaesser` only when
-  CKAN has no water-body tag and `gewaesser` is non-empty and not `"---"` (this
-  fallback triggers on a single station: `111091` *Hooge Schulwarft* →
+- **Exact exclusion rule (`106` stations excluded during `--native-only`,
+  `0` Q):**
+  After removing the five boilerplate CKAN tags (`"Pegel"`, `"Abfluss"`,
+  `"Wasserstand"`, `"in Betrieb"`, `"stillgelegt"`), assert that at most one
+  remaining water-body tag exists per station (failing fast if CKAN adds
+  multi-tag anomalies). Derive each station's explicit publisher water body as
+  that CKAN water-body tag, falling back to `llur` `pegel.csv` `gewaesser` only
+  when CKAN has no water-body tag and `gewaesser` is non-empty and not `"---"`
+  (this fallback triggers on a single station: `111091` *Hooge Schulwarft* →
   `"Nordsee"`). Exclude a station if and only if that explicit publisher water
   body is `"Nordsee"` (`103` stations: `102` in CKAN + `111091` via `llur`) or
   `"Salzwasserbiotop Beltringharde"` (`3` stations).
@@ -130,8 +144,7 @@ and zero use of Impressum-bound `hsi-sh.de/pegel/stamm_csv/*` files:
 - **Source:** Live CKAN `extras.spatial` GeoJSON `Point` coordinates
   (`[longitude, latitude]`, `514/514` retained stations non-null, `0`
   discrepancies between paired Q and W packages).
-- **CRS declaration:** Declare `crs` as
-  `Documented(DocumentedValue("EPSG:4326"), Evidence(...))` grounded in the
+- **CRS declaration:** Declare `crs = "EPSG:4326"` as documented in the
   retained CKAN DCAT-AP.de recording (`de-sh-ckan-lfu-pegel-all.body`), where
   `extras.spatial` is RFC 7946 GeoJSON (WGS84 `EPSG:4326`) and
   `extras.original_rdf` encodes `"POINT(lon lat)"^^geo:wktLiteral` (OGC
@@ -142,18 +155,23 @@ and zero use of Impressum-bound `hsi-sh.de/pegel/stamm_csv/*` files:
 
 Publish directly in **Format v4** (`CATALOGUE_FORMAT_VERSION = 4`) via
 `CatalogueBuildPlugin` (`catalogue_build.py`, `origins.py`,
-`generate_catalogue.py`), omitting any pass-through `station_metadata.py`
-wrapper. Use two explicit scopes — `ckan_lfu` (`514/514` stations) and partial
-`llur_stammdaten` (`465/514` stations, automatically emitting
-`source_scopes: List(String)`) — with distinct native column names so no
-scope-prefix qualification collision occurs:
+`generate_catalogue.py`). Because `llur_stammdaten` is a partial secondary
+source (`465/514` stations) while `ckan_lfu` covers all `514/514` stations,
+build `station_metadata.parquet` and `metadata_fields.json` using
+`merge_scoped_station_metadata` (with `include_source_scopes=True` and
+`allow_source_scopes=True`) over two scoped native partitions projected from
+`native.parquet` (`ckan_lfu` for all `514` rows, `llur_stammdaten` filtered by
+`has_llur_stammdaten == True` for the `465` matched rows), emitting
+`source_scopes: List(String)` with distinct native column names so no
+scope-prefix collision occurs:
 
 - **Shared core mappings (3 core roles; `elevation_m` / `elevation_datum`
   omitted):**
   1. `station_name` (`String`, `core_column="station_name"`,
      `source_scope="ckan_lfu"`, `514/514`): parsed from CKAN `title` by
-     stripping `"Wasserstand Pegel "` / `"Abfluss Pegel "` and any trailing
-     `" - <water_body>"` suffix.
+     stripping `"Wasserstand Pegel "` / `"Abfluss Pegel "` and stripping only
+     an exact matched trailing `" - <water_body>"` suffix (preserving
+     hyphenated station names such as `114396` *Westerrade - Struckau*).
   2. `water_body_name` (`String`, `core_column="water_body_name"`,
      `source_scope="ckan_lfu"`, nullable): verbatim CKAN water-body tag
      (`null` when untagged).
@@ -189,15 +207,23 @@ scope-prefix qualification collision occurs:
   - `llur` `von` / `bis` / `isDFUE` (frozen 2020 snapshot dates and
     per-parameter telemetry flag);
   - CKAN `temporal_start` / `temporal_end` (dataset listing dates must not be
-    turned into coverage promises).
-- **Documentation & notice:** Author concise plain-English `description` and
-  official `reference_url` links on `StationMetadataField` (never placeholder
-  strings), and state in `STATION_METADATA_NOTICE` (and
-  `declarations/de_sh/station_metadata.json`): the dual open-data sources
-  (`CC BY 4.0` + `dl-by-de/2.0`), partial `llur` supplement coverage
-  (`465/514`), unstated unit/vertical datum and `0.0` values on `pnp`, and the
-  inclusion of inland lakes, coastal lagoons, and estuarine river gauges within
-  LfU SH's `Pegel` catalogue.
+    turned into coverage promises);
+  - internal lineage columns (`has_llur_stammdaten`, `has_abfluss`,
+    `has_wasserstand`, `abfluss_csv_url`, `wasserstand_csv_url`).
+- **Documentation & provider-level notice:** Follow `provider-ports.md`'s
+  provider-column documentation policy: author concise plain-English
+  `StationMetadataField.description` summaries and official `http`/`https`
+  `reference_url` links wherever the agency documents a field (e.g., `llur`
+  fields documented in `pegel-stammdaten.json` / CKAN `pegel-stammdaten`), and
+  leave `description` / `reference_url` unset (`None`) where the agency
+  publishes no field documentation rather than guessing from the field name.
+  Populate `CatalogueBuildPlugin.station_metadata_notice` (which surfaces in
+  the packaged `croissant.json` `station_metadata` description) and
+  `declarations/de_sh/station_metadata.json` with the provider-level caveats:
+  dual open-data sources (`CC BY 4.0` + `dl-by-de/2.0`), partial `llur`
+  supplement coverage (`465/514`), unstated unit/vertical datum and `0.0`
+  values on `pnp`, and the presence of inland lakes, coastal lagoons, and
+  estuarine river gauges in LfU SH's `Pegel` catalogue.
 
 ## Products, availability, provenance, and temporary plugin registration
 
@@ -210,22 +236,28 @@ scope-prefix qualification collision occurs:
     `period_anchor`) as `"unknown"` in `products.parquet` and use
     `generic_source_descriptions` (keeping `source_unit` and Step 3
     `PhysicalFacts` `NOT_ESTABLISHED`) until Step 3 (`#1775`) establishes them.
-- **Station-product associations (`station_products.parquet`, `735` rows):**
-  Map every retained `(station_id, product_id)` listed in CKAN (`221` `abfluss`
-  + `514` `wasserstand`) with **`availability = "unknown"`** (do not infer
-  `"available"` from a CKAN package listing without inspecting observation
-  CSVs). Store the verified `CC BY 4.0` CSV download URLs cleanly for runtime
-  retrieval (either derivable deterministically from `mstnr` + product or
-  verified against CKAN `resources[].url` during build).
+- **Station-product associations (`station_products.parquet`, `735` rows) &
+  CSV download URLs:**
+  - Map every retained `(station_id, product_id)` listed in CKAN (`221`
+    `abfluss` + `514` `wasserstand`) with **`availability = "unknown"`** (do
+    not infer `"available"` from a CKAN package listing without inspecting
+    observation CSVs).
+  - Verify during `--native-only` (and build) that every retained CKAN CSV
+    resource URL matches the deterministic template
+    `https://hsi-sh.de/pegel/download/{mstnr}_{q|w}_messwerte.csv` (already
+    verified `841/841` with `0` mismatches against `de-sh-ckan-lfu-pegel-all.body`),
+    retaining raw URLs in `native.parquet` for lineage and emitting **no extra
+    packaged lookup JSON file** (failing fast if any future URL deviates).
 - **Dual-licence `provider.json` provenance:**
   Follow [docs/catalogue-provenance.md](../../docs/catalogue-provenance.md#provider-maintenance):
-  leave scalar `license = None` and `citation = None` on `provider.json`
-  (`forbidden_statement_kinds = ("license", "citation")`), and bind verbatim
-  original-language German `kind = "terms"` statements (`verified_public_recording`
-  `exact_text` parity verified against raw retained bytes) for **both** LfU SH
-  (`CC BY 4.0`, `LfU-SH`, raw-data disclaimer in `de-sh-ckan-lfu-pegel-all.body`)
-  and predecessor LLUR (`dl-by-de/2.0`, `LLUR-SH` in
-  `de-sh-ckan-pkg-pegel-stammdaten.body`).
+  because `de_sh` combines two distinct issuing bodies and open licences
+  (LfU SH `CC BY 4.0` and predecessor LLUR `dl-by-de/2.0`), leave scalar
+  `license = None` and `citation = None` on `provider.json` (no combined
+  scalar), and bind verbatim original-language German `kind = "terms"`
+  statements (`verified_public_recording` `exact_text` parity verified against
+  raw retained bytes) for **both** LfU SH (`CC BY 4.0`, `LfU-SH`, raw-data
+  disclaimer in `de-sh-ckan-lfu-pegel-all.body`) and predecessor LLUR
+  (`dl-by-de/2.0`, `LLUR-SH` in `de-sh-ckan-pkg-pegel-stammdaten.body`).
 - **Temporary `CatalogueOnly` registration (`plugin.py`):**
   Add lazy `PLUGIN = ProviderPlugin(provider_id=PROVIDER_ID, countries=("DE",),
   catalogue=..., observations=CatalogueOnly(), required_credentials=(),
@@ -267,9 +299,12 @@ and `RivRetrieve/RivRetrieve` (`port/de-sh`, **never `main`**):
 3. **Controlled genuine-input certification (`verify.py`):**
    - Run `verify.py --catalogue-inputs` from a clean reviewed
      `verification-evidence` checkout against the exact reviewed `port/de-sh`
-     commit, covering `tests/test_catalogue_origin_certification.py` (verifying
+     commit (keeping both checkouts spotless via external
+     `UV_PROJECT_ENVIRONMENT` and `python -B` per `evidence.md`), covering
+     `RivRetrieve`'s `tests/test_catalogue_origin_certification.py` (verifying
      `verified_public_recording` `exact_text` parity and Croissant validation)
-     and `tests/source/test_station_metadata_sources.py` (verifying
+     and `verification-evidence`'s dynamic
+     `tests/source/test_station_metadata_sources.py` (verifying
      `declarations/de_sh/station_metadata.json` parity against
      `origins.STATION_METADATA_FIELDS`). Immediately remove the six heavy
      ephemeral `verify.py` subdirectories (`cache`, `rivretrieve-environment`,
