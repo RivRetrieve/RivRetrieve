@@ -199,8 +199,8 @@ used and redistributed free of charge provided the attribution above is shown in
 appropriate place. LUBW provides operational hydrological data without warranty of
 accuracy or completeness, and recent records are unverified raw data. Because UIS
 uses custom terms rather than a short SPDX licence identifier, `rr.describe("de_bw")`
-records LUBW's verbatim German attribution string in `citation` and leaves `license`
-as `None`.
+records LUBW's verbatim German attribution string in `citation` and omits the
+`license` key (`result.provenance.license` is `None`).
 
 Suggested citation composed by RivRetrieve (fill in the bracketed access date):
 

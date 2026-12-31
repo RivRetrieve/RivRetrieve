@@ -128,10 +128,16 @@ def test_de_bw_guide_is_linked_plain_and_matches_packaged_catalogue() -> None:
         '„Grundlage: Daten aus dem Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg".'
     )
     descriptor = rr.describe("de_bw")
-    assert descriptor.get("license") is None
+    assert "license" not in descriptor
     assert descriptor["citation"] == expected_citation
     assert provider_json["license"] is None
     assert provider_json["citation"] == expected_citation
+
+    guide_text = " ".join(GUIDE_PATH.read_text(encoding="utf-8").split())
+    assert "omits the `license` key" in guide_text
+    niwis_guide = (GUIDE_PATH.parent / "de_niwis.md").read_text(encoding="utf-8")
+    assert "`de_bw`" in niwis_guide
+    assert "(de_bw.md)" in niwis_guide
 
 
 def test_de_bw_six_column_retrieval_table_matches_all_4_products() -> None:

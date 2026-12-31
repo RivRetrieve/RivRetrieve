@@ -888,3 +888,66 @@ def test_accumulated_store_daily_reuse_mutating_today_replacement_and_15min_roll
     s3_vals = dict(zip(s3.canonical_rows["time"].to_list(), s3.canonical_rows["value"].to_list(), strict=True))
     assert s3_vals == {datetime(2026, 12, 26, 0, 0): pytest.approx(0.79)}
     assert any(o.status is OutcomeStatus.UNRESOLVED for o in s3.outcomes)
+
+
+def test_fetch_15min_duplicate_dst_fallback_timestamps_fail_closed() -> None:
+    from rivretrieve._internal.providers.de_bw.config import config as _config
+    from rivretrieve._internal.providers.de_bw.config import window_declarations as _window_declarations
+    from rivretrieve._internal.providers.de_bw.fetch import DeBwRequestPlanner
+    from rivretrieve._internal.providers.de_bw.parse import parse as _parse
+
+    class _Stages:
+        observation_source = "live"
+        config = _config()
+        window_declarations = _window_declarations()
+        request_planner = DeBwRequestPlanner()
+        parse = staticmethod(_parse)
+
+    payload_bytes = _subdaily_body(
+        105,
+        [
+            ("25.10.2026 01:45", "7,50"),
+            ("25.10.2026 02:00", "7,40"),
+            ("25.10.2026 02:00", "7,35"),
+            ("25.10.2026 02:15", "7,30"),
+        ],
+    )
+
+    class _DuplicateDstTransport:
+        def send(self, request):
+            return TransportResponse(
+                status_code=200,
+                content=payload_bytes,
+                content_type="application/json",
+                url=request.url,
+                request_parameters=request.params or {},
+                retrieved_at=datetime(2026, 10, 26, 12, 0, 0, tzinfo=UTC),
+            )
+
+    known = source_series("105", "15min_discharge")
+    scope = SeriesScope(
+        provider_ids=("de_bw",),
+        station_ids=("105",),
+        product_ids=("15min_discharge",),
+    )
+    req = ObservationRequest(
+        provider_id=PROVIDER_ID,
+        stations=("105",),
+        products=(ProductId("15min_discharge"),),
+        window=RequestedWindow(
+            WindowEndpoint.from_datetime(datetime(2026, 10, 25, 0, 0)),
+            WindowEndpoint.from_datetime(datetime(2026, 10, 25, 23, 59, 59, 999999)),
+        ),
+        known_series=(known,),
+        scope=scope,
+    )
+    result = drive(
+        req,
+        _Stages(),
+        provenance=_provenance(req, requested_at=datetime(2026, 10, 26, 12, 0, 0, tzinfo=UTC)),
+        transport=_DuplicateDstTransport(),
+        cache="bypass",
+    )
+    assert result.canonical_rows.is_empty()
+    assert any(o.status is OutcomeStatus.FAILED for o in result.outcomes)
+    assert any(i.code == "source.unsupported_structure" for i in result.issues)
