@@ -159,6 +159,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.nl_rws import series as nl_rws_series
     from rivretrieve._internal.providers.no_nve import series as no_nve_series
     from rivretrieve._internal.providers.si_arso import series as si_arso_series
+    from rivretrieve._internal.providers.za_iucma import series as za_iucma_series
 
     ar_pid = next(iter(ar_ina_series.SPECS_BY_PRODUCT_ID))
     assert ar_ina_series.product_physical_facts(ar_pid) is ar_ina_series.product_physical_facts(ar_pid)
@@ -261,3 +262,6 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
 
     si_pid = next(iter(si_arso_series.SPECS_BY_PRODUCT_ID))
     assert si_arso_series.product_physical_facts(si_pid) is si_arso_series.product_physical_facts(si_pid)
+
+    for za_spec in za_iucma_series.PRODUCT_SPECS:
+        assert za_iucma_series.physical_facts(za_spec.product_id) is za_iucma_series.physical_facts(za_spec.product_id)

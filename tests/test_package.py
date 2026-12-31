@@ -83,6 +83,8 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "at_ehyd": (8_206, 0, 0),
         "au_bom": (146_160, 0, 0),
         "ba_fhmzbih": (180, 0, 0),
+        "be_hic": (2_849, 0, 0),
+        "be_vmm": (97_309, 0, 0),
         "be_wal": (20_956, 0, 0),
         "bg_nimh": (136, 0, 0),
         "it_bolzano": (150, 0, 0),
@@ -124,6 +126,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "us_usgs": (177_750, 0, 0),
         "uk_ea": (12_502, 0, 0),
         "uk_nrfa": (9_052, 0, 0),
+        "za_iucma": (100, 0, 0),
     }
     expected_station_product_columns = (
         "provider_id",
@@ -147,6 +150,16 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Bureau of Meteorology, © Commonwealth of Australia. Licensed from the Commonwealth of Australia under a Creative Commons Attribution 4.0 International licence.",
         ),
         "ba_fhmzbih": (None, None),
+        "be_hic": (
+            None,
+            "Flanders Hydraulics Research. Measurements and forecasts from the database of the Hydrological Information Centre [DATA]. [date of retrieval: dd/mm/jjjj].",
+        ),
+        "be_vmm": (
+            "modellicentie voor gratis hergebruik Vlaanderen v1.0",
+            "Bij hergebruik van de data vermeld je steeds als bron de VMM-website "
+            "(bv. https://vmm.vlaanderen.be,  https://waterinfo.vlaanderen.be, "
+            "www.zonderisgezonder.be ...) waar je de data hebt verkregen.",
+        ),
         "be_wal": (
             None,
             "« Sources des données : Service public de Wallonie » ou « Sources des données : SPW »",
@@ -272,6 +285,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
             "Example of how to cite USGS Water Data for the Nation in general: U.S. Geological Survey, [2024], USGS Water Data for the Nation: U.S. Geological Survey National Water Information System database, accessed [April 8, 2024], at https://doi.org/10.5066/F7P55KJN.",
         ),
+        "za_iucma": (None, None),
     }
     assert set(expected_station_products) == set(BUILTIN_PROVIDER_IDS)
     assert set(expected_provider_terms) == set(BUILTIN_PROVIDER_IDS)
