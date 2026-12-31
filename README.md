@@ -20,7 +20,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from forty-eight different providers in thirty-four countries.
+from forty-nine different providers in thirty-four countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -71,6 +71,7 @@ for how to supply them.
 | Italy | [ARPA Lombardia (Servizio IdroNivoMeteoClima)](https://rivretrieve.github.io/providers/it_lombardia/) | `it_lombardia` | 80 | Open (optional API key) |
 | Italy | [Arpa Piemonte (MeteoIdro)](https://rivretrieve.github.io/providers/it_piemonte/) | `it_piemonte` | 144 | Open |
 | Italy | [Settore Idrologico e Geologico Regionale (SIR), Regione Toscana](https://rivretrieve.github.io/providers/it_sir/) | `it_sir` | 218 | Open |
+| Italy | [Regione Umbria, Servizio Idrografico](https://rivretrieve.github.io/providers/it_umbria/) | `it_umbria` | 52 | Bulk download |
 | Latvia | [VSIA "Latvijas Vides, ģeoloģijas un meteoroloģijas centrs" (LVĢMC), data.gov.lv](https://rivretrieve.github.io/providers/lv_lvgmc/) | `lv_lvgmc` | 74 | Open |
 | Lithuania | [Lithuanian Hydrometeorological Service (LHMT)](https://rivretrieve.github.io/providers/lt_lhmt/) | `lt_lhmt` | 97 | Open |
 | Netherlands | [Rijkswaterstaat (Waterwebservices DDAPI 2.0)](https://rivretrieve.github.io/providers/nl_rws/) | `nl_rws` | 689 | Open |
@@ -96,6 +97,7 @@ Israel's `il_iwa` catalogue retains 459 station identities; 248 have verified no
 Italy's `it_lombardia` covers Lombardy's active ARPA Lombardia hydrometric network; see the [Lombardy provider guide](https://rivretrieve.github.io/providers/it_lombardia/) for scope, dual `CC0 1.0` / `IODL 2.0` licensing, and limitations.
 Italy's `it_sir` catalogue retains 223 river station identities; 218 have selectable series in this snapshot.
 See the [Tuscany provider guide](https://rivretrieve.github.io/providers/it_sir/) for catalogue scope, quality flags and limitations.
+See the [Umbria provider guide](https://rivretrieve.github.io/providers/it_umbria/) for daily midrange semantics, archive scope, and limitations.
 SENAMHI retains 771 station identities; 270 have selectable series in this snapshot.
 Slovenia's `si_arso` catalogue retains 619 river and canal station identities; 615 have selectable series in this snapshot.
 See the [Slovenian provider guide](https://rivretrieve.github.io/providers/si_arso/) for network scope, coordinate transformations and sentinel drainage areas.

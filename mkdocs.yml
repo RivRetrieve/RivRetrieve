@@ -138,6 +138,7 @@ nav:
       - Italy (Lombardy, ARPA Lombardia): providers/it_lombardia.md
       - Italy (Piedmont, ARPA Piemonte): providers/it_piemonte.md
       - Italy (Tuscany, SIR): providers/it_sir.md
+      - Italy (Umbria, Servizio Idrografico): providers/it_umbria.md
       - Latvia (LVĢMC): providers/lv_lvgmc.md
       - Lithuania (LHMT): providers/lt_lhmt.md
       - Netherlands (Rijkswaterstaat): providers/nl_rws.md

@@ -58,6 +58,7 @@ SOURCE_FIELDS = {
     "it_lombardia": ("station_id", {}),
     "it_piemonte": ("station_id", {"superficie_bacino": "km2", "basin_surface": "km2"}),
     "it_sir": ("station_id", {"sup_kmq": "km2"}),
+    "it_umbria": ("station_id", {}),
     "lt_lhmt": ("code", {}),
     "lv_lvgmc": ("STATION_ID", {}),
     "nl_rws": ("Code", {}),

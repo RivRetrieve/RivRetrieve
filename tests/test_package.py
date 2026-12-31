@@ -114,6 +114,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "it_lombardia": (230, 0, 0),
         "it_piemonte": (1_334, 1_219, 1_219),
         "it_sir": (370, 0, 0),
+        "it_umbria": (285, 0, 0),
         "lt_lhmt": (194, 0, 0),
         "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
@@ -251,6 +252,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "it_sir": (
             "Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0)",
             "Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.",
+        ),
+        "it_umbria": (
+            "CC-BY 4.0",
+            "Questo significa che, ove non diversamente specificato, i contenuti di questo sito sono liberamente distribuibili e riutilizzabili, a patto che sia sempre citata la fonte e – ove possibile – riportato l’indirizzo web della pagina originale.",
         ),
         "lt_lhmt": (
             "Per Meteo LT API teikiami duomenys (toliau – duomenys) yra viešai prieinami ir nemokami visuomeniniam naudojimui, platinimui ir tolimesniam apdorojimui, laikantis šių duomenų naudojimo sąlygų: 1) duomenys, jeigu nenustatyta kitaip, teikiami pagal Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) tarptautinę duomenų naudojimo licenciją, būtina susipažinti su licencijos sąlygomis;",

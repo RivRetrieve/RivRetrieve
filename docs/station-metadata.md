@@ -169,6 +169,7 @@ established. A dash means the provider declares no field for that role.
 | [`it_lombardia`](providers/it_lombardia.md) | `nomestazione` | — | — | — | `provincia`, `quota` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
 | [`it_sir`](providers/it_sir.md) | `name` | `fiume` | `sup_kmq` (km2) | `quota` (m) | `comune`, `provincia`, `zona`; `zero_idrometrico` (m) |
+| [`it_umbria`](providers/it_umbria.md) | `NOME_STAZIONE` | — | — | — | `COMUNE`, `LOCALITA`, `PROVINCIA` |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — | `BEGIN_DATE` |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | `Omschrijving` |
@@ -944,6 +945,18 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
+<summary><code>it_umbria</code> (4 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `NOME_STAZIONE` | `station_name` | No | `String` | `umbria_ckan_storico` | Official Servizio Idrografico station name embedded in the daily storico observation archives (exact parity with sir_stazioni_meteo Elenco Stazioni across all matched stations). | [Agency docs](https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico) |
+| `COMUNE` | - | Yes | `String` | `umbria_ckan_storico` | Municipality (Comune) of the station from the daily storico observation archives (clean ASCII uppercase; avoids HTML-entity and UTF-8 mojibake present on 5 rows of Elenco Stazioni). | [Agency docs](https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico) |
+| `PROVINCIA` | - | Yes | `String` | `umbria_sir_stazioni_meteo` | Two-letter Italian province code (PG or TR) from sir_stazioni_meteo Elenco Stazioni; null for station 913200 (Terria di Contra), which is absent from the 2021-09-06 registry snapshot. | [Agency docs](https://dati.regione.umbria.it/dataset/sir_stazioni_meteo) |
+| `LOCALITA` | - | Yes | `String` | `umbria_sir_stazioni_meteo` | Locality or site description (Località) from sir_stazioni_meteo Elenco Stazioni; blank strings normalized to null (null for 913300 Scheggino and 913200 Terria di Contra). | [Agency docs](https://dati.regione.umbria.it/dataset/sir_stazioni_meteo) |
+
+</details>
+
+<details>
 <summary><code>lt_lhmt</code> (2 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Summary | Source docs |
@@ -1488,6 +1501,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [Arpa Piemonte's terms](providers/it_piemonte.md#terms-and-citation) apply CC BY 4.0 and
   require attribution (`Fonte: Arpa Piemonte - www.arpa.piemonte.it`, and
   `Arpa Piemonte - Geoportale` for FLORA/RESBA).
+- [Regione Umbria's terms](providers/it_umbria.md#terms-and-citation) apply CC-BY 4.0 and
+  require citing the source and linking the original portal page where possible
+  (`https://dati.regione.umbria.it/notelegali/`).
 - [LHMT's terms](providers/lt_lhmt.md#terms-and-citation) require source attribution
   and apply CC BY-SA 4.0 unless stated otherwise. Adaptations must follow the licence's share-alike conditions.
 - [Waterinfo HIC's terms](providers/be_hic.md#terms-and-citation) reserve all intellectual

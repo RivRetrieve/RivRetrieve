@@ -343,6 +343,24 @@ assert it_sir_trad["elevation_m"] is None
 assert it_sir_trad["zero_idrometrico"] is None
 assert it_sir_trad["provincia"] == "PT"
 
+it_umbria_full = rr.metadata(rr.find(provider="it_umbria", station="25300"), extra=True).row(0, named=True)
+assert it_umbria_full["station_name"] == "Ponticelli"
+assert it_umbria_full["water_body_name"] is None
+assert it_umbria_full["drainage_area_km2"] is None
+assert it_umbria_full["elevation_m"] is None
+assert it_umbria_full["elevation_datum"] is None
+assert it_umbria_full["COMUNE"] == "CITTA' DELLA PIEVE"
+assert it_umbria_full["PROVINCIA"] == "PG"
+assert it_umbria_full["LOCALITA"] == "PONTICELLI"
+it_umbria_unmatched = rr.metadata(rr.find(provider="it_umbria", station="913200"), extra=True).row(0, named=True)
+assert it_umbria_unmatched["station_name"] == "Terria di Contra"
+assert it_umbria_unmatched["water_body_name"] is None
+assert it_umbria_unmatched["drainage_area_km2"] is None
+assert it_umbria_unmatched["elevation_m"] is None
+assert it_umbria_unmatched["COMUNE"] == "FERENTILLO"
+assert it_umbria_unmatched["PROVINCIA"] is None
+assert it_umbria_unmatched["LOCALITA"] is None
+
 thames = rr.metadata(rr.find(provider="uk_nrfa", station="39001")).row(0, named=True)
 assert thames["elevation_m"] == 4.7
 assert thames["elevation_datum"] == "Ordnance Datum"

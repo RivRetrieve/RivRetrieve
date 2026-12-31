@@ -157,6 +157,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.it_lombardia import series as it_lombardia_series
     from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
     from rivretrieve._internal.providers.it_sir import series as it_sir_series
+    from rivretrieve._internal.providers.it_umbria import series as it_umbria_series
     from rivretrieve._internal.providers.lv_lvgmc import series as lv_lvgmc_series
     from rivretrieve._internal.providers.nl_rws import series as nl_rws_series
     from rivretrieve._internal.providers.no_nve import series as no_nve_series
@@ -267,6 +268,18 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     sir_b = it_sir_series.source_series("TOS01004411", "discharge_daily")
     assert sir_a.facts[0] is sir_b.facts[0]
     assert sir_a.identity is sir_b.identity
+
+    for umbria_spec in it_umbria_series.SERIES_SPECS:
+        assert it_umbria_series.product_facts(umbria_spec.product_id) is it_umbria_series.product_facts(
+            umbria_spec.product_id
+        )
+        assert it_umbria_series.product_identity(umbria_spec.product_id) is it_umbria_series.product_identity(
+            umbria_spec.product_id
+        )
+    umbria_a = it_umbria_series.source_series("354500", "discharge_daily_avgday")
+    umbria_b = it_umbria_series.source_series("77000", "discharge_daily_avgday")
+    assert umbria_a.facts[0] is umbria_b.facts[0]
+    assert umbria_a.identity is umbria_b.identity
 
     lv_a = lv_lvgmc_series.source_series("HD073548", "stage_hourly_mean")
     lv_b = lv_lvgmc_series.source_series("HD073052", "stage_hourly_mean")

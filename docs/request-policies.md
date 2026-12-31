@@ -178,12 +178,12 @@ and omitted from the per-service table below:
 - `max_pending_results`: `8` completed worker responses buffered in memory.
 - `max_quota_wait_seconds`: `None` (unbounded for known-reset quotas).
 
-Streaming defaults for bulk downloads differ on four services:
+Streaming defaults for bulk downloads differ on five services:
 `stream_read_timeout_seconds` is `120.0` s on `ca_eccc.hydat`,
-`cl_dga.mop_bulk`, `es_cedex.cedex_portal`, and `pl_imgw.danepubliczne`
-(`60.0` s elsewhere), and `stream_chunk_bytes` is `262,144` bytes on
-`ca_eccc.hydat`, `cl_dga.mop_bulk`, and `es_cedex.cedex_portal` (`65,536` bytes
-elsewhere).
+`cl_dga.mop_bulk`, `es_cedex.cedex_portal`, `it_umbria.ckan_bulk`, and
+`pl_imgw.danepubliczne` (`60.0` s elsewhere), and `stream_chunk_bytes` is
+`262,144` bytes on `ca_eccc.hydat`, `cl_dga.mop_bulk`,
+`es_cedex.cedex_portal`, and `it_umbria.ckan_bulk` (`65,536` bytes elsewhere).
 
 Header-guided rate-limit feedback (`rate_limit_feedback`) is currently declared
 only by `us_usgs.waterdata`, which reads `X-RateLimit-Limit`,
@@ -247,6 +247,7 @@ column.
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.webgis_flora` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | none | none |
 | [`it_sir`](providers/it_sir.md) | `it_sir.portal` | public | `observations`, `catalogue_capture` | 1.25 s | 1 | none | none |
 | [`it_sir`](providers/it_sir.md) | `it_sir.geoserver` | public | `catalogue_capture` | 1.25 s | 1 | none | none |
+| [`it_umbria`](providers/it_umbria.md) | `it_umbria.ckan_bulk` | public | `bulk_index`, `bulk_download` | 0.5 s | 2 | none | none |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `lt_lhmt.meteo_lt` | public | `observations`, `catalogue_capture` | 0.35 s | 2 | none | 180 / min per IP, rolling (publisher); 20,000 / day per IP, rolling (publisher) |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `lv_lvgmc.datagovlv_ckan` | public | `observations` | 0.25 s | 2 | none | none |
 | [`nl_rws`](providers/nl_rws.md) | `nl_rws.ddapi20` | public | `observations` | 1 s | 1 | none | none |
