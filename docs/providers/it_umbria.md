@@ -238,8 +238,9 @@ Keep three value states distinct when reading retrieved series:
 
 - **Measured values and raw extremes:** Finite numeric values are preserved
   verbatim without filtering or clipping, including raw negative discharge
-  values (down to `-0.395 m3/s` in the verified snapshot) and negative or spike
-  stage readings (`-291.8 m` to `+2621.44 m` in the verified snapshot).
+  values (down to `-0.395 m3/s` in `AVGDAY` and `-0.51 m3/s` in `MINDAY` in
+  the verified snapshot) and negative or spike stage readings (`-291.8 m` to
+  `+2621.44 m` in the verified snapshot).
 - **Published nulls (`"NA"`):** Rows that appear in the source CSV with literal
   `"NA"` values (including trailing dates such as `2026-10-02` to `2026-12-12`
   on stations whose last numeric measurement is earlier) are preserved as rows
