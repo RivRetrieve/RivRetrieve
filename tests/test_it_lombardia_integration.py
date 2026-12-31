@@ -223,9 +223,8 @@ def test_public_fetch_validated_multidecade_annotations_and_cache_reuse(
     stub = _StubHttpClient(_handler)
     monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: stub)
 
-    # Fetch station 818 across all 4 products or specifically validated stage + discharge via separate picks:
-    # Selecting station="818" with quantity="stage" / "discharge" or variant per-product avoids cross-product variant warnings;
-    # here we select all 4 products on station 818 and also verify separate stage_validated + discharge_validated fetches share the store.
+    # Select stage_validated and discharge_validated separately so each product's explicit variant scope
+    # stays single-product while both share the same on-disk store.
     sel_stage = rr.find(provider="it_lombardia", station="818", variant="stage_validated")
     sel_discharge = rr.find(provider="it_lombardia", station="818", variant="discharge_validated")
     res_stage = rr.fetch(sel_stage, start="2010-12-31", end="2021-01-01", cache="reuse")
@@ -277,8 +276,14 @@ def test_public_fetch_validated_multidecade_annotations_and_cache_reuse(
     assert len(offline_stub.requests) == 0
     assert cached_stage.data.sort("time").equals(stage_rows)
     assert cached_q.data.sort("time").equals(q_rows)
-    assert rr.annotations(cached_stage, schema="it_lombardia.validated_observation").height == stage_slots.height
-    assert rr.annotations(cached_q, schema="it_lombardia.validated_observation").height == q_slots.height
+    assert (
+        rr.annotations(cached_stage, schema="it_lombardia.validated_observation")
+        .sort("time")
+        .equals(stage_slots.sort("time"))
+    )
+    assert (
+        rr.annotations(cached_q, schema="it_lombardia.validated_observation").sort("time").equals(q_slots.sort("time"))
+    )
 
 
 def test_public_fetch_live_cross_product_batching_sentinels_and_annotations(
