@@ -37,6 +37,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Germany (Nationwide): BfG / LAWA NIWIS](providers/de_niwis.md)
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)
 - [Germany (Rhineland-Palatinate): LfU RLP Wasserportal](providers/de_rlp.md)
+- [Germany (Schleswig-Holstein): LfU SH Pegel](providers/de_sh.md)
 - [Iceland: IMO (Veðurstofa Íslands)](providers/is_imo.md)
 - [Ireland: OPW](providers/ie_opw.md)
 - [Israel: Israel Water Authority](providers/il_iwa.md)
