@@ -38,7 +38,8 @@ Publish clear, verified user-facing documentation for `it_lombardia` on `port/it
 - **Dual licensing & provenance behavior:** `nf78-nj6b`, validated stage archives (`xubc-puka`, `gsyu-uxt3`, `3e8b-w7ay`), and live `647i-nhxk` carry `CC0 1.0 Universal`; validated discharge archives (`3iu8-z7xf`, `rdbp-83r6`, `ujnt-2rtf`) carry `Italian Open Data License 2.0 (IODL 2.0)` requiring attribution to ARPA Lombardia. Because licences differ across views, `provider.json` leaves top-level `license` and `citation` null (producing informational `provenance.license_not_established` / `provenance.citation_not_established` issues on `rr.fetch`, while retrieval succeeds normally).
 - **Currently failing documentation contracts on `port/it-lombardia` (`ffa7346b`):**
   - `tests/test_coverage_map.py`: `README.md` still says `forty-three` providers (expects `forty-four` and an `it_lombardia` row).
-  - `tests/test_reference_contracts.py`: `scripts/generate_reference.py --check` fails because `docs/_generated/reference-tables.md` and `docs/request-policies.md` have not yet been regenerated for `it_lombardia`.
+  - `tests/test_reference_contracts.py`: fails via `docs/hooks.py:on_pre_build` running `scripts/generate_reference.py --check` during strict `mkdocs build`, and `test_request_policies_page_renders_all_services` (`line 238`) hardcodes `53` service-policy rows while `it_lombardia.socrata` adds 2 tier rows (`anonymous` and `keyed`), raising the total to `55`.
+  - `tests/test_documentation.py`: fails on generated reference/service-policy drift, missing `docs/providers/it_lombardia.md`, and the hardcoded `53`-row service-policy count (`line 271`).
 
 ---
 
@@ -75,6 +76,7 @@ Author `docs/providers/it_lombardia.md` following `docs/AGENTS.md` (factual hydr
    - `## Time and units` (fixed CET `+01:00` year-round with no DST jump, `cm` → `m` stage conversion, unstated stage vertical datum/gauge-zero reference).
    - `## Access and request policy` (publisher `Crawl-delay: 1`, optional `IT_LOMBARDIA_APP_TOKEN` keyed tier, linking `rr.policy("it_lombardia")` and `../request-policies.md` without restating internal recommendation defaults).
    - `## Terms and citation` (clear explanation of `CC0 1.0` vs `IODL 2.0`, explaining why `result.provenance.license` / `citation` are `None`, and a clearly labeled **Suggested citation** block explicitly marked as composed by RivRetrieve rather than publisher-mandated wording).
+   - `## Sources` (matching sibling guides such as `docs/providers/es_aca.md` and `docs/providers/it_piemonte.md`: catalogue snapshot date `2026-12-30`, live-example check date, and link to Program `#1305`).
 
 ### 3.2 Site Navigation, `README.md`, Coverage Map, and Generated Tables
 
@@ -84,10 +86,11 @@ Author `docs/providers/it_lombardia.md` following `docs/AGENTS.md` (factual hydr
   - Update the provider count from `forty-three` to `forty-four`.
   - Add the `it_lombardia` table row alphabetically among Italian providers (`| Italy | ARPA Lombardia (Servizio IdroNivoMeteoClima) | \`it_lombardia\` | 80 | Open (optional API key) |`).
   - Add a concise one-line pointer note linking the Lombardy provider guide (`https://rivretrieve.github.io/providers/it_lombardia/`) noting dual `CC0 1.0` / `IODL 2.0` licensing and scope.
-- **Generated documentation artifacts:**
-  - Run `scripts/generate_reference.py --write` to update `docs/_generated/reference-tables.md` and `docs/request-policies.md`.
+- **Generated documentation artifacts and documentation test counts:**
+  - Run `scripts/generate_reference.py` (no flags; `--check` verifies without writing) to regenerate `docs/_generated/reference-tables.md` and `docs/request-policies.md` (adding the 2 `it_lombardia.socrata` `anonymous` and `keyed` tier rows, taking the total from `53` to `55`).
+  - Update the hardcoded service-policy row count from `53` to `55` in `tests/test_reference_contracts.py` (`test_request_policies_page_renders_all_services`) and `tests/test_documentation.py` (`test_service_policies_generator_surfaces_all_services_bounds_and_drift`).
   - Run `docs/scripts/metadata_fields.py --write` so `docs/station-metadata.md` turns `` `it_lombardia` `` into `` [`it_lombardia`](providers/it_lombardia.md) ``.
-  - Run `docs/scripts/coverage_map.py` to regenerate `docs/assets/coverage-map.png` incorporating `it_lombardia`'s 80 stations (visually inspecting the resulting PNG).
+  - Run `docs/scripts/coverage_map.py --out docs/assets/coverage-map.png` to regenerate `docs/assets/coverage-map.png` and verify the updated 44-provider tally (noting Italy is already shaded on the country-level map via existing Italian providers, and visually inspecting the resulting PNG).
 
 ---
 
@@ -98,7 +101,8 @@ Before merging the Step 7 PR into `port/it-lombardia` and closing `#1699`:
 2. All documentation and reference contract checks pass with `PYTHONPATH=src`:
    - `docs/scripts/metadata_fields.py --check`
    - `scripts/generate_reference.py --check`
+   - `pytest tests/test_documentation.py` (local Markdown links, Python snippet syntax, absolute `README.md` links, `Request policy` opening-table consistency, and `55`-row service-policy check)
    - `pytest tests/test_coverage_map.py -k "not usgs_station_inventory"` (all non-evidence coverage map & `README.md` contract checks)
-   - `pytest tests/test_reference_contracts.py` (including strict `mkdocs build` with zero warnings/errors and request-policy rendering)
+   - `pytest tests/test_reference_contracts.py` (including strict `mkdocs build` with zero warnings/errors and `55`-row request-policy rendering)
 3. Prose audit confirms zero em dashes (`—`), zero rhetorical contrastive negations, zero repeated RivRetrieve operating-recommendation defaults in provider prose, zero duplicated station-metadata field glossaries, and zero leaked private archive paths/receipts.
 4. Zero shared-engine or provider-runtime edits; PR targets **`port/it-lombardia`** (never `main`); Program `#1305` remains open and `#870` stays at `- [ ] 🚧` until Step 8 (`#1700`).
