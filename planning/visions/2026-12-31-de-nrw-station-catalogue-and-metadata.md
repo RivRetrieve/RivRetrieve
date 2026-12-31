@@ -105,9 +105,15 @@ SHA-256 verification:
    - Reconcile `Hydrologische-Stationen-NRW_EPSG25832_CSV.zip` (`280` real rows)
      with `Hydrologische-Stationen-NRW_EPSG25832_Shape.zip` (`282` DBF rows,
      explicit `.prj` `ETRS_1989_UTM_Zone_32N`).
-   - Reproject `(KOORDX, KOORDYY)` offline via `PyprojCrsConversion`
-     (`EPSG:25832` → `EPSG:4326`; `280/280` CSV rows reproject inside NRW with
-     `0` outliers and match `46/46` `de_niwis` `DENW` gauges to `0.0 m`).
+   - Reproject `(KOORDX, KOORDYY)` offline from `EPSG:25832` to `EPSG:4326`
+     (`280/280` CSV rows reproject inside NRW with `0` outliers and match
+     `46/46` `de_niwis` `DENW` gauges to `0.0 m`). Because `de_nrw` combines
+     `EPSG:25832` (`hydro/`), `EPSG:4326` (`OpenHygon` fallback), masked
+     `9284500000200`, and archive-only `null`/`unknown` rows, use a
+     provider-owned mixed-CRS `FieldConversion` (analogous to `it_sir`'s
+     `SirMixedCoordinateConversion` / `SirMixedCrsConversion`) under
+     `STATION_CATALOGUE_ORIGINS` (or `PyprojCrsConversion` if no `OpenHygon`
+     fallback rows occur).
    - Recover `4589000000100` (*Uchtdorf*, `Kommune: Rinteln`, valid `EPSG:25832`
      coordinates just outside NRW) from the Shapefile if it appears in `hydro/`
      ZIPs.
@@ -143,16 +149,23 @@ author the matching closed-schema review declaration in
 - **`water_body_name`:** Absent (`null` — neither `hydro/` station file nor
   `OpenHygon-Pegel-Stationen_EPSG4326.txt` publishes a river-name column;
   document this in `limitations`, not `withheld_fields`).
-- **`drainage_area_km2`:** Mapped from `EZG` (`source_unit = "km2"`). Mask
-  `NA` and unphysical **`EZG == 0`** (`3` gauges: *Bliesheim2*,
-  *Hemer_Hüttenspring*, *Veert*) to `null` in core `drainage_area_km2` while
-  preserving verbatim raw values in `extra=True`.
-- **`elevation_m` and `elevation_datum`:** Mapped from `Nullpunkt`
-  (`source_unit = "m"`, gauge-zero altitude). Mask `NA` and unphysical
-  **`Nullpunkt in {0, 9999.9}`** (`7` gauges: `0` on *Hauenhorst*,
-  *Kinderhaus*, *Lasbeck*, *Glörtalsperre_Zu*, *Hemer_Hüttenspring*,
-  *Langenfeld*; `9999.9` on `2766424000100` *Rehringhausen*) to `null` in core
-  `elevation_m` while preserving verbatim raw values in `extra=True`. Leave
+- **`drainage_area_km2`:** Mapped from `EZG` (`Float64`, `source_unit = "km2"`,
+  `NA` → `null`). Following `build_station_metadata_v4` and RivRetrieve v4
+  precedent (`se_smhi`, `si_arso`, `it_sir`, `de_rlp`), preserve LANUK's
+  published numeric values verbatim in core (including `0.0` on `3` gauges:
+  *Bliesheim2*, *Hemer_Hüttenspring*, *Veert*; `lossless=True` omits redundant
+  copies from `extra=True`) and document those sentinel gauges explicitly in
+  `description`, `STATION_METADATA_NOTICE`, `declarations/de_nrw/station_metadata.json`
+  `limitations`, and Step 7 (`docs/providers/de_nrw.md`).
+- **`elevation_m` and `elevation_datum`:** Mapped from `Nullpunkt` (`Float64`,
+  `source_unit = "m"`, gauge-zero altitude, `NA` → `null`). Following
+  RivRetrieve v4 precedent, preserve LANUK's published numeric values verbatim
+  in core (including `0.0` on `6` gauges — *Hauenhorst*, *Kinderhaus*,
+  *Lasbeck*, *Glörtalsperre_Zu*, *Hemer_Hüttenspring*, *Langenfeld* — and
+  `9999.9` on `2766424000100` *Rehringhausen*; `lossless=True` omits redundant
+  copies from `extra=True`) and document those sentinel gauges explicitly in
+  `description`, `STATION_METADATA_NOTICE`, `declarations/de_nrw/station_metadata.json`
+  `limitations`, and Step 7 (`docs/providers/de_nrw.md`). Leave
   `elevation_datum = null` because LANUK does not publish per-station vertical
   datum (`DHHN92` vs. `DHHN2016`).
 
@@ -167,8 +180,7 @@ author the matching closed-schema review declaration in
     (`Date`, parsed from `YYYYMMDD` — `280/280` valid in CSV), `Kommune`
     (`String`), `Kreis` (`String`), `GewS` (`Float64` or verbatim `String`,
     river stationing km — unit unstated in header, keep `core_column=None`),
-    verbatim `EZG` and `Nullpunkt` (and automatic `source_scopes` when
-    multi-scope metadata partitions apply).
+    and automatic `source_scopes` when multi-scope metadata partitions apply.
   - Author concise plain-English `description` values only where grounded in
     official LANUK/NRW documentation (leave `description=None` rather than
     guessing from field names) and link official `http`/`https` `reference_url`
@@ -230,9 +242,12 @@ author the matching closed-schema review declaration in
 2. **Public deliverables (`RivRetrieve/RivRetrieve` `port/de-nrw`):**
    - Add `src/rivretrieve/_internal/providers/de_nrw/` (`plugin.py`,
      `catalogue_build.py`, `generate_catalogue.py`, `origins.py`, provisional
-     `series.py`, and approved packaged v4 `catalogue/` artifacts) plus focused
-     synthetic unit tests (reusing `tests/_synthetic/`) and
-     `tests/test_catalogue_origin_certification.py` enrollment if applicable.
+     `series.py`, and approved packaged v4 `catalogue/` artifacts), focused
+     synthetic unit tests (reusing `tests/_synthetic/`), and required test
+     enrollments in `tests/test_catalogue_origin_certification.py`
+     (`_expected_declarations()` and Pyproj scope check if `PyprojCrsConversion`
+     is used directly) and `tests/test_catalogue_lazy_pushdown.py` (updating
+     discovered provider count assertions from `46` to `47`).
    - Run `uv run pytest --logic-only`, `uv run ruff check`,
      `uv run python docs/scripts/metadata_fields.py --check` (regenerating
      `docs/station-metadata.md` on `port/de-nrw` if required), and
