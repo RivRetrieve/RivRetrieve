@@ -156,6 +156,12 @@ assert ar_ina_summary["water_body_name"] == "IGUAZU"
 assert ar_ina_summary["drainage_area_km2"] is None
 assert ar_ina_summary["elevation_m"] is None
 
+be_vmm_summary = rr.metadata(rr.find(provider="be_vmm", station="L01_428"), extra=True).row(0, named=True)
+assert be_vmm_summary["station_name"] == "Gistel/Moerdijkvaart"
+assert be_vmm_summary["water_body_name"] == "Moerdijkvaart"
+assert be_vmm_summary["drainage_area_km2"] == 93.8
+assert be_vmm_summary["elevation_m"] is None
+
 be_wal_summary = rr.metadata(rr.find(provider="be_wal", station="1046"), extra=True).row(0, named=True)
 assert be_wal_summary["station_name"] == "BIERGES"
 assert be_wal_summary["water_body_name"] == "Dyle"
@@ -356,6 +362,13 @@ assert ni["elevation_datum"] == "Malin Head"
 null_elev = rr.metadata(rr.find(provider="uk_nrfa", station="15046")).row(0, named=True)
 assert null_elev["elevation_m"] is None
 assert null_elev["elevation_datum"] == "Ordnance Datum"
+
+za_iucma_summary = rr.metadata(rr.find(provider="za_iucma", station="X3H001"), extra=True).row(0, named=True)
+assert za_iucma_summary["station_name"] == "Sabie at Sabie"
+assert za_iucma_summary["water_body_name"] is None
+assert za_iucma_summary["drainage_area_km2"] is None
+assert za_iucma_summary["elevation_m"] is None
+assert za_iucma_summary["sub_basin"] == "Sabie-Sand"
 
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=core_schema))

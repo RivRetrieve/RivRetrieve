@@ -62,6 +62,10 @@ from rivretrieve._internal.providers.it_sir.origins import SirMixedCoordinateCon
 from rivretrieve._internal.providers.it_umbria.origins import CRS_CONVERSION as IT_UMBRIA_CRS_CONVERSION
 from rivretrieve._internal.providers.it_umbria.origins import LAT_CONVERSION as IT_UMBRIA_LAT_CONVERSION
 from rivretrieve._internal.providers.it_umbria.origins import LON_CONVERSION as IT_UMBRIA_LON_CONVERSION
+from rivretrieve._internal.providers.za_iucma.origins import (
+    SridToEpsgCrsConversion,
+    WktMultipointCoordinateConversion,
+)
 
 ROOT = Path(__file__).parents[1]
 RECEIPTS_PATH = Path("tests/test_data/catalogue_origin_evidence_receipts.json")
@@ -529,6 +533,23 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("metadata_station_longitude", FloatConversion()),
             "crs": unpublished("https://vodostaji.voda.ba/data/internet/stations/stations.json"),
         },
+        (ProviderId("be_hic"), "stations"): {
+            "provider_id": authored("be_hic"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude", FloatConversion()),
+            "longitude": field("station_longitude", FloatConversion()),
+            "crs": documented("https://hicws.vlaanderen.be/Manual_for_the_use_of_webservices_HIC.pdf"),
+        },
+        (ProviderId("be_vmm"), "stations"): {
+            "provider_id": authored("be_vmm"),
+            "station_id": field("station_no"),
+            "latitude": field("station_latitude", FloatConversion()),
+            "longitude": field("station_longitude", FloatConversion()),
+            "crs": documented(
+                "https://download.waterinfo.be/tsmdownload/KiWIS/KiWIS"
+                "?service=kisters&type=queryServices&datasource=1&format=json&request=getStationList"
+            ),
+        },
         (ProviderId("be_wal"), "stations"): {
             "provider_id": authored("be_wal"),
             "station_id": field("station_no"),
@@ -821,6 +842,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("longitude"),
             "crs": field("crs"),
         },
+        (ProviderId("za_iucma"), "stations"): {
+            "provider_id": authored("za_iucma"),
+            "station_id": field("feature_id"),
+            "latitude": field("geometry", WktMultipointCoordinateConversion()),
+            "longitude": field("geometry", WktMultipointCoordinateConversion()),
+            "crs": field("srid", SridToEpsgCrsConversion()),
+        },
     }
 
 
@@ -1072,6 +1100,8 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("ar_snih"), "stations"): (778, "EPSG:4326"),
     (ProviderId("at_ehyd"), "stations"): (746, "EPSG:4326"),
     (ProviderId("ba_fhmzbih"), "stations"): (60, "unknown"),
+    (ProviderId("be_hic"), "stations"): (259, "EPSG:4326"),
+    (ProviderId("be_vmm"), "stations"): (1_333, "EPSG:4326"),
     (ProviderId("be_wal"), "stations"): (338, "EPSG:4326"),
     (ProviderId("bg_nimh"), "stations"): (68, "EPSG:4326"),
     (ProviderId("ca_eccc"), "stations"): (8_057, "EPSG:4326"),
@@ -1233,6 +1263,12 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "LATITUDINE"
         assert stations.height == 52
+        assert stations["crs"].unique().to_list() == ["EPSG:4326"]
+    elif adapter.provider_id == ProviderId("za_iucma"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "srid"
+        assert stations.height == 48
+        assert case_native.data["srid"].unique().to_list() == [4326]
         assert stations["crs"].unique().to_list() == ["EPSG:4326"]
     else:
         assert adapter.provider_id == ProviderId("us_usgs")

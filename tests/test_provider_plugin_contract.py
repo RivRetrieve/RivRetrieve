@@ -705,6 +705,7 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "th_thaiwater",
         "uk_ea",
         "uk_nrfa",
+        "za_iucma",
     }
     assert expected_migrated <= set(migrated_ids)
     expected_wave3 = {

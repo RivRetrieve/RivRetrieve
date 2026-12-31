@@ -1187,3 +1187,67 @@ def test_es_aca_numeric_values_fail_closed_and_accept_finite_values(mutation: st
         assert changed.rows.height == 2
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("mutation", (*BAD, "huge_5000_integer", "null", "boolean", "zero", "finite"))
+def test_za_iucma_numeric_values_fail_closed_and_preserve_nulls_and_finite_values(mutation: str) -> None:
+    from datetime import UTC
+
+    from rivretrieve._internal.providers.za_iucma.config import ZaIucmaCoordinates
+    from rivretrieve._internal.providers.za_iucma.config import config as za_iucma_config
+    from rivretrieve._internal.providers.za_iucma.parse import parse as za_iucma_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    cfg = za_iucma_config()
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2020, 1, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2020, 1, 2, 23, 59, 59, 999999)),
+    )
+    ts_uuid = "81b46c3f-a3fe-4dca-91cf-694b8512020f"
+    origin = SourceCallOrigin(
+        "https://riverops.iucma.co.za/Dashboard/ApiGet/DashboardDataTable",
+        {"timeseries_id": ts_uuid},
+        200,
+        datetime(2026, 12, 30, 20, 0, tzinfo=UTC),
+        "application/json",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    coords = SourceCoordinates(ZaIucmaCoordinates(product_id="discharge_daily_merged", variant="merged_daily"))
+    uuids = {("X1H001", "discharge_daily_merged"): ts_uuid}
+
+    def _payload(raw_token: str) -> Payload:
+        body = (
+            '[{"id":"1","date_time":"2020-01-01T00:00:00",'
+            f'"value":{raw_token},"comment":"","measurement_unit":"m^3/s","measurement_type":"Discharge",'
+            '"measurement_name":"X1H001","group_name":"Inkomati","datasource_name":"X1H001",'
+            '"timeseries_value_status":0,"timeseries_value_validated":false,"timeseries_value_approved":false,'
+            '"timeseries_value_committed":true,"timeseries_value_locked":true},'
+            '{"id":"2","date_time":"2020-01-02T00:00:00",'
+            '"value":1.227,"comment":"","measurement_unit":"m^3/s","measurement_type":"Discharge",'
+            '"measurement_name":"X1H001","group_name":"Inkomati","datasource_name":"X1H001",'
+            '"timeseries_value_status":0,"timeseries_value_validated":false,"timeseries_value_approved":false,'
+            '"timeseries_value_committed":true,"timeseries_value_locked":true}]'
+        ).encode()
+        return Payload(coords, (("X1H001", ProductId("discharge_daily_merged")),), win, body, origin, ())
+
+    baseline = za_iucma_parse(_payload("1.257"), cfg, series_uuids=uuids)
+    assert baseline.rows.height == 2
+
+    token = {**TOKENS, "huge_5000_integer": "9" * 5000, "boolean": "true"}[mutation]
+    changed = za_iucma_parse(_payload(token), cfg, series_uuids=uuids)
+
+    if mutation in (*BAD, "huge_5000_integer", "boolean"):
+        assert changed.rows.height == 0
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert any(issue.code == "source.unsupported_structure" for issue in changed.issues)
+    elif mutation == "null":
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] is None
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+    else:
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
