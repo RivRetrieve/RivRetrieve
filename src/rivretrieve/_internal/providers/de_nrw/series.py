@@ -225,7 +225,7 @@ def parse_hydro_csv_value(raw: str) -> float | None:
     text = raw.strip()
     if text == "NA":
         return None
-    if not text or "," in text:
+    if not text or "," in text or "_" in text:
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} unsupported hydro CSV value token: {raw!r}")
     try:
         value = float(text)
@@ -344,16 +344,18 @@ def source_series(
     product_id: str,
     unit_code: str,
     *,
+    include_known_timezone: bool = True,
     include_naive_timezone: bool = False,
 ) -> SourceSeries:
     """Build the canonical ``SourceSeries`` for one ``(station_id, product_id)`` pair."""
+    if not include_known_timezone and not include_naive_timezone:
+        raise FatalContractError(f"{PROVIDER_ID} source_series requires at least one timezone segment")
     identity = product_identity(product_id)
-    primary = physical_facts(product_id, unit_code, time_zone_known=True)
-    facts_tuple = (
-        (primary, physical_facts(product_id, unit_code, time_zone_known=False))
-        if include_naive_timezone
-        else (primary,)
-    )
+    facts_list: list[PhysicalFacts] = []
+    if include_known_timezone:
+        facts_list.append(physical_facts(product_id, unit_code, time_zone_known=True))
+    if include_naive_timezone:
+        facts_list.append(physical_facts(product_id, unit_code, time_zone_known=False))
     series_id = stable_id(str(PROVIDER_ID), station_id, identity.namespace, identity.published_id)
     return SourceSeries(
         series_id=series_id,
@@ -362,7 +364,7 @@ def source_series(
         product_id=product_id,
         identity=identity,
         variant=None,
-        facts=facts_tuple,
+        facts=tuple(facts_list),
     )
 
 
