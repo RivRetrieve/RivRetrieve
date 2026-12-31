@@ -107,11 +107,17 @@ publishes until its CSV is parsed — and a single CSV can hold multiple distinc
     published_id=None, origin="response", evidence=...)` and `variant=None`.
   - Populate the placeholder `PhysicalFacts` with established product-wide
     facts (`quantity`, `source_unit`, `normalized_unit`, and `time_zone =
-    "UTC+01:00"` on `wasserstand`; `time_zone = SOURCE_SILENT` on `abfluss`;
-    `vertical_reference` and `vertical_datum` `SOURCE_SILENT` on `wasserstand`),
-    leaving `frequency`, `statistic`, and `temporal_support` `NOT_ESTABLISHED`
-    offline so `admission()` is `"supported"` for discovery while concrete
-    stream identity and statistic/frequency facts are established at parse time.
+    "+01:00"` on `wasserstand`; `time_zone = SOURCE_SILENT` on `abfluss`;
+    `vertical_reference` and `vertical_datum` `SOURCE_SILENT` on `wasserstand`
+    and default `NOT_ESTABLISHED` on `abfluss`), leaving `frequency`,
+    `statistic`, and `temporal_support` `NOT_ESTABLISHED` offline so
+    `admission()` is `"supported"` for offline discovery by `quantity`
+    (optionally narrowed by `variant`), while concrete stream identity and
+    statistic/frequency facts are established at parse time. Offline queries
+    filtering on `frequency="P1D", statistic="mean"` match zero `de_sh` routes
+    until response parsing establishes concrete `mw` `SourceSeries` (e.g., for
+    post-fetch `rr.pick(result, frequency="P1D", statistic="mean")` or runtime
+    `SeriesScope.matches` checks).
 - **Concrete runtime series (response-discovered):**
   - Group parsed CSV rows strictly by `valueType` (`"mw"`, `"ew"`, `"thw"`,
     `"tlw"`) and emit one concrete `SourceSeries` per distinct `valueType`
@@ -128,8 +134,9 @@ publishes until its CSV is parsed — and a single CSV can hold multiple distinc
 
 Admit all four publisher `valueType` codes (`mw`, `ew`, `thw`, `tlw`) as
 distinct, non-collapsing streams so every gauge retained in Step 2's
-`514`-station catalogue is retrievable while daily-mean filters
-(`frequency="P1D", statistic="mean"`) match `mw` exclusively:
+`514`-station catalogue is retrievable while runtime/post-fetch daily-mean
+filters (`frequency="P1D", statistic="mean"`) match concrete `mw` series
+exclusively:
 
 - **Quantity & unit:**
   - `abfluss`: `quantity = "discharge"`, `source_unit = "m3/s"`,
@@ -148,11 +155,14 @@ distinct, non-collapsing streams so every gauge retained in Step 2's
   - `tlw`: `frequency = SOURCE_SILENT`, `statistic = "min"`,
     `temporal_support = SOURCE_SILENT`, `clipping_axis = SOURCE_TIMESTAMP`.
 - **Time zone, day definition, and vertical reference:**
-  - `wasserstand`: `time_zone = "UTC+01:00"` (`KNOWN`, backed by `Zeit[MEZ]`
-    and March spring-forward `02:xx` witnesses); `vertical_reference =
+  - `wasserstand`: `time_zone = "+01:00"` (`KNOWN`, strict `±HH:MM` offset
+    required by `ZoneValue` and `TimeAxis.UTC`, backed by `Zeit[MEZ]` and
+    March spring-forward `02:xx` witnesses); `vertical_reference =
     SOURCE_SILENT`, `vertical_datum = SOURCE_SILENT`.
   - `abfluss`: `time_zone = SOURCE_SILENT` (since `pegel-abfluss.json` and
-    `_q_messwerte.csv` headers declare only `Zeit`).
+    `_q_messwerte.csv` headers declare only `Zeit`; observation rows and
+    annotations carry `"unknown"`), with `vertical_reference` and
+    `vertical_datum` at default `NOT_ESTABLISHED`.
   - `day_definition`, `timestamp_anchor`, and `label_time` remain
     `SOURCE_SILENT` / `None` across both products (not published by LfU SH).
 - Keep all `PhysicalFacts` `facts_id` values content-addressed via
@@ -178,17 +188,19 @@ Implement a pure, network-free CSV observation parser (usable directly in Step
     including `0.0` verbatim (reject `NaN`/`inf` or unparseable numeric tokens).
   - Require `valueType` in `{"mw", "ew", "thw", "tlw"}` and status in `{"0",
     "1"}` (parsed as integer `0` / `1`).
-  - Partition parsed slots by `valueType` (preserving chronological order and
-    emitting deterministic stream ordering) and construct columnar Polars
-    frames via `build_native_frame` / `build_rows_frame`.
+  - Partition parsed slots by `valueType`, sort each stream chronologically by
+    timestamp, emit deterministic stream ordering, and construct columnar
+    Polars frames via `build_native_frame` / `build_rows_frame`.
 - **Fail-closed error contract:** Raise `UnsupportedSourceStructureError`
   (never `OutcomeStatus.UNSUPPORTED`) on invalid encoding, empty/headerless
   payload, mismatched header, wrong column count, invalid timestamp or numeric
   token, non-`00:00:00` `mw` timestamp, unknown `valueType`, status outside
   `{0, 1}`, or duplicate `(timestamp, valueType)` pairs within a stream.
-  Header-only or all-`"null"` valid CSVs are not structure errors: return
-  clean empty/unmeasured results (preserving slot-level `"null"` annotations
-  when unmeasured slots exist).
+  Header-only or all-`"null"` valid CSVs are not structure errors: a
+  header-only CSV returns zero streams cleanly, and an all-`"null"` stream
+  with observed `valueType` rows emits its concrete `SourceSeries` alongside
+  empty measured rows and its unmeasured slot-level `"null"` annotations so
+  `(series_id, facts_id)` validation passes.
 
 ## Slot-level observation annotations (`annotations.py`)
 
@@ -209,9 +221,13 @@ Frictionless schema `reference_url` links:
      `reference_url = "https://opendata.schleswig-holstein.de/schema/pegel-wasserstand.json"`.
 
 Construct per-stream annotation tables with
-`ObservationAnnotationTable.from_slot_rows` (passing `time_zone="UTC+01:00"`
-for `wasserstand` and `time_zone="unknown"` for `abfluss`) so both measured
-rows and `"null"` unmeasured slots retain their `0`/`1` status flag without
+`ObservationAnnotationTable.from_slot_rows` (passing `time_zone="+01:00"` for
+`wasserstand` and `time_zone="unknown"` for `abfluss`, matching observation
+row `time_zone` values verbatim; when a multi-stream CSV emits multiple
+`valueType` streams sharing one `schema_id`, keep stream-local
+`measurement_indices` per stream and combine via `AnnotationBundle.merge_sorted`
+when assembling a multi-stream `ParsedSeries` or bundle) so both measured rows
+and `"null"` unmeasured slots retain their `0`/`1` status flag without
 altering `ObservationResult.data`, creating status-based variants, or emitting
 per-row quality-code issues.
 
@@ -250,33 +266,40 @@ Step 3 coordinates updates in `RivRetrieve/verification-evidence` (`main`) and
      `src/rivretrieve/_internal/providers/de_sh/` (exact internal helper split
      left to implementation), wire `generate_catalogue.py` / `origins.py` /
      `catalogue_build.py` to emit the Step 3 response-origin `SourceDescriptions`
-     (and include Step 3 declarations in `CATALOGUE_BUILD_DECLARATIONS`), and
-     rebuild the certified Format v4 `catalogue/` artifacts against merged
-     `verification-evidence` `main`.
+     (updating `_PROVENANCE_SPEC` / `carrier_transformation_name` for the bound
+     Frictionless schemas and including Step 3 declarations in
+     `CATALOGUE_BUILD_DECLARATIONS`), and rebuild the certified Format v4
+     `catalogue/` artifacts against merged `verification-evidence` `main`.
    - Add focused synthetic unit tests (`tests/test_de_sh_series.py` covering
      all four `valueType` streams, mixed `ew`+`mw` separation, `"null"` slots
      + slot-level `status` annotations, `0.0` preservation, `iso-8859-1`
      decoding, fail-closed `UnsupportedSourceStructureError` guards, `time_zone`
      and `vertical_reference` contracts, and placeholder `known_series`
-     filtering) plus recorded-input tests gated via `verify.py`.
+     filtering) plus `-m recorded` multi-office CSV tests gated via `verify.py`.
    - Confirm zero shared-engine file modifications and `plugin.py` still at
      `CatalogueOnly()`.
    - Pass `ruff check`, `ty check`, `docs/scripts/metadata_fields.py --check`,
      `pytest --logic-only` (all `de_sh`, catalogue, descriptor, pushdown, and
-     packaging tests), and controlled `verify.py --catalogue-inputs` against
-     merged `verification-evidence` `main` and merged `port/de-sh` (removing
-     heavy ephemeral `verify.py` subdirectories immediately after inspecting
-     logs/summaries).
+     packaging tests), controlled `verify.py --catalogue-inputs` (for the
+     rebuilt catalogue, Frictionless schema provenance bindings, and
+     `test_station_metadata_sources.py`), and controlled
+     `verify.py --tests -- tests/test_de_sh_series.py` (to execute the
+     `-m recorded` multi-office CSV tests against genuine retained witnesses)
+     against merged `verification-evidence` `main` and merged `port/de-sh`,
+     removing heavy ephemeral `verify.py` subdirectories immediately after
+     inspecting logs/summaries.
 3. **Public handoff:**
    - Post a concise, safe public Step 3 handoff summary on
      [#1775](https://github.com/RivRetrieve/RivRetrieve/issues/1775) (keeping
-     private material out of public code/issues), close `#1775` (`COMPLETED`)
-     once both PRs are merged and verified, and keep `#870` at `- [ ] 🚧`.
+     private material out of public code/issues), mark `#1775` complete
+     (closed) once both PRs are merged and verified, and keep `#870` at
+     `- [ ] 🚧`.
 
 Step 3 is complete when the Step 3 witness collection, updated declarations,
 and extended `research/de-sh-source-access.md` are merged on
 `RivRetrieve/verification-evidence` (`main`), `series.py`, `annotations.py`,
 pure CSV parsing, rebuilt Format v4 catalogue artifacts, and tests are merged
-on `port/de-sh` with passing controlled `verify.py` certification, and the safe
+on `port/de-sh` with passing controlled `verify.py --catalogue-inputs` and
+`verify.py --tests -- tests/test_de_sh_series.py` certification, and the safe
 handoff summary is posted on `#1775`. Stop at the Step 3 handoff; do not begin
 Steps 4–7.
