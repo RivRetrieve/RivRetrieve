@@ -735,6 +735,30 @@ def test_packaged_de_sh_offline_discovery_format_v4_metadata_and_dual_licence() 
     terms_statements = [st for rec in evidence.header.source_records for st in rec.statements if st.kind == "terms"]
     assert len(terms_statements) == 5
 
+    cat_dir = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/de_sh/catalogue"
+    packaged_ss = pl.read_parquet(cat_dir / "source_series.parquet").sort("product_id")
+    assert packaged_ss["product_id"].to_list() == ["abfluss", "wasserstand"]
+    assert packaged_ss["identity_namespace"].to_list() == ["de_sh.abfluss", "de_sh.wasserstand"]
+    assert packaged_ss["identity_origin"].to_list() == ["response", "response"]
+    assert packaged_ss["identity_published_id"].null_count() == 2
+    assert packaged_ss["variant"].null_count() == 2
+    for ev_list in packaged_ss["identity_evidence"].to_list():
+        assert "catalogue:de_sh:source.product.frictionless_schemas" in ev_list
+
+    packaged_pf = pl.read_parquet(cat_dir / "physical_facts.parquet")
+    pf_by_qty = {row["quantity"]: row for row in packaged_pf.to_dicts()}
+    assert pf_by_qty["discharge"]["source_unit"] == "m3/s"
+    assert pf_by_qty["discharge"]["time_zone_state"] == "source_silent"
+    assert pf_by_qty["discharge"]["frequency_state"] == "not_established"
+    assert pf_by_qty["stage"]["source_unit"] == "cm"
+    assert pf_by_qty["stage"]["time_zone"] == "+01:00"
+    assert pf_by_qty["stage"]["time_zone_state"] == "known"
+    assert pf_by_qty["stage"]["vertical_reference_state"] == "source_silent"
+    assert pf_by_qty["stage"]["vertical_datum_state"] == "source_silent"
+    assert pf_by_qty["stage"]["clipping_axis"] == "source_timestamp"
+    assert "source.product.frictionless_schemas" in evidence.facts["name"].to_list()
+    assert "de_sh_frictionless_schemas" in evidence.bindings["fact_group"].to_list()
+
 
 def test_selected_supporting_inputs_maps_capture_receipts_and_requires_them() -> None:
     from rivretrieve._internal.acquisition_provenance import AcquisitionProvenance
