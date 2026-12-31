@@ -65,15 +65,16 @@ A read-only probe across **15 live `hydro/q` and `hydro/w` ZIPs (`73` CSVs, `5,8
 - `products.parquet`: `frequency = "unknown"`, `statistic = "unknown"`, `period_type = "unknown"`, `period_anchor = "unknown"` for both products.
 
 ### 4.2 Quantities, Native Units, and `Admission`
-- All `5` native units preserve source scale in `normalized_unit` (so `Admission` performs dimensional scaling to `m3/s` / `m` without mutating `normalized_unit`):
-  - `discharge`: `m3/s` (`factor = 1.0`), `l/s` (`factor = 0.001`) → target `m3/s`.
-  - `stage`: `cm` (`factor = 0.01`), `mm` (`factor = 0.001`), `m` (`factor = 1.0`) → target `m`.
+- All `5` native units preserve the verbatim CSV header unit in `PhysicalFacts.source_unit` and source scale in `normalized_unit` (so `Admission` performs dimensional scaling to `m3/s` / `m` without mutating `normalized_unit`):
+  - `discharge`: CSV header `value[m³/s]` → `source_unit = "m³/s"`, `normalized_unit = "m3/s"` (`factor = 1.0`); CSV header `value[l/s]` → `source_unit = "l/s"`, `normalized_unit = "l/s"` (`factor = 0.001`) → target `m3/s`.
+  - `stage`: CSV header `value[cm]` → `source_unit = "cm"`, `normalized_unit = "cm"` (`factor = 0.01`); CSV header `value[mm]` → `source_unit = "mm"`, `normalized_unit = "mm"` (`factor = 0.001`); CSV header `value[m]` → `source_unit = "m"`, `normalized_unit = "m"` (`factor = 1.0`) → target `m`.
+- Keep `_SUFFIX_TO_PRODUCT_UNIT` and Step 2's already-published `native.parquet` (`de_nrw-catalogue-native-2026-12-31-v1`, where `discharge_unit` stores ASCII `"m3/s"` / `"l/s"`) unchanged so `native.data.equals(reconstructed.data)` holds without republishing `native.parquet`; map `"m3/s"` → `source_unit="m³/s", normalized_unit="m3/s"` inside `series.py` (updating `tests/test_de_nrw_catalogue.py` accordingly).
 - Reuse `reuse_known_series` in `rivretrieve._internal.source_series` when matching/constructing runtime series in Step 4.
 
 ### 4.3 Temporal Semantics (Settled: Conservative + Two-Segment `time_zone`)
 - **`frequency`, `statistic`, `temporal_support`, `day_definition`, `timestamp_anchor`:** Remain **`EvidenceState.SOURCE_SILENT`** (with `label_time = None`, `clipping_axis = ClippingAxis.SOURCE_TIMESTAMP`), following the `is_imo` and `be_wal` (`05-*.Complet`) precedent for variable-cadence multi-decade streams where neither fixed ISO cadence nor uniform instantaneous/averaging semantics is stated by LANUK across all epochs.
 - **`time_zone` (two-segment `PhysicalFacts` contract):**
-  - **Primary segment (catalogue `source_series.parquet` and all explicit `+01:00` ISO-8601 rows):** `time_zone = EvidenceFact(value="+01:00", state=EvidenceState.KNOWN, evidence=...)`.
+  - **Primary segment (catalogue `source_series.parquet` and all explicit `+01:00` ISO-8601 rows):** `time_zone = EvidenceFact(value="+01:00", state=EvidenceState.KNOWN, evidence=...)`. All `489` catalogue associations carry this primary segment in Step 3 (`rr.find(provider="de_nrw", time_zone="+01:00")` returns `489`; Step 4's full 262-ZIP compilation will determine whether `3448310000300` also has `+01:00` rows in later decades or only naive rows).
   - **Secondary parse-time segment (space-separated naive `YYYY-MM-DD HH:MM:SS` rows without an offset, e.g., `1902-01-21 00:15:00` in *Gravenhorst-Ostfeld*):** `time_zone = EvidenceFact(state=EvidenceState.SOURCE_SILENT, evidence=...)`, emitting `rows["time_zone"] = "unknown"` so the observation is preserved truthfully without fabricating an unstated offset and without failing `BulkStore` compilation.
   - Provide a clean helper in `de_nrw/series.py` (e.g., `physical_facts(product_id, source_unit, *, time_zone_known: bool = True)`) so catalogue publication uses the primary `+01:00` facts while Step 4 parsing can cleanly assign either the primary (`+01:00`) or naive (`SOURCE_SILENT`) `facts_id` per row.
 
@@ -85,7 +86,7 @@ A read-only probe across **15 live `hydro/q` and `hydro/w` ZIPs (`73` CSVs, `5,8
 
 ### 4.5 Missing Values, Negative Values, and Fail-Closed Structural Contract
 - Missing values: `NA` only (omitted from measured `Rows`); dot decimals only; negative stage values preserved verbatim; no numeric missing-value sentinels.
-- Fail closed with `UnsupportedSourceStructureError` (`OutcomeStatus.FAILED` with issue code `source.unsupported_structure`) on:
+- Fail closed by raising `UnsupportedSourceStructureError` in the reusable Step 3 `series.py` validation helpers (mapped in Steps 4–5 to `OutcomeStatus.FAILED` with issue code `source.unsupported_structure`) on:
   - Unexpected CSV header or column count `!= 4`.
   - Unrecognized unit in header or filename-vs-header unit mismatch (e.g., `Abfluss_ls.csv` carrying `value[m³/s]`).
   - Unexpected explicit non-`+01:00` timezone offset (e.g., `+02:00`, `-05:00`, `Z`) or unparseable timestamp string.
@@ -99,14 +100,17 @@ A read-only probe across **15 live `hydro/q` and `hydro/w` ZIPs (`73` CSVs, `5,8
 - Capture, intake, publish, verify SHA-256 parity via `archive fetch`, and register **`de_nrw-series-meaning-2026-12-31-v1`** containing compact retained witnesses complementing `de_nrw-access-2026-12-31-v1` (which already retains `Ahr` Q 2020s, `Lippe` Q/W 1910s, `Diemel` Q/W 1950s, `Ruhr` Q 1930s all-`NA`, `Lahn` W 2020s, and `Ems` W 1900s naive `-4 cm`):
   - `Abfluss_ls` witness (e.g., `Siegeinzugsgebiet-Oestl-NRW-Q_1950-1959_EPSG25832_CSV.zip`, ~`339 KB`, also includes `Abfluss_m3s`).
   - `Wasserstand_mm` witness (e.g., `Siegeinzugsgebiet-Oestl-NRW-W_1950-1959_EPSG25832_CSV.zip`, ~`175 KB`, also includes `Wasserstand_cm`).
-  - `Wasserstand_m` witness (e.g., `Lippeeinzugsgebiet-NRW-W_2020-2029_EPSG25832_CSV.zip` or a compact verified witness of `2785710000100_Hovestadt_2020-2025_Wasserstand_m.csv` — note full Lippe W 2020s ZIP is ~`29.6 MB`, well within GitHub Release limits, and also proves modern `Wasserstand_cm` + `Wasserstand_m` in one genuine publisher ZIP).
+  - `Wasserstand_m` witness: retain the genuine publisher archive `Lippeeinzugsgebiet-NRW-W_2020-2029_EPSG25832_CSV.zip` (~`29.6 MB`, well within GitHub Release limits), which preserves original bytes for `2785710000100_Hovestadt_2020-2025_Wasserstand_m.csv` alongside modern `Wasserstand_cm` members.
   - Decade-boundary & negative-stage witness (`Ahreinzugsgebiet-NRW-Q_2010-2019_EPSG25832_CSV.zip`, `Ahreinzugsgebiet-NRW-W_2010-2019_EPSG25832_CSV.zip`, `Ahreinzugsgebiet-NRW-W_2020-2029_EPSG25832_CSV.zip`, ~`1 MB` each).
   - Optional `Emseinzugsgebiet-NRW-W_1910-1919_EPSG25832_CSV.zip` (`328 B`) witnessing the cross-decade identical-file duplication of `Gravenhorst-Ostfeld`.
-- Update `declarations/de_nrw/catalogue.json` to bind `source.series.meaning_witnesses` (linking the Step 1 and Step 3 witness recordings in a dedicated `de-nrw-series-meaning-2026-12-31` acquisition), update `archive/test_bindings.py`, extend `tests/test_de_nrw_catalogue_evidence.py`, and append the Step 3 section to `research/de-nrw-source-access.md`.
+- Stage `de_nrw-series-meaning-2026-12-31-v1` under `maintenance/catalogue/de_nrw/official/series_meaning_web` in `archive/test_bindings.py` (covered by the existing `EvidenceScopes.certification_scopes` prefix `maintenance/catalogue/de_nrw/official` in `catalogue_build.py`, matching `de_rlp` / `de_bw` precedent).
+- Update `declarations/de_nrw/catalogue.json` to include the Step 3 witness recordings in `captures` and bind `source.series.meaning_witnesses` in a dedicated `de-nrw-series-meaning-2026-12-31` acquisition; extend `tests/test_de_nrw_catalogue_evidence.py` and append the Step 3 section to `research/de-nrw-source-access.md`.
 - Pass `archive validate`, `pytest -q`, `ruff check`, independent review, and `Check Lockfile`, and merge into `RivRetrieve/verification-evidence` `main`.
 
 ### 5.2 Public Implementation (`RivRetrieve/RivRetrieve` → `port/de-nrw`)
-- Update `src/rivretrieve/_internal/providers/de_nrw/series.py`, `origins.py`, and `generate_catalogue.py` with the Step 3 `PhysicalFacts` (`time_zone="+01:00"` primary + `time_zone_known=False` naive fallback, `stage` `vertical_reference="gauge_zero"`, `source.series.meaning_witnesses` evidence bindings) and reusable Step 3 CSV header/timestamp/value validation helpers.
+- Update `src/rivretrieve/_internal/providers/de_nrw/series.py`, `origins.py`, and `generate_catalogue.py` with the Step 3 `PhysicalFacts` (`source_unit="m³/s"` with `normalized_unit="m3/s"`, `time_zone="+01:00"` primary + `time_zone_known=False` naive fallback, `stage` `vertical_reference="gauge_zero"`, `source.series.meaning_witnesses` evidence bindings) and reusable Step 3 CSV header/timestamp/value validation helpers:
+  - Add `"source.series.meaning_witnesses"` to `_CATALOGUE_SOURCE_FACTS["product"]` in `origins.py` (and update `carrier_transformation_name` from Step 2 placeholder wording), plus add it to the synthetic `FactBinding` in `tests/test_de_nrw_catalogue.py`.
+  - `generate_catalogue.py` verifies all entries in `selection["captures"]` via `read_original_recording` automatically, ensuring every Step 3 witness ZIP is byte-verified during controlled certification.
 - Rebuild and commit the certified Format v4 `src/rivretrieve/_internal/providers/de_nrw/catalogue/` via controlled `verify.py --catalogue-inputs` against the merged `verification-evidence` `main` SHA.
 - Add focused unit and contract tests covering:
   - All `5` unit headers (`m³/s`, `l/s`, `cm`, `mm`, `m`), `Admission` target units and scaling factors (`1.0`, `0.001`, `0.01`, `0.001`, `1.0`), and `normalized_unit` preservation.
