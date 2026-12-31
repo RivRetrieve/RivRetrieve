@@ -134,6 +134,10 @@ def test_de_sh_guide_is_linked_plain_and_matches_packaged_catalogue() -> None:
     assert null_coords["station_id"].to_list() == ["114511"]
     assert null_coords["crs"].to_list() == ["EPSG:4326"]
 
+    meta_extra = rr.metadata(selected, extra=True)
+    assert meta_extra.filter(pl.col("source_scopes").list.contains("llur_stammdaten")).height == 465
+    assert meta_extra.filter(pl.col("pnp") == 0.0).height == 136
+
     treia = rr.metadata(rr.find(provider="de_sh", station="114069"), extra=True).row(0, named=True)
     assert treia["station_name"] == "Treia"
     assert treia["water_body_name"] == "Treene"
@@ -202,6 +206,7 @@ def test_de_sh_python_blocks_parse_and_offline_example_runs_without_network(
     request_policy = offline_scope["request_policy"]
 
     assert isinstance(series_table, pl.DataFrame) and series_table.height == 2
+    assert series_table["published_id"].null_count() == 2
     assert isinstance(station_info, pl.DataFrame)
     assert station_info.row(0, named=True)["station_name"] == "Treia"
     assert isinstance(metadata_schema, pl.DataFrame) and metadata_schema.height == 10

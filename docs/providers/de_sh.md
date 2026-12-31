@@ -7,14 +7,14 @@
 | Provider | `de_sh` |
 | Country | Germany (Schleswig-Holstein) |
 | Published by | Landesamt für Umwelt des Landes Schleswig-Holstein (LfU SH) |
-| Read from | Static observation CSVs (`hsi-sh.de/pegel/download/{mstnr}_{q\|w}_messwerte.csv`), indexed via the Schleswig-Holstein Open Data portal (`opendata.schleswig-holstein.de`) |
+| Read from | Static observation CSVs (`hsi-sh.de/pegel/download/`), indexed via the Schleswig-Holstein Open Data portal (`opendata.schleswig-holstein.de`) |
 | Quantities | Discharge, stage |
 | Stations in the catalogue | 514 state gauges (735 station-quantity pairs: 221 discharge, 514 stage). Availability depends on station, quantity, and period |
 | Station metadata | Station name, water-body name, drainage area (`km²`), and extra operational, waterway, and verbatim gauge-zero attributes (`rr.metadata_fields("de_sh")`). See [Fields by provider](../station-metadata.md#fields-by-provider) |
 | Credentials | None |
 | Request policy | No published numeric rate limit on `hsi-sh.de` (`/robots.txt` returns HTTP 404); `opendata.schleswig-holstein.de` declares `Crawl-delay: 10` for catalogue capture. Inspect with `rr.policy("de_sh")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by publisher | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de) (`LfU-SH`) for CKAN `Pegel` datasets and observation CSVs; [Datenlizenz Deutschland Namensnennung 2.0](https://www.govdata.de/dl-de/by-2-0) (`dl-by-de/2.0`, `LLUR-SH`) for the frozen 2020-01-22 predecessor `pegel-stammdaten` supplement (465/514 stations) |
-| Agency documentation | [Schleswig-Holstein Open Data (LfU Pegel)](https://opendata.schleswig-holstein.de/dataset?organization=lfu&tags=Pegel), [Abfluss schema](https://opendata.schleswig-holstein.de/schema/pegel-abfluss.json), [Wasserstand schema](https://opendata.schleswig-holstein.de/schema/pegel-wasserstand.json), [Hydrologisches System Information SH (HSI)](https://hsi-sh.de/) |
+| Agency documentation | [Schleswig-Holstein Open Data (LfU Pegel)](https://opendata.schleswig-holstein.de/dataset?organization=lfu&tags=Pegel), [Abfluss schema](https://opendata.schleswig-holstein.de/schema/pegel-abfluss.json), [Wasserstand schema](https://opendata.schleswig-holstein.de/schema/pegel-wasserstand.json), [Hochwasser-Sturmflut-Information SH (HSI)](https://hsi-sh.de/) |
 
 Retrieve five days of daily mean discharge at station `114069`, Treia on the Treene:
 
@@ -49,7 +49,7 @@ time,time_zone,value,unit
 [('info', 'provenance.license_not_established'), ('info', 'provenance.citation_not_established')]
 ```
 
-The request returned five validated daily mean discharge values in `m3/s`. The
+The request returned five daily mean discharge values in `m3/s`. The
 `time_zone` column is `"unknown"` because LfU SH's discharge CSV schema omits a
 time zone. The two informational issues (`provenance.license_not_established` and
 `provenance.citation_not_established`) reflect that `de_sh` combines two open
@@ -66,9 +66,9 @@ Landesamt für Umwelt des Landes Schleswig-Holstein (LfU SH, formerly LLUR)
 publishes Schleswig-Holstein's state gauging datasets through the Schleswig-Holstein
 Open Data portal (`opendata.schleswig-holstein.de`, CKAN organization `lfu`, tag
 `Pegel`). Each CKAN dataset links directly to static observation CSVs at
-`https://hsi-sh.de/pegel/download/{mstnr}_{q|w}_messwerte.csv` and official
-Frictionless table schemas (`pegel-abfluss.json` and `pegel-wasserstand.json`). No
-credentials or API key are required.
+`https://hsi-sh.de/pegel/download/{mstnr}_{q|w}_messwerte.csv`, accompanied by
+official Frictionless table schemas (`pegel-abfluss.json` and
+`pegel-wasserstand.json`). No credentials or API key are required.
 
 Station identifiers (`station_id`) use Schleswig-Holstein's 6-digit numeric gauge
 code (`mstnr`, such as `"114069"` for *Treia*). Native coordinates come directly
@@ -215,7 +215,7 @@ time,time_zone,value,unit
   depend on validated rating curves and frequently lag 1 to 9 years behind
   `wasserstand` or end at the last validated date. When a requested window extends
   past a lagging `abfluss` or retired (`stillgelegt`) gauge's last published row,
-  RivRetrieve marks the uncovered tail as `UNRESOLVED` in `rr.series(result)`
+  RivRetrieve marks the uncovered tail as `unresolved` in `rr.series(result)`
   rather than caching it as permanently empty. If a station CSV returns HTTP 404,
   RivRetrieve reports a failed retrieval and does not cache an empty window.
 - **Request policy:** `hsi-sh.de` returns HTTP 404 on `/robots.txt` and states no
@@ -261,7 +261,7 @@ Suggested citation composed by RivRetrieve (fill in the bracketed date):
 - [Schleswig-Holstein Open Data portal, LfU Pegel datasets](https://opendata.schleswig-holstein.de/dataset?organization=lfu&tags=Pegel)
 - [LfU SH Frictionless schema for discharge (`pegel-abfluss.json`)](https://opendata.schleswig-holstein.de/schema/pegel-abfluss.json)
 - [LfU SH Frictionless schema for stage (`pegel-wasserstand.json`)](https://opendata.schleswig-holstein.de/schema/pegel-wasserstand.json)
-- [Hydrologisches System Information Schleswig-Holstein (HSI)](https://hsi-sh.de/)
+- [Hochwasser-Sturmflut-Information Schleswig-Holstein (HSI)](https://hsi-sh.de/)
 - [HSI Impressum (exclusion boundary for unlisted portal routes)](https://hsi-sh.de/impressum.html)
 - [Creative Commons Attribution 4.0 International (`CC BY 4.0`)](https://creativecommons.org/licenses/by/4.0/deed.de)
 - [Datenlizenz Deutschland Namensnennung 2.0 (`dl-by-de/2.0`)](https://www.govdata.de/dl-de/by-2-0)
