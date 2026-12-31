@@ -42,6 +42,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Italy (South Tyrol): Provincia Autonoma di Bolzano](providers/it_bolzano.md)
 - [Italy (Piedmont): ARPA Piemonte MeteoIdro](providers/it_piemonte.md)
 - [Italy (Tuscany): Regione Toscana SIR](providers/it_sir.md)
+- [Italy (Umbria): Regione Umbria Servizio Idrografico](providers/it_umbria.md)
 - [Latvia: LVĢMC](providers/lv_lvgmc.md)
 - [Lithuania: LHMT](providers/lt_lhmt.md)
 - [Netherlands: Rijkswaterstaat](providers/nl_rws.md)
