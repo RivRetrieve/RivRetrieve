@@ -10,7 +10,7 @@ import polars as pl
 from rivretrieve._internal.engine import Payload, ProviderConfig, RowsSchema
 from rivretrieve._internal.issues import FatalContractError, Issue
 from rivretrieve._internal.primitives import ProductId
-from rivretrieve._internal.provider_series import UnsupportedSourceStructureError
+from rivretrieve._internal.provider_series import UnsupportedSourceStructureError, build_rows_frame
 from rivretrieve._internal.source_annotations import AnnotationBundle
 from rivretrieve._internal.source_series import (
     ClippingAxis,
@@ -87,17 +87,21 @@ def _build_rows_frame(
     *,
     series: SourceSeries,
 ) -> pl.DataFrame:
-    height = native_frame.height
-    if height == 0:
+    if native_frame.is_empty():
         return pl.DataFrame(schema=RowsSchema.polars_schema)
     fact = series.facts[0]
     source_unit = fact.source_unit.value
     assert source_unit is not None
-    return native_frame.with_columns(
-        pl.repeat(series.series_id, height, dtype=pl.String, eager=True).alias("series_id"),
-        pl.repeat(fact.facts_id, height, dtype=pl.String, eager=True).alias("facts_id"),
-        pl.repeat(source_unit, height, dtype=pl.String, eager=True).alias("source_unit"),
-    ).select(list(RowsSchema.polars_schema.keys()))
+    return build_rows_frame(
+        station_id=series.station_id,
+        product_id=series.product_id,
+        times=native_frame["time"],
+        values=native_frame["value"],
+        time_zone=native_frame["time_zone"],
+        series_id=series.series_id,
+        facts_id=fact.facts_id,
+        source_unit=source_unit,
+    )
 
 
 def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
