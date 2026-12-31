@@ -42,18 +42,18 @@ Update `src/rivretrieve/_internal/providers/it_lombardia/plugin.py` (following `
 Add `tests/test_it_lombardia_integration.py` (following `tests/test_es_aca_integration.py`, using `pytest.mark.usefixtures("reuse_packaged_catalogues")` and an injected offline stub `HttpClient` with zero network access):
 
 1. **Public discovery, policy, and lazy-import boundary:**
-   - `rr.providers()` lists `it_lombardia` with `required_credentials == []`, `optional_credentials == ["IT_LOMBARDIA_APP_TOKEN"]`, and `access == "open"`.
+   - `rr.providers()` lists `it_lombardia` with `required_credentials == []`, `optional_credentials == ["IT_LOMBARDIA_APP_TOKEN"]`, and `access == "open (anonymous)"` when `IT_LOMBARDIA_APP_TOKEN` is unset (isolating env/`.env` via `monkeypatch.delenv` + `chdir(tmp_path)`) or `"open (keyed)"` when set.
    - `rr.products(provider="it_lombardia")` returns all 4 products (`stage_validated`, `stage_live`, `discharge_validated`, `discharge_live`).
    - `rr.find(provider="it_lombardia")` yields `80` unique stations and `230` station-product rows; `rr.metadata(sel, extra=True)` yields `80` rows with `station_name`, `provincia`, and extra-only `quota`.
-   - `rr.policy("it_lombardia")` resolves `it_lombardia.socrata` for both `AuthTier.ANONYMOUS` (`1.15 s` / `max_in_flight=1`) and `AuthTier.KEYED` (`1.0 s` / `max_in_flight=2`), rejecting `< 1.0 s` overrides with `PolicyViolationError`.
+   - `rr.policy("it_lombardia", auth_tier=AuthTier.ANONYMOUS)` resolves `it_lombardia.socrata` at `1.15 s` / `max_in_flight=1`, `rr.policy("it_lombardia", auth_tier=AuthTier.KEYED)` resolves `1.0 s` / `max_in_flight=2`, and both tiers reject `< 1.0 s` overrides with `PolicyViolationError`.
    - Fresh-subprocess check (`PYTHONPATH=src`) verifying that `rr.providers()`, `rr.policy("it_lombardia")`, `rr.find(provider="it_lombardia")`, `rr.metadata(sel)`, `rr.metadata_fields("it_lombardia")`, `rr.describe("it_lombardia")`, and `rr.provenance("it_lombardia")` load `plugin.py` without importing `config`, `fetch`, `parse`, `series`, `origins`, `catalogue_build`, or `generate_catalogue`.
 2. **Multi-decade validated `rr.fetch(...)`, unit conversion, annotations, cache reuse & store integrity:**
    - End-to-end `rr.fetch(...)` spanning disjoint archive decade tables (`xubc-puka` + `gsyu-uxt3` + `3e8b-w7ay` for `stage_validated` and/or `3iu8-z7xf` + `rdbp-83r6` + `ujnt-2rtf` for `discharge_validated`).
-   - Verify `cm` → `m` stage conversion, `m3/s` discharge verbatim preservation, fixed `+01:00` CET timestamps, `stato="7"` dry-bed zero retained in `result.data`, and unmeasured quality codes (`160`, `201`, etc.) excluded from `result.data` while preserved in `result.to_polars(annotations=True)` and `rr.annotations(result)` (`it_lombardia.validated_observation`).
+   - Verify `cm` → `m` stage conversion, `m3/s` discharge verbatim preservation, fixed `+01:00` CET timestamps, `stato="7"` dry-bed zero retained in `result.data` and `result.to_polars(annotations=True)` (measured rows only), and unmeasured quality codes (`160`, `201`, etc.) excluded from `result.data` and `result.to_polars(annotations=True)` while reported in `rr.annotations(result)` summary (`unmeasured_count`) and preserved as `measured=False` slots in `rr.annotations(result, schema="it_lombardia.validated_observation")`.
    - Verify `cache="reuse"` serves a repeat `rr.fetch(...)` with zero HTTP calls and exact data/annotation parity, and verify `StoreRoot` integrity (`inspect_integrity`).
 3. **Cross-product live `647i-nhxk` `rr.fetch(...)` & sentinel rules:**
    - End-to-end `rr.fetch(...)` requesting `stage_live` + `discharge_live` together on the same window, verifying one batched `647i-nhxk` request with `idsensore IN (...)` and `idoperatore = '1'`.
-   - Verify `-999 cm` (`-9.99 m`) is preserved on `stage_live` when `stato="VA"`, `-999` is masked as unmeasured on `discharge_live`, `-9999` and `stato="NA"` are masked as unmeasured on both, and `rr.series(result)` / `rr.annotations(result)` (`it_lombardia.live_observation`: `stato`, `idoperatore`) report `statistic="mean"`.
+   - Verify `-999 cm` (`-9.99 m`) is preserved on `stage_live` when `stato="VA"`, `-999` is masked as unmeasured on `discharge_live`, `-9999` and `stato="NA"` are masked as unmeasured on both, `rr.series(result)` reports `statistic="mean"`, `result.to_polars(annotations=True)` attaches `stato` and `idoperatore` onto measured rows, and `rr.annotations(result, schema="it_lombardia.live_observation")` preserves both measured rows and `measured=False` unmeasured slots.
 4. **Optional credential header binding (`IT_LOMBARDIA_APP_TOKEN` → `X-App-Token`):**
    - Verify through public `rr.fetch(...)` (using a stubbed sender on real `HttpClient` or credential-header verification) that when `IT_LOMBARDIA_APP_TOKEN` is set in the environment, `X-App-Token` is sent to `https://www.dati.lombardia.it` and the keyed policy tier (`1.0 s` / `max_in_flight=2`) is selected, and when unset, no `X-App-Token` header is sent and the anonymous tier (`1.15 s` / `max_in_flight=1`) applies.
 5. **Multi-page `:id` keyset pagination, empty windows, and failure isolation:**
@@ -81,9 +81,12 @@ Before merging the Step 5 PR into `port/it-lombardia` and closing `#1697`:
    - `tests/test_provider_service_policies.py`
    - `tests/test_provider_plugin_contract.py`
    - `tests/test_provider_declaration.py`
+   - `tests/test_provider_architecture_contracts.py`
+   - `tests/test_boundary_probe_harness.py`
    - `tests/test_catalogue_descriptor.py`
    - `tests/test_catalogue_lazy_pushdown.py`
    - `tests/test_package.py` (excluding retained-evidence-only test)
+   *(Note: `tests/test_coverage_map.py` and `tests/test_reference_contracts.py` validate `README.md` / generated `docs/` tables against all `LiveStages` providers and are intentionally deferred until Step 7 `#1699` updates user documentation.)*
 2. `ruff check`, `ruff format --check`, and `ty check` pass cleanly across all touched files and `src/rivretrieve/_internal/providers/it_lombardia/`.
 3. Bounded live `rr.fetch(...)` smoke verification succeeds across all 4 products against live `https://www.dati.lombardia.it` with zero issues and verified `cache="reuse"`.
 4. Independent code and test review passes with no unresolved blocking findings.
