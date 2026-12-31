@@ -1251,3 +1251,139 @@ def test_za_iucma_numeric_values_fail_closed_and_preserve_nulls_and_finite_value
         assert changed.rows.height == 2
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (*BAD, "huge_5000_integer", "raw_json_null", "boolean", "sentinel_null", "zero", "finite"),
+)
+def test_de_bw_numeric_values_fail_closed_and_preserve_sentinels_and_finite_values(mutation: str) -> None:
+    from datetime import UTC
+
+    from rivretrieve._internal.providers.de_bw.config import DeBwSeriesRoute
+    from rivretrieve._internal.providers.de_bw.config import config as de_bw_config
+    from rivretrieve._internal.providers.de_bw.parse import parse as de_bw_parse
+    from rivretrieve._internal.providers.de_bw.series import source_series as de_bw_source_series
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    cfg = de_bw_config()
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2026, 12, 23, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2026, 12, 24, 23, 59, 59, 999999)),
+    )
+    origin = SourceCallOrigin(
+        "https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel-bw-tagesmittelwert",
+        {"filter.messstellen-id": "105", "filter.parameter-id": "1", "dataType": "json"},
+        200,
+        datetime(2026, 12, 31, 10, 0, tzinfo=UTC),
+        "application/json",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    coords = SourceCoordinates(DeBwSeriesRoute("landespegel-bw-tagesmittelwert", 1))
+    known = (de_bw_source_series("105", "daily_discharge"),)
+
+    def _payload(raw_value_json: str) -> Payload:
+        body = (
+            '{"columns":["messstellen_id","messzeitpunkt","messwert","dimension"],'
+            f'"values":[[105,"23.12.2026 00:00",{raw_value_json},"m³/s"],'
+            '[105,"24.12.2026 00:00","7,8","m³/s"]]}'
+        ).encode()
+        return Payload(coords, (("105", ProductId("daily_discharge")),), win, body, origin, (), known_series=known)
+
+    baseline = de_bw_parse(_payload('"1,25"'), cfg)
+    assert baseline.rows.height == 2
+
+    raw_tokens = {
+        "huge_integer": f'"{TOKENS["huge_integer"]}"',
+        "large_exponent": f'"{TOKENS["large_exponent"]}"',
+        "nan": f'"{TOKENS["nan"]}"',
+        "infinity": f'"{TOKENS["infinity"]}"',
+        "negative_infinity": f'"{TOKENS["negative_infinity"]}"',
+        "huge_5000_integer": "9" * 5000,
+        "raw_json_null": "null",
+        "boolean": "true",
+        "sentinel_null": '"-999"',
+        "zero": '"0"',
+        "finite": '"1,25"',
+    }
+    changed = de_bw_parse(_payload(raw_tokens[mutation]), cfg)
+
+    if mutation in (*BAD, "huge_5000_integer", "raw_json_null", "boolean"):
+        assert changed.rows.height == 0
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert any(issue.code == "source.unsupported_structure" for issue in changed.issues)
+    elif mutation == "sentinel_null":
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] is None
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+    else:
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("product_id", ("stage_validated", "discharge_live"))
+@pytest.mark.parametrize("mutation", (*BAD, "huge_5000_integer", "null", "boolean", "zero", "finite"))
+def test_it_lombardia_numeric_values_fail_closed_and_preserve_nulls_and_finite_values(
+    product_id: str,
+    mutation: str,
+) -> None:
+    from datetime import UTC
+
+    from rivretrieve._internal.providers.it_lombardia.config import config as lombardia_config
+    from rivretrieve._internal.providers.it_lombardia.fetch import load_sensor_ids
+    from rivretrieve._internal.providers.it_lombardia.parse import parse as lombardia_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    cfg = lombardia_config()
+    sensor_ids = load_sensor_ids()
+    station = "871"
+    is_live = product_id.endswith("_live")
+    sensor_id = sensor_ids[station]["discharge" if product_id.startswith("discharge_") else "stage"]
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2024, 1, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2024, 1, 1, 23, 59, 59, 999999)),
+    )
+    origin = SourceCallOrigin(
+        "https://www.dati.lombardia.it/resource/647i-nhxk.json"
+        if is_live
+        else "https://www.dati.lombardia.it/resource/3e8b-w7ay.json",
+        {},
+        200,
+        datetime(2026, 12, 31, 0, 0, tzinfo=UTC),
+        "application/json",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    coords = cfg.products[ProductId(product_id)].coordinates
+
+    def _payload(raw_token: str) -> Payload:
+        extra = ',"stato":"VA","idoperatore":"1"' if is_live else ',"stato":"1"'
+        body = (
+            f'[{{"idsensore":"{sensor_id}","data":"2024-01-01T00:00:00.000","valore":{raw_token}{extra}}},'
+            f'{{"idsensore":"{sensor_id}","data":"2024-01-01T00:10:00.000","valore":"50"{extra}}}]'
+        ).encode()
+        return Payload(coords, ((station, ProductId(product_id)),), win, body, origin, ())
+
+    baseline = lombardia_parse(_payload("100"), cfg, sensor_ids=sensor_ids)
+    assert baseline.rows.height == 2
+
+    token = {**TOKENS, "huge_5000_integer": "9" * 5000, "boolean": "true"}[mutation]
+    changed = lombardia_parse(_payload(token), cfg, sensor_ids=sensor_ids)
+
+    if mutation in (*BAD, "huge_5000_integer", "boolean"):
+        assert changed.rows.height == 0
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert any(issue.code == "source.unsupported_structure" for issue in changed.issues)
+    elif mutation == "null":
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 1
+        assert_frame_equal(changed.rows, baseline.rows.slice(1))
+    else:
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))

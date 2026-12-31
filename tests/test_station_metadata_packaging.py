@@ -298,6 +298,14 @@ assert it_arpae_summary["water_body_name"] == "TREBBIA"
 assert it_arpae_summary["drainage_area_km2"] is None
 assert it_arpae_summary["elevation_m"] == 272.0
 
+it_lombardia_summary = rr.metadata(rr.find(provider="it_lombardia", station="871"), extra=True).row(0, named=True)
+assert it_lombardia_summary["station_name"] == "Olginate S.Maria Lavello"
+assert it_lombardia_summary["water_body_name"] is None
+assert it_lombardia_summary["drainage_area_km2"] is None
+assert it_lombardia_summary["elevation_m"] is None
+assert it_lombardia_summary["provincia"] == "LC"
+assert it_lombardia_summary["quota"] == 198.0
+
 it_piemonte_summary = rr.metadata(rr.find(provider="it_piemonte", station="PIE-001058-900"), extra=True).row(0, named=True)
 assert it_piemonte_summary["station_name"] == "CARIGNANO PO"
 assert it_piemonte_summary["water_body_name"] == "PO"
@@ -369,6 +377,13 @@ assert za_iucma_summary["water_body_name"] is None
 assert za_iucma_summary["drainage_area_km2"] is None
 assert za_iucma_summary["elevation_m"] is None
 assert za_iucma_summary["sub_basin"] == "Sabie-Sand"
+
+de_bw_summary = rr.metadata(rr.find(provider="de_bw", station="105"), extra=True).row(0, named=True)
+assert de_bw_summary["station_name"] == "Kirchen-Hausen"
+assert de_bw_summary["water_body_name"] == "Donau"
+assert de_bw_summary["drainage_area_km2"] is None
+assert de_bw_summary["elevation_m"] is None
+assert de_bw_summary["elevation_datum"] is None
 
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=core_schema))

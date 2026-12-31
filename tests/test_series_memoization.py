@@ -146,6 +146,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.br_ana import series as br_ana_series
     from rivretrieve._internal.providers.ch_foen import official_series as ch_foen_series
     from rivretrieve._internal.providers.co_ideam import series as co_ideam_series
+    from rivretrieve._internal.providers.de_bw import series as de_bw_series
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
     from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
@@ -153,6 +154,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.es_cedex import series as es_cedex_series
     from rivretrieve._internal.providers.it_arpae import series as it_arpae_series
     from rivretrieve._internal.providers.it_bolzano import series as it_bolzano_series
+    from rivretrieve._internal.providers.it_lombardia import series as it_lombardia_series
     from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
     from rivretrieve._internal.providers.it_sir import series as it_sir_series
     from rivretrieve._internal.providers.it_umbria import series as it_umbria_series
@@ -213,6 +215,14 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     co_etiqueta = next(iter(co_ideam_series.SPECS_BY_ETIQUETA))
     assert co_ideam_series.series_physical_facts(co_etiqueta) is co_ideam_series.series_physical_facts(co_etiqueta)
 
+    for bw_spec in de_bw_series.SERIES_SPECS:
+        assert de_bw_series.product_facts(bw_spec.product_id) is de_bw_series.product_facts(bw_spec.product_id)
+        assert de_bw_series.product_identity(bw_spec.product_id) is de_bw_series.product_identity(bw_spec.product_id)
+    bw_a = de_bw_series.source_series("105", "daily_discharge")
+    bw_b = de_bw_series.source_series("1137", "daily_discharge")
+    assert bw_a.facts[0] is bw_b.facts[0]
+    assert bw_a.identity is bw_b.identity
+
     de_a = de_pegelonline_series.source_series("s1", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     de_b = de_pegelonline_series.source_series("s2", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     assert de_a.facts[0] is de_b.facts[0]
@@ -240,6 +250,17 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
 
     pie_spec = next(iter(it_piemonte_series.SPECS_BY_PRODUCT_ID.values()))
     assert it_piemonte_series.product_physical_facts(pie_spec) is it_piemonte_series.product_physical_facts(pie_spec)
+
+    assert it_lombardia_series.product_facts("discharge_validated") is it_lombardia_series.product_facts(
+        "discharge_validated"
+    )
+    assert it_lombardia_series.product_identity("discharge_validated") is it_lombardia_series.product_identity(
+        "discharge_validated"
+    )
+    lom_a = it_lombardia_series.source_series("871", "discharge_validated")
+    lom_b = it_lombardia_series.source_series("826", "discharge_validated")
+    assert lom_a.facts[0] is lom_b.facts[0]
+    assert lom_a.identity is lom_b.identity
 
     assert it_sir_series.product_facts("discharge_daily") is it_sir_series.product_facts("discharge_daily")
     assert it_sir_series.product_identity("discharge_daily") is it_sir_series.product_identity("discharge_daily")

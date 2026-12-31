@@ -170,6 +170,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `co_ideam` | live | none | 1372 | 19690 | 0 | 7750 |
 | `cz_chmi` | live | none | 831 | 0 | 4155 | 0 |
 | `de_bayern` | live | none | 593 | 4940 | 2176 | 0 |
+| `de_bw` | live | none | 255 | 490 | 530 | 0 |
 | `de_niwis` | live | none | 395 | 785 | 5 | 0 |
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `de_rlp` | live | none | 138 | 501 | 51 | 0 |
@@ -185,6 +186,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `is_imo` | live | none | 67 | 187 | 0 | 11 |
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
 | `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
+| `it_lombardia` | live | `IT_LOMBARDIA_APP_TOKEN` (optional) | 80 | 219 | 11 | 0 |
 | `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
 | `it_sir` | live | none | 223 | 6 | 364 | 0 |
 | `it_umbria` | bulk store | none | 52 | 285 | 0 | 0 |
@@ -493,6 +495,10 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_bayern` | `temperature_daily_mean` | `degC` |
 | `de_bayern` | `temperature_daily_min` | `degC` |
 | `de_bayern` | `temperature_subdaily` | `degC` |
+| `de_bw` | `15min_discharge` | `m3/s` |
+| `de_bw` | `15min_stage` | `m` |
+| `de_bw` | `daily_discharge` | `m3/s` |
+| `de_bw` | `daily_stage` | `m` |
 | `de_niwis` | `abfluss` | `m3/s` |
 | `de_niwis` | `wasserstand` | `m` |
 | `de_pegelonline` | `Q` | `m3/s` |
@@ -577,6 +583,10 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_bolzano` | `Q` | `m3/s` |
 | `it_bolzano` | `W` | `m` |
 | `it_bolzano` | `WT` | `degC` |
+| `it_lombardia` | `discharge_live` | `m3/s` |
+| `it_lombardia` | `discharge_validated` | `m3/s` |
+| `it_lombardia` | `stage_live` | `m` |
+| `it_lombardia` | `stage_validated` | `m` |
 | `it_piemonte` | `discharge_annual_max` | `m3/s` |
 | `it_piemonte` | `discharge_annual_mean` | `m3/s` |
 | `it_piemonte` | `discharge_annual_min` | `m3/s` |
