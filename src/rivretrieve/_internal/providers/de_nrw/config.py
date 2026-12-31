@@ -25,9 +25,10 @@ class DeNrwSourceCoordinates:
     route: Literal["hydro/q", "hydro/w"]
 
 
-# Conservative pre-download free-space admission covering ~1.46 GB compressed
-# catchment-decade ZIPs, max ~3.40 GB active single-decade spill/sort workspace,
-# and ~3-5 GB Revision-12 compiled Parquet store with retained raw value text.
+# Empirically calibrated pre-download free-space admission: full live 262-ZIP
+# compilation (338,049,145 rows, 1900-2026) peaked at 8.509 GB transient disk
+# usage and settled to a 3.233 GB Revision-12 Parquet store (~3.5 GB / 41%
+# safety margin under 12.0 GB).
 DE_NRW_REQUIRED_FREE_BYTES: Final[int] = 12_000_000_000
 
 config: Final[ProviderConfig] = ProviderConfig(

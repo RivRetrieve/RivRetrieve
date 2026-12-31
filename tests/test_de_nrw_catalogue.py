@@ -314,6 +314,7 @@ def test_station_native_table_and_v4_catalogue_handle_reconciliation_coords_unit
     )
     assert generated.provider_info["license"] == "Datenlizenz Deutschland – Zero – Version 2.0"
     assert generated.provider_info["citation"] is None
+    assert str(generated.provider_info["bulk_observations"]).startswith("true:")
 
     st = generated.stations.sort("station_id")
     by_id = {row["station_id"]: row for row in st.iter_rows(named=True)}
@@ -418,6 +419,7 @@ def test_station_native_table_and_v4_catalogue_handle_reconciliation_coords_unit
     prov_json = json.loads((out_dir / "provider.json").read_text("utf-8"))
     assert prov_json["license"] == "Datenlizenz Deutschland – Zero – Version 2.0"
     assert prov_json["citation"] is None
+    assert str(prov_json["bulk_observations"]).startswith("true:")
 
 
 def test_packaged_de_nrw_catalogue_public_api_contract() -> None:
