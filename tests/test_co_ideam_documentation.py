@@ -209,7 +209,7 @@ def test_co_ideam_page_selection_discovery_and_catalogue_claims_are_offline(
     )
     assert "[IDEAM's terms](providers/co_ideam.md#terms-and-citation)" in station_metadata_doc
     assert (
-        "| Colombia | Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM) | `co_ideam` | 1,372 | Open |"
+        "| Colombia | [Instituto de Hidrología, Meteorología y Estudios Ambientales (IDEAM)](https://rivretrieve.github.io/providers/co_ideam/) | `co_ideam` | 1,372 | Open |"
         in (ROOT / "README.md").read_text()
     )
 

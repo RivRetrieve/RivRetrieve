@@ -4,6 +4,15 @@ version = "0.3.2"
 description = "A Python package for downloading global river gauge data"
 readme = "README.md"
 requires-python = ">=3.13"
+keywords = [
+    "hydrology",
+    "streamflow",
+    "river discharge",
+    "stage",
+    "water temperature",
+    "hydrometry",
+    "open data",
+]
 dependencies = [
     "polars>=2.1.0",
     "pandas>=3.0.3",
@@ -19,6 +28,13 @@ dependencies = [
     "urllib3>=2.8.0,<3",
     "pyproj>=3.8.0",
 ]
+
+[project.urls]
+Homepage = "https://rivretrieve.github.io/"
+Documentation = "https://rivretrieve.github.io/"
+"Station Map" = "https://rivretrieve.github.io/map/"
+Repository = "https://github.com/RivRetrieve/RivRetrieve"
+Issues = "https://github.com/RivRetrieve/RivRetrieve/issues"
 
 [project.scripts]
 rivretrieve-rerecord = "rivretrieve._internal.recordings:main"

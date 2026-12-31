@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block htmltitle %}
+  {% if page and page.is_homepage %}
+    <title>{{ config.site_name }} - Global River Gauge Data in Python</title>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
+{% block extrahead %}
+  {{ super() }}
+  {% if page %}
+    {% if page.meta and page.meta.robots %}
+      <meta name="robots" content="{{ page.meta.robots }}">
+    {% endif %}
+    {% set meta_description = (page.meta.description if page.meta and page.meta.description else config.site_description) %}
+    {% if page.is_homepage %}
+      {% set og_title = config.site_name ~ " - Global River Gauge Data in Python" %}
+    {% elif page.meta and page.meta.title %}
+      {% set og_title = page.meta.title ~ " - " ~ config.site_name %}
+    {% elif page.title %}
+      {% set og_title = (page.title | striptags) ~ " - " ~ config.site_name %}
+    {% else %}
+      {% set og_title = config.site_name %}
+    {% endif %}
+    {% set og_image = config.site_url ~ "assets/coverage-map.png" %}
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{ config.site_name }}">
+    <meta property="og:title" content="{{ og_title }}">
+    {% if meta_description %}
+      <meta property="og:description" content="{{ meta_description }}">
+    {% endif %}
+    {% if page.canonical_url %}
+      <meta property="og:url" content="{{ page.canonical_url }}">
+    {% endif %}
+    <meta property="og:image" content="{{ og_image }}">
+    <meta property="og:image:alt" content="World map of countries with RivRetrieve river gauging providers">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ og_title }}">
+    {% if meta_description %}
+      <meta name="twitter:description" content="{{ meta_description }}">
+    {% endif %}
+    <meta name="twitter:image" content="{{ og_image }}">
+    {% if page.meta and page.meta.json_ld_scripts %}
+      {% for script_json in page.meta.json_ld_scripts %}
+        <script type="application/ld+json">{{ script_json | safe }}</script>
+      {% endfor %}
+    {% endif %}
+  {% endif %}
+{% endblock %}

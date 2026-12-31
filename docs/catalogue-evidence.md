@@ -1,3 +1,7 @@
+---
+description: Machine-readable Croissant 1.0 JSON-LD catalogue evidence profile (Profile 3) and offline provenance resolution in RivRetrieve.
+---
+
 # Catalogue evidence
 
 ## Profile 3

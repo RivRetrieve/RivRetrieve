@@ -1,3 +1,7 @@
+---
+description: Developer setup, uv commands, testing, linting, documentation builds, and release publishing workflow for RivRetrieve.
+---
+
 # Development
 
 Start with an [agreed change](contributing.md). Read the repository's

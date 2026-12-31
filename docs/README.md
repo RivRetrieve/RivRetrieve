@@ -12,7 +12,7 @@
 
 ## Providers
 
-Provider pages explain their agencies and source-specific conditions:
+Browse the [provider overview](providers/index.md), or open an individual provider page for agency-specific conditions:
 
 - [Argentina: INA](providers/ar_ina.md)
 - [Argentina: SSRH (SNIH)](providers/ar_snih.md)

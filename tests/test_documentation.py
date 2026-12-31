@@ -74,6 +74,7 @@ PAGES = [
     "docs/examples/camels-us.md",
     "docs/request-policies.md",
     "docs/station-metadata.md",
+    "docs/map.md",
     "docs/catalogue-evidence.md",
     "docs/maintenance/evidence.md",
     "docs/catalogue-provenance.md",
