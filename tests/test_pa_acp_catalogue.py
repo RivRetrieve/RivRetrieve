@@ -1,0 +1,241 @@
+"""Source-independent station, series and packaged-catalogue tests for the Panama Canal Authority (``pa_acp``)."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
+from rivretrieve._internal.catalogues.native import RetrievedAt
+from rivretrieve._internal.issues import FatalContractError
+from rivretrieve._internal.primitives import ProviderId
+from rivretrieve._internal.source_series import EvidenceState
+
+CATALOGUE = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/pa_acp/catalogue"
+GAUGES = ["ALA", "BURA", "CAN", "CDL", "CHI", "CHR", "CNT", "CQA", "GRM", "GTC", "LMA", "PEL", "THE", "TIN"]
+RETRIEVED = RetrievedAt(datetime(2026, 12, 31, 12, 48, 52, tzinfo=UTC))
+STAGE = "Height of Gauge (River Stage)"
+
+
+def _location(identifier: str, **changes: object) -> dict[str, object]:
+    index = GAUGES.index(identifier) if identifier in GAUGES else 50
+    row: dict[str, object] = {
+        "LocationId": index + 1,
+        "LocationIdentifier": identifier,
+        "Location": f"Gauge {identifier}",
+        "LocType": "Hydrology Station",
+        "LocationFolder": "All Locations",
+        "LocX": -79.5 - index / 100,
+        "LocY": 9.0 + index / 100,
+    }
+    return row | changes
+
+
+def _locations() -> dict[str, object]:
+    rows = [_location(identifier) for identifier in GAUGES]
+    rows.append(_location("GAM"))
+    virtual = _location("CHCP-A")
+    del virtual["LocX"], virtual["LocY"]
+    rows.append(virtual)
+    return {"Data": rows, "Total": len(rows)}
+
+
+def _series(station: str, parameter: str, label: str, identifier: str) -> dict[str, object]:
+    return {
+        "LocationIdentifier": station,
+        "ParameterName": parameter,
+        "Id": identifier,
+        "DisplayText": f"{label}.{identifier}@{station}",
+        "StartTime": "2005-04-07T14:45:00",
+        "EndTime": "2026-10-20T12:18:00",
+        "Timezone": -5.0,
+    }
+
+
+def _series_lists() -> dict[str, list[dict[str, object]]]:
+    lists = {gauge: [_series(gauge, STAGE, "Stage", "Telemetria")] for gauge in GAUGES}
+    lists["CQA"] = [_series("CQA", STAGE, "Stage", "Telemetría_Bubbler 711")]
+    lists["PEL"] = [
+        _series("PEL", STAGE, "Stage", "Telemetria_Bubbler 4510"),
+        _series("PEL", STAGE, "Stage", "Telemetria_ Radar 4511"),
+        _series("PEL", STAGE, "Stage", "Field Visits"),
+    ]
+    lists["CDL"] += [
+        _series("CDL", "Discharge", "Discharge", identifier)
+        for identifier in ("CDL_Q", "Qmensual", "Qmax_mensual", "Qmin_anual", "Field Visits")
+    ]
+    lists["CDL"].append(_series("CDL", "Discharge Total", "Discharge Total", "Vertidos"))
+    lists["LMA"].append(_series("LMA", "Temperature of Water", "Water Temp", "LMA_2336"))
+    lists["LMA"].append(_series("LMA", "Precipitation", "Precipitation", "Telemetria"))
+    return lists
+
+
+def _yearbook() -> list[dict[str, str]]:
+    return [
+        {"LocationIdentifier": "ALA", "ID": "ALA", "Río o Lago o Mar": "Chagres", "Área de drenaje": "1030"},
+        {"LocationIdentifier": "CQA", "ID": "CQA", "Río o Lago o Mar": "Caño Quebrado", "Área de drenaje": "68.2"},
+        {"LocationIdentifier": "GRM", "ID": "INE", "Río o Lago o Mar": "Indio Este", "Área de drenaje": "80.4"},
+    ]
+
+
+def _native():
+    from rivretrieve._internal.providers.pa_acp.generate_catalogue import station_native_table
+
+    return station_native_table(_locations(), _yearbook(), retrieved_at=RETRIEVED)
+
+
+def test_native_table_holds_only_the_admitted_gauges_with_source_values_unchanged() -> None:
+    from rivretrieve._internal.providers.pa_acp.generate_catalogue import build_stations
+    from rivretrieve._internal.providers.pa_acp.origins import STATION_CATALOGUE_ORIGINS
+
+    native = _native()
+    assert native.data["LocationIdentifier"].to_list() == GAUGES
+    stations = build_stations(native)
+    enforce_catalogue_origins(ProviderId("pa_acp"), STATION_CATALOGUE_ORIGINS, native, stations)
+    gauge = stations.row(by_predicate=pl.col("station_id") == "BURA", named=True)
+    assert (gauge["longitude"], gauge["latitude"], gauge["crs"]) == (-79.51, 9.01, "EPSG:4326")
+
+
+def test_station_metadata_keeps_the_yearbook_separate_and_leaves_uncovered_gauges_empty() -> None:
+    from rivretrieve._internal.providers.pa_acp.generate_catalogue import build_stations
+    from rivretrieve._internal.providers.pa_acp.station_metadata import project_station_metadata
+
+    native = _native()
+    metadata, _ = project_station_metadata(native, build_stations(native))
+    rows = {row["station_id"]: row for row in metadata.iter_rows(named=True)}
+    assert rows["CQA"]["water_body_name"] == "Caño Quebrado"
+    assert rows["GRM"]["drainage_area_km2"] == 80.4
+    assert rows["ALA"]["drainage_area_km2"] == 1030.0
+    assert rows["GRM"]["source_scopes"] == ["anuario_2024", "aquarius_webportal"]
+    assert (rows["TIN"]["water_body_name"], rows["TIN"]["drainage_area_km2"]) == (None, None)
+    assert rows["TIN"]["source_scopes"] == ["aquarius_webportal"]
+    assert metadata["elevation_m"].null_count() == len(GAUGES)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda rows: [row for row in rows if row["LocationIdentifier"] != "TIN"], "TIN"),
+        (lambda rows: [*rows, _location("CHI")], "duplicate"),
+        (lambda rows: [{k: v for k, v in row.items() if k != "LocX"} for row in rows], "LocX"),
+    ],
+)
+def test_native_table_rejects_a_location_list_that_cannot_supply_every_gauge(change, message) -> None:
+    from rivretrieve._internal.providers.pa_acp.generate_catalogue import station_native_table
+
+    payload = _locations()
+    payload["Data"] = change(payload["Data"])
+    payload["Total"] = len(payload["Data"])
+    with pytest.raises(FatalContractError, match=message):
+        station_native_table(payload, _yearbook(), retrieved_at=RETRIEVED)
+
+
+def test_native_table_rejects_a_yearbook_row_for_a_gauge_outside_the_catalogue() -> None:
+    from rivretrieve._internal.providers.pa_acp.generate_catalogue import station_native_table
+
+    rows = [*_yearbook(), {"LocationIdentifier": "SRO", "Río o Lago o Mar": "Chagres", "Área de drenaje": "1"}]
+    with pytest.raises(FatalContractError, match="SRO"):
+        station_native_table(_locations(), rows, retrieved_at=RETRIEVED)
+
+
+def test_candidate_series_keep_exact_names_and_drop_out_of_scope_series() -> None:
+    from rivretrieve._internal.providers.pa_acp.series import candidate_series
+
+    series = candidate_series(_series_lists())
+    names = series["DisplayText"].to_list()
+    assert "Stage.Telemetría_Bubbler 711@CQA" in names
+    assert {"Stage.Telemetria_Bubbler 4510@PEL", "Stage.Telemetria_ Radar 4511@PEL"} <= set(names)
+    cdl = series.filter((pl.col("station_id") == "CDL") & (pl.col("product_id") == "discharge"))
+    assert cdl["DisplayText"].to_list() == ["Discharge.CDL_Q@CDL", "Discharge.Qmensual@CDL"]
+    assert not any("Field Visits" in name or "Precipitation" in name for name in names)
+    assert series.filter(pl.col("product_id") == "water_temperature")["station_id"].to_list() == ["LMA"]
+
+
+def test_candidate_series_rejects_a_list_belonging_to_another_station() -> None:
+    from rivretrieve._internal.providers.pa_acp.series import candidate_series
+
+    lists = _series_lists()
+    lists["ALA"] = lists["TIN"]
+    with pytest.raises(FatalContractError, match="ALA"):
+        candidate_series(lists)
+
+
+def test_series_state_only_the_quantity_and_claim_no_coverage() -> None:
+    from rivretrieve._internal.providers.pa_acp.generate_catalogue import build_station_products
+    from rivretrieve._internal.providers.pa_acp.series import candidate_series, catalogue_products, describe_series
+
+    series = candidate_series(_series_lists())
+    descriptions = describe_series(series).descriptions
+    assert len({item.identity.published_id for item in descriptions}) == series.height
+    facts = next(item for item in descriptions if item.identity.published_id == "Discharge.CDL_Q@CDL").facts[0]
+    assert facts.quantity.value == "discharge"
+    unestablished = ("source_unit", "frequency", "statistic", "temporal_support", "time_zone", "vertical_datum")
+    assert {getattr(facts, name).state for name in unestablished} == {EvidenceState.NOT_ESTABLISHED}
+
+    products = catalogue_products()
+    for column in ("unit", "frequency", "statistic", "period_type", "period_anchor"):
+        assert products[column].unique().to_list() == ["unknown"]
+    pairs = build_station_products(series, date(2026, 12, 31))
+    assert pairs["availability"].cast(pl.String).unique().to_list() == ["unknown"]
+    assert pairs["published_record_start_date"].null_count() == pairs.height
+    assert pairs["published_record_end_date"].null_count() == pairs.height
+
+
+def test_packaged_catalogue_matches_the_reviewed_stations_and_yearbook_details() -> None:
+    import rivretrieve as rr
+
+    selection = rr.find(provider="pa_acp")
+    assert sorted(location.station_id for location in selection.locations) == GAUGES
+    assert {location.crs for location in selection.locations} == {"EPSG:4326"}
+    # Read from the retained portal location list and from yearbook Table 16, not from the builder.
+    positions = {location.station_id: (location.longitude, location.latitude) for location in selection.locations}
+    assert positions["PEL"] == (-79.5611, 9.38)
+    assert positions["CAN"] == (-80.0625, 8.948889)
+    assert positions["THE"] == (-80.181155591, 9.001337037)
+
+    metadata = rr.metadata(selection)
+    assert dict(metadata.select("station_id", "station_name").iter_rows())["CAN"] == "Los Canones"
+    details = metadata.select("station_id", "water_body_name", "drainage_area_km2").sort("station_id").rows()
+    assert details == [
+        ("ALA", "Chagres", 1030.0),
+        ("BURA", None, None),
+        ("CAN", "Cirí Grande", 192.0),
+        ("CDL", "Pequení", 145.0),
+        ("CHI", "Chagres", 407.0),
+        ("CHR", "Trinidad", 171.0),
+        ("CNT", "Gatún", 119.0),
+        ("CQA", "Caño Quebrado", 68.2),
+        ("GRM", "Indio Este", 80.4),
+        ("GTC", None, None),
+        ("LMA", None, None),
+        ("PEL", "Boquerón", 90.6),
+        ("THE", None, None),
+        ("TIN", None, None),
+    ]
+    assert metadata["elevation_m"].null_count() == 14
+
+
+def test_packaged_series_and_terms_match_the_retained_source() -> None:
+    import rivretrieve as rr
+
+    series = pl.read_parquet(CATALOGUE / "source_series.parquet")
+    assert dict(series.group_by("product_id").len().iter_rows()) == {
+        "stage": 26,
+        "discharge": 36,
+        "water_temperature": 1,
+    }
+    names = set(series["identity_published_id"])
+    assert {"Stage.Telemetría_Bubbler 711@CQA", "Stage.Telemetria_ Radar 4511@PEL"} <= names
+    assert "Discharge.Qmax_mensual@CDL" not in names
+    assert "station_metadata.parquet" in {path.name for path in CATALOGUE.iterdir()}
+
+    descriptor = rr.describe("pa_acp")
+    assert "license" not in descriptor
+    assert "citation" not in descriptor
+    statements = [item for record in rr.provenance("pa_acp").header.source_records for item in record.statements]
+    assert [item.kind for item in statements] == ["terms"]
+    assert statements[0].exact_text.startswith("Copyright @ ACP 1998-2025 – La información, documentos,")
+    assert statements[0].exact_text.endswith("requiere autorización previa y expresa de la ACP.")
