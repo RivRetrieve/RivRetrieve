@@ -191,6 +191,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `lv_lvgmc` | live | none | 74 | 137 | 11 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
 | `no_nve` | live | `NVE_API_KEY` | 4902 | 14847 | 0 | 29271 |
+| `pa_acp` | catalogue-only | none | 14 | 0 | 23 | 0 |
 | `pe_senamhi` | live | none | 771 | 1170 | 10395 | 0 |
 | `pl_imgw` | bulk store | none | 1301 | 0 | 3903 | 0 |
 | `se_smhi` | live | none | 878 | 7 | 2005 | 0 |
@@ -625,6 +626,9 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `no_nve` | `water_temperature_daily_mean` | `degC` |
 | `no_nve` | `water_temperature_hourly_mean` | `degC` |
 | `no_nve` | `water_temperature_instantaneous` | `degC` |
+| `pa_acp` | `discharge` | `unknown` |
+| `pa_acp` | `stage` | `unknown` |
+| `pa_acp` | `water_temperature` | `unknown` |
 | `pe_senamhi` | `monthly_archive_n_niv_inst_00` | `m` |
 | `pe_senamhi` | `monthly_archive_n_niv_inst_10` | `m` |
 | `pe_senamhi` | `monthly_archive_n_nivelagua` | `m` |
