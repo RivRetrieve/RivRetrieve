@@ -44,7 +44,7 @@ _SCHEMA_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.frictionless_schemas
 
 @dataclass(frozen=True, slots=True)
 class ProductSpec:
-    """Verified Step 3 physical and CSV schema contract for one LfU SH product."""
+    """Verified physical and CSV schema contract for one LfU SH product."""
 
     product_id: Literal["abfluss", "wasserstand"]
     native_id: str
@@ -148,7 +148,7 @@ def placeholder_physical_facts(product_id: str) -> PhysicalFacts:
 
 @lru_cache(maxsize=16)
 def physical_facts(product_id: str, value_type: ValueType) -> PhysicalFacts:
-    """Build concrete Step 3 ``PhysicalFacts`` for one ``(product_id, valueType)`` stream."""
+    """Build concrete ``PhysicalFacts`` for one ``(product_id, valueType)`` stream."""
     spec = _require_spec(product_id)
     if value_type not in _VALUE_TYPE_SET:
         raise FatalContractError(f"Unsupported {PROVIDER_ID} valueType: {value_type!r}")
@@ -275,14 +275,10 @@ def parse_observation_csv(
     spec = _require_spec(product_id)
     if not payload or not payload.strip():
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} CSV for station {station_id} is empty")
-    try:
-        text = payload.decode("iso-8859-1", errors="strict")
-    except UnicodeDecodeError as exc:
-        raise UnsupportedSourceStructureError(
-            f"{PROVIDER_ID} {product_id} CSV for station {station_id} is not valid ISO-8859-1"
-        ) from exc
-
-    lines = [line.rstrip("\r") for line in text.splitlines() if line.strip()]
+    text = payload.decode("iso-8859-1")
+    lines = text.splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()
     if not lines:
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} CSV for station {station_id} is empty")
     header = lines[0]

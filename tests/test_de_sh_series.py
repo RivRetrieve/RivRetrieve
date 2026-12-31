@@ -143,12 +143,29 @@ def test_parse_mixed_ew_and_mw_stage_csv_separates_streams_and_preserves_null_sl
     assert ew.annotations.rows["measured"].to_list() == [True, False]
     assert ew.annotations.measurement_indices == (0, None)
 
-    # Combined AnnotationBundle merges both streams under one schema_id with global offsets
+    # Combined AnnotationBundle merges both streams under one schema_id with exact row alignment
+    from rivretrieve._internal.source_annotations import validate_bundle_for_result
+
     bundle = parsed.annotations
     assert list(bundle.observation_tables) == ["de_sh.wasserstand_observations"]
     merged = bundle.observation_tables["de_sh.wasserstand_observations"]
     assert merged.rows.height == 6
     assert sorted(idx for idx in merged.measurement_indices if idx is not None) == [0, 1, 2]
+    combined_frame = pl.concat(
+        [
+            stream.native_frame.with_columns(
+                pl.lit(stream.series.provider_id).alias("provider_id"),
+                pl.lit(stream.series.series_id).alias("series_id"),
+                pl.lit(stream.series.facts[0].facts_id).alias("facts_id"),
+            )
+            for stream in parsed.streams
+        ]
+    )
+    validate_bundle_for_result(
+        bundle,
+        combined_frame,
+        source_series=tuple(stream.series for stream in parsed.streams),
+    )
 
 
 def test_parse_discharge_preserves_zero_and_all_null_and_header_only_and_skips_placeholders() -> None:
@@ -204,6 +221,8 @@ def test_parse_discharge_preserves_zero_and_all_null_and_header_only_and_skips_p
     assert empty_parsed.annotations.is_empty
 
     # 3. All-"null" stream still emits concrete SourceSeries + unmeasured annotation slots
+    from rivretrieve._internal.source_annotations import validate_bundle_for_result
+
     all_null = parse_observation_csv(
         _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["1984-11-02 00:00:00;null;0;mw"]),
         station_id="114535",
@@ -215,22 +234,48 @@ def test_parse_discharge_preserves_zero_and_all_null_and_header_only_and_skips_p
     assert all_null.streams[0].annotations.rows.height == 1
     assert all_null.streams[0].annotations.rows["measured"].to_list() == [False]
     assert all_null.streams[0].annotations.measurement_indices == (None,)
+    validate_bundle_for_result(
+        all_null.annotations,
+        all_null.streams[0].native_frame.with_columns(
+            pl.lit(all_null.streams[0].series.provider_id).alias("provider_id"),
+            pl.lit(all_null.streams[0].series.series_id).alias("series_id"),
+            pl.lit(all_null.streams[0].series.facts[0].facts_id).alias("facts_id"),
+        ),
+        source_series=(all_null.streams[0].series,),
+    )
 
 
 @pytest.mark.parametrize(
     ("product_id", "raw", "match"),
     [
         ("abfluss", b"", "empty"),
+        ("abfluss", b"\xef\xbb\xbfZeit;abfluss;abfluss_status;valueType\n", "header"),
         ("abfluss", b"Zeit[MEZ];abfluss;abfluss_status;valueType\n", "header"),
         ("wasserstand", b"Zeit;wasserstand;wasserstand_status;valueType\n", "header"),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;1.0;0"]), "columns"),
+        (
+            "abfluss",
+            _csv_bytes(
+                "Zeit;abfluss;abfluss_status;valueType",
+                ["2020-01-01 00:00:00;1.0;0;mw", "", "2020-01-02 00:00:00;1.2;0;mw"],
+            ),
+            "columns",
+        ),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01;1.0;0;mw"]), "timestamp"),
+        (
+            "abfluss",
+            _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-02-30 00:00:00;1.0;0;mw"]),
+            "calendar timestamp",
+        ),
         (
             "abfluss",
             _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 01:00:00;1.0;0;mw"]),
             "00:00:00",
         ),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;NaN;0;mw"]), "numeric"),
+        ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;inf;0;mw"]), "numeric"),
+        ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;1,5;0;mw"]), "numeric"),
+        ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;;0;mw"]), "numeric"),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;abc;0;mw"]), "numeric"),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;1.0;2;mw"]), "status"),
         (
@@ -257,6 +302,14 @@ def test_parse_observation_csv_fails_closed_on_malformed_structure(
 
     with pytest.raises(UnsupportedSourceStructureError, match=match):
         parse_observation_csv(raw, station_id="114069", product_id=product_id)
+
+
+def test_unsupported_product_id_raises_fatal_contract_error() -> None:
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.providers.de_sh.series import parse_observation_csv
+
+    with pytest.raises(FatalContractError, match="Unsupported de_sh product_id"):
+        parse_observation_csv(b"Zeit;abfluss;abfluss_status;valueType\n", station_id="114069", product_id="unknown")
 
 
 @pytest.mark.recorded("maintenance/observations/de_sh/series")
