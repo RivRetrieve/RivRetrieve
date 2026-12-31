@@ -40,7 +40,14 @@ from rivretrieve._internal.request_planning import (
     failure_targets_for_consumers,
     merge_fetch_windows,
 )
-from rivretrieve._internal.source_series import OutcomeStatus, ParsedSeries, RetrievalOutcome, SourceSeries, stable_id
+from rivretrieve._internal.source_series import (
+    OutcomeStatus,
+    ParsedSeries,
+    RetrievalOutcome,
+    SourceSeries,
+    reuse_known_series,
+    stable_id,
+)
 from rivretrieve._internal.time_axis import TimeAxis
 from rivretrieve._internal.transport import HttpMethod, ReplaySafety, TransportRequest
 
@@ -65,7 +72,7 @@ from .parse import (
     window_from_payload,
 )
 from .plugin import PROVIDER_ID, SOCRATA_SERVICE_ID
-from .series import LIVE_EXPECTED_OPERATOR_CODE, parse_socrata_rows
+from .series import LIVE_EXPECTED_OPERATOR_CODE, parse_socrata_rows, source_series
 
 SOCRATA_BASE_URL = "https://www.dati.lombardia.it/resource"
 SERVICE_ID = SOCRATA_SERVICE_ID
@@ -74,6 +81,7 @@ DEFAULT_BATCH_SIZE = 25
 MAX_URL_LENGTH = 2000
 DEFAULT_PAGE_SIZE = 50_000
 WORST_CASE_ROWS_PER_SENSOR_DAY = 288
+_PAGE_CURSOR_PLACEHOLDER = "row-0000-0000~00000000-0000-0000-0000"
 
 ARCHIVE_SELECT_COLUMNS = ":id,idsensore,data,valore,stato"
 LIVE_SELECT_COLUMNS = ":id,idsensore,data,valore,stato,idoperatore"
@@ -216,6 +224,7 @@ class _LombardiaChainState:
     page_limit: int = DEFAULT_PAGE_SIZE
     observed_pairs: set[tuple[str, ProductId]] = field(default_factory=set)
     known_by_pair: dict[tuple[str, ProductId], dict[str, SourceSeries]] = field(default_factory=dict)
+    failed_pairs: dict[tuple[str, ProductId], str] = field(default_factory=dict)
 
 
 def _extract_request_param(payload: Payload, key: str) -> str:
@@ -281,18 +290,26 @@ def _step_chain(
         interpretations: dict[tuple[str, ProductId], ParsedSeries] = {}
         for need in consumers:
             pair = (need.station, need.product)
+            if pair in state_obj.failed_pairs:
+                interpretations[pair] = ParsedSeries(empty_rows_frame(), (), (), ())
+                continue
             pair_rows = partitioned.get(pair)
             if not pair_rows:
                 interpretations[pair] = ParsedSeries(empty_rows_frame(), (), (), ())
                 continue
             known_tuple = tuple(state_obj.known_by_pair[pair].values())
-            decoded = parse_socrata_rows(
-                pair_rows,
-                station_id=need.station,
-                product_id=str(need.product),
-                expected_sensor_id=sensor_by_pair[pair],
-                known_series=known_tuple,
-            )
+            try:
+                decoded = parse_socrata_rows(
+                    pair_rows,
+                    station_id=need.station,
+                    product_id=str(need.product),
+                    expected_sensor_id=sensor_by_pair[pair],
+                    known_series=known_tuple,
+                )
+            except UnsupportedSourceStructureError as error:
+                state_obj.failed_pairs[pair] = str(error)
+                interpretations[pair] = ParsedSeries(empty_rows_frame(), (), (), ())
+                continue
             series_def = decoded.series
             state_obj.observed_pairs.add(pair)
             state_obj.known_by_pair[pair][series_def.series_id] = series_def
@@ -334,7 +351,8 @@ def _step_chain(
                 raise UnsupportedSourceStructureError(
                     f"{PROVIDER_ID} Socrata full page has missing or unsafe :id cursor {raw_last_id!r}"
                 )
-            assert state_obj.view_id is not None
+            if state_obj.view_id is None:
+                raise FatalContractError(f"{PROVIDER_ID} pagination chain missing view_id")
             next_request = _build_socrata_request(
                 view_id=state_obj.view_id,
                 is_live=state_obj.is_live,
@@ -392,8 +410,42 @@ def _finalize_chain(
     all_series: dict[str, SourceSeries] = {}
     inventories = []
     outcomes = []
+    issues: list[Issue] = []
     for need in consumers:
         pair = (need.station, need.product)
+        failure_reason = state_obj.failed_pairs.get(pair)
+        if failure_reason is not None:
+            product_str = str(need.product)
+            known = tuple(state_obj.known_by_pair[pair].values())
+            definition = reuse_known_series(source_series(need.station, product_str), known)
+            all_series[definition.series_id] = definition
+            outcome = RetrievalOutcome(
+                outcome_id=stable_id(first_payload.acquisition_id, need.station, product_str, "failed", *calls),
+                series_id=definition.series_id,
+                station_id=need.station,
+                product_id=product_str,
+                window=chunk_window,
+                status=OutcomeStatus.FAILED,
+                facts_ids=tuple(f.facts_id for f in definition.facts),
+                reason=failure_reason,
+                retrieved_at=retrieved_at,
+                calls=calls,
+            )
+            outcomes.append(outcome)
+            issues.append(
+                Issue(
+                    severity="error",
+                    code="source.unsupported_structure",
+                    message=failure_reason,
+                    details={
+                        "station_id": need.station,
+                        "product_id": product_str,
+                        "outcome_id": outcome.outcome_id,
+                    },
+                    provider_id=PROVIDER_ID,
+                )
+            )
+            continue
         observed = pair in state_obj.observed_pairs
         known = tuple(state_obj.known_by_pair[pair].values())
         definition, inventory, pair_outcomes = build_consumer_settlement(
@@ -415,6 +467,8 @@ def _finalize_chain(
         series=tuple(all_series.values()),
         inventories=tuple(inventories),
         outcomes=tuple(outcomes),
+        issues=tuple(issues),
+        sanitize_pairs=frozenset(state_obj.failed_pairs),
     )
 
 
@@ -580,6 +634,7 @@ class ItLombardiaRequestPlanner:
                     view_id=_view_id,
                     is_live=_is_live,
                     base_where=where,
+                    after_id=_PAGE_CURSOR_PLACEHOLDER,
                     page_size=_page_limit,
                 )
                 return _estimate_url_length(req)

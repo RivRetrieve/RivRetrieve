@@ -142,8 +142,8 @@ def build_consumer_settlement(
         product_ids=(product_str,),
     )
     evidence = tuple(f"source-call:{call_id}" for call_id in calls) if calls else (f"source-call:{acquisition_id}",)
-    members = (definition.series_id,) if observed else ()
-    member_facts = ((definition.series_id, tuple(f.facts_id for f in definition.facts)),) if observed else ()
+    members = (definition.series_id,)
+    member_facts = ((definition.series_id, tuple(f.facts_id for f in definition.facts)),)
     inventory = InventorySnapshot(
         snapshot_id=stable_id(acquisition_id, station, product_str, "inventory", *calls),
         scope=inventory_scope,

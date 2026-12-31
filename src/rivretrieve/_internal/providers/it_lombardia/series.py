@@ -397,7 +397,12 @@ def _parse_optional_float(raw: object, *, row_index: int, product_id: str) -> fl
             f"{PROVIDER_ID} {product_id} row {row_index} unexpected boolean 'valore': {raw!r}"
         )
     if isinstance(raw, (int, float)):
-        numeric = float(raw)
+        try:
+            numeric = float(raw)
+        except OverflowError as exc:
+            raise UnsupportedSourceStructureError(
+                f"{PROVIDER_ID} {product_id} row {row_index} out-of-range 'valore': {raw!r}"
+            ) from exc
     elif isinstance(raw, str):
         text = raw.strip()
         if not text:
@@ -541,7 +546,8 @@ def parse_socrata_rows(
         slot_stato.append(stato)
         slot_operator.append(operator)
         if is_measured:
-            assert value_out is not None
+            if value_out is None:
+                raise FatalContractError(f"{PROVIDER_ID} {spec.product_id} measured row missing numeric value")
             slot_indices.append(len(meas_times))
             meas_times.append(obs_time)
             meas_values.append(value_out)

@@ -24,7 +24,6 @@ from rivretrieve._internal.catalogues.artifact import packaged_catalogue_artifac
 from rivretrieve._internal.catalogues.inputs import (
     read_original_recording,
     read_selection_document,
-    selected_supporting_inputs_from_captures,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
 from rivretrieve._internal.catalogues.schemas import (
@@ -52,7 +51,6 @@ __all__ = [
     "main",
     "read_catalogue_sources",
     "read_native_sources",
-    "selected_supporting_inputs",
     "station_native_table",
 ]
 
@@ -173,7 +171,10 @@ def _required_float(row: Mapping[str, object], field: str, *, context: str) -> f
     if isinstance(raw, bool) or raw is None:
         raise FatalContractError(f"{PROVIDER_ID} {context} requires finite numeric {field!r}, got {raw!r}")
     if isinstance(raw, (int, float)):
-        numeric = float(raw)
+        try:
+            numeric = float(raw)
+        except OverflowError as exc:
+            raise FatalContractError(f"{PROVIDER_ID} {context} out-of-range {field!r}: {raw!r}") from exc
     elif isinstance(raw, str) and raw.strip():
         try:
             numeric = float(raw.strip())
@@ -202,7 +203,12 @@ def _verify_geojson_point(row: Mapping[str, object], *, latitude: float, longitu
         or not isinstance(c1, (int, float))
     ):
         raise FatalContractError(f"{PROVIDER_ID} {context} non-numeric GeoJSON 'location': {location!r}")
-    if abs(float(c0) - longitude) > 1e-6 or abs(float(c1) - latitude) > 1e-6:
+    try:
+        lon_val = float(c0)
+        lat_val = float(c1)
+    except OverflowError as exc:
+        raise FatalContractError(f"{PROVIDER_ID} {context} out-of-range GeoJSON 'location': {location!r}") from exc
+    if abs(lon_val - longitude) > 1e-6 or abs(lat_val - latitude) > 1e-6:
         raise FatalContractError(
             f"{PROVIDER_ID} {context} location.coordinates {coords!r} disagree with (lng={longitude}, lat={latitude})"
         )
@@ -572,16 +578,6 @@ def read_catalogue_sources(
     verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(cast("str", selection["checked_on"]))
     return ItLombardiaCatalogueSources(native_table=native, provenance=provenance, checked_on=checked_on)
-
-
-def selected_supporting_inputs(
-    provenance: AcquisitionProvenance, selection: dict[str, object]
-) -> dict[str, tuple[str, ...]]:
-    """Associate selected ``it_lombardia`` acquisition receipts with the facts of their original bodies."""
-    return selected_supporting_inputs_from_captures(
-        provenance,
-        cast("list[dict[str, object]]", selection["captures"]),
-    )
 
 
 def main(argv: list[str] | None = None) -> int:

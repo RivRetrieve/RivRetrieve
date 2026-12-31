@@ -16,7 +16,6 @@ from rivretrieve._internal.request_policy import (
     QuotaAccountingKind,
     QuotaDimension,
     QuotaRule,
-    RateLimitFeedbackSpec,
 )
 
 PROVIDER_ID: Final[ProviderId] = ProviderId("it_lombardia")
@@ -91,18 +90,6 @@ _SOCRATA_POLICY = PublisherServicePolicy(
             ),
             evidence=("https://dev.socrata.com/docs/app-tokens.html",),
             auth_tier=AuthTier.KEYED,
-        ),
-    ),
-    rate_limit_feedback=RateLimitFeedbackSpec(
-        limit_header=None,
-        remaining_header=None,
-        reset_header=None,
-        retry_after_header="Retry-After",
-        auth_tiers=(AuthTier.KEYED, AuthTier.ANONYMOUS),
-        reset_timing_known=False,
-        notes=(
-            "dati.lombardia.it Socrata SODA 2.1 responses emit X-SODA2-* headers and no "
-            "X-RateLimit-* headers; HTTP 429 Retry-After headers are respected when present."
         ),
     ),
     recommendations=OperatingRecommendation(

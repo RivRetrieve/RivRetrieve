@@ -168,7 +168,7 @@ def test_public_fetch_validated_multidecade_annotations_and_cache_reuse(
     cache_dir = tmp_path / "cache"
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(cache_dir))
 
-    # Station 818 (Cremona): stage sensor 8112, discharge sensor 10797.
+    # Station 818 (Gera Lario Fuentes): stage sensor 8112, discharge sensor 10797.
     def _handler(request: TransportRequest, _n: int) -> TransportResponse:
         url = request.url
         where = str((request.params or {}).get("$where", ""))
@@ -292,7 +292,7 @@ def test_public_fetch_live_cross_product_batching_sentinels_and_annotations(
 ) -> None:
     monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
 
-    # Station 871 (Pavia Ponte Coperto): stage sensor 8383, discharge sensor 10805.
+    # Station 871 (Olginate S.Maria Lavello): stage sensor 8383, discharge sensor 10805.
     live_rows = [
         # Genuine negative stage (-999 cm = -9.99 m) under VA is retained on stage_live.
         {
@@ -553,3 +553,97 @@ def test_public_fetch_keyset_pagination_empty_windows_and_failure_isolation(
     assert cyc_status["916"] is OutcomeStatus.SUCCESS
     assert cyc_status["887"] is OutcomeStatus.UNRESOLVED
     assert any(issue.code == "source.acquisition_incomplete" for issue in cyc_res.issues)
+
+
+def test_public_fetch_empty_window_hits_cache_reuse_with_zero_http_calls(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(cache_dir))
+
+    first_stub = _StubHttpClient(lambda req, _n: _json_response(req, []))
+    monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: first_stub)
+
+    sel = rr.find(provider="it_lombardia", station="916", variant="stage_validated")
+    first = rr.fetch(sel, start="2024-02-01", end="2024-02-01", cache="reuse")
+    assert first.data.is_empty()
+    assert [o.status for o in first.outcomes] == [OutcomeStatus.EMPTY]
+    assert len(first_stub.requests) == 1
+
+    inspect_integrity(StoreRoot(cache_dir / "it_lombardia" / "store"), ProviderId("it_lombardia"))
+
+    offline_stub = _StubHttpClient(lambda req, _n: AssertionError(f"Expected empty-window cache hit: {req}"))
+    monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: offline_stub)
+    second = rr.fetch(sel, start="2024-02-01", end="2024-02-01", cache="reuse")
+    assert len(offline_stub.requests) == 0
+    assert second.data.is_empty()
+    assert [o.status for o in second.outcomes] == [OutcomeStatus.EMPTY]
+
+
+def test_public_fetch_live_batch_isolates_malformed_station_across_pages(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
+
+    # Stations 916 (stage sensor 8394) and 887 (stage sensor 8158) pack into one batched 647i-nhxk
+    # chain when page_size=1000 (row_budget=800 >= 2 * 288). Page 1 is full (1000 rows) and valid
+    # for both; page 2 contains an undocumented live stato code for 887 only.
+    page1 = [
+        {
+            ":id": f"row-{idx:04d}",
+            "idsensore": "8394" if idx % 2 == 0 else "8158",
+            "data": f"2026-12-29T{(idx // 60) % 24:02d}:{idx % 60:02d}:00.000",
+            "valore": "100" if idx % 2 == 0 else "200",
+            "stato": "VA",
+            "idoperatore": "1",
+        }
+        for idx in range(1000)
+    ]
+    page2 = [
+        {
+            ":id": "row-1000",
+            "idsensore": "8394",
+            "data": "2026-12-29T23:50:00.000",
+            "valore": "110",
+            "stato": "VA",
+            "idoperatore": "1",
+        },
+        {
+            ":id": "row-1001",
+            "idsensore": "8158",
+            "data": "2026-12-29T23:50:00.000",
+            "valore": "210",
+            "stato": "ZZ",
+            "idoperatore": "1",
+        },
+    ]
+
+    def _handler(request: TransportRequest, _n: int) -> TransportResponse:
+        where = str((request.params or {}).get("$where", ""))
+        assert "'8158'" in where and "'8394'" in where
+        return _json_response(request, page2 if ":id > 'row-0999'" in where else page1)
+
+    stub = _StubHttpClient(_handler)
+    monkeypatch.setattr(discovery, "HttpClient", lambda *args, **kwargs: stub)
+
+    sel = rr.pick(rr.find(provider="it_lombardia", variant="stage_live"), station=["916", "887"])
+    res = rr.fetch(
+        sel,
+        start="2026-12-29",
+        end="2026-12-29",
+        cache="bypass",
+        policy=RequestPolicy(services={"it_lombardia.socrata": ServicePolicyOverride(batch_size=25, page_size=1000)}),
+        on_issue="ignore",
+    )
+
+    assert len(stub.requests) == 2
+    assert res.data["station_id"].unique().to_list() == ["916"]
+    assert res.data.height == 501
+    assert res.data.sort("time")["value"][-1] == pytest.approx(1.1)
+    outcomes_by_station = {sid: [o.status for o in res.outcomes if o.station_id == sid] for sid in ("916", "887")}
+    assert outcomes_by_station["916"]
+    assert all(status is OutcomeStatus.SUCCESS for status in outcomes_by_station["916"])
+    assert outcomes_by_station["887"] == [OutcomeStatus.FAILED]
+    assert any(issue.code == "source.unsupported_structure" for issue in res.issues)

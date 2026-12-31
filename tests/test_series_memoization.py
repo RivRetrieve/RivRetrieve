@@ -153,6 +153,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.es_cedex import series as es_cedex_series
     from rivretrieve._internal.providers.it_arpae import series as it_arpae_series
     from rivretrieve._internal.providers.it_bolzano import series as it_bolzano_series
+    from rivretrieve._internal.providers.it_lombardia import series as it_lombardia_series
     from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
     from rivretrieve._internal.providers.it_sir import series as it_sir_series
     from rivretrieve._internal.providers.lv_lvgmc import series as lv_lvgmc_series
@@ -239,6 +240,17 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
 
     pie_spec = next(iter(it_piemonte_series.SPECS_BY_PRODUCT_ID.values()))
     assert it_piemonte_series.product_physical_facts(pie_spec) is it_piemonte_series.product_physical_facts(pie_spec)
+
+    assert it_lombardia_series.product_facts("discharge_validated") is it_lombardia_series.product_facts(
+        "discharge_validated"
+    )
+    assert it_lombardia_series.product_identity("discharge_validated") is it_lombardia_series.product_identity(
+        "discharge_validated"
+    )
+    lom_a = it_lombardia_series.source_series("871", "discharge_validated")
+    lom_b = it_lombardia_series.source_series("826", "discharge_validated")
+    assert lom_a.facts[0] is lom_b.facts[0]
+    assert lom_a.identity is lom_b.identity
 
     assert it_sir_series.product_facts("discharge_daily") is it_sir_series.product_facts("discharge_daily")
     assert it_sir_series.product_identity("discharge_daily") is it_sir_series.product_identity("discharge_daily")

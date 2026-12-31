@@ -702,7 +702,8 @@ def test_live_empty_retention_bad_cursor_bad_operator_and_http_400_failures() ->
         default_service_id=SOCRATA_SERVICE_ID,
     )
     assert any(i.code == "source.unsupported_structure" for i in bad_op_acq.issues)
-    assert any(o.status is OutcomeStatus.UNRESOLVED for o in bad_op_acq.outcomes)
+    assert any(o.status is OutcomeStatus.FAILED for o in bad_op_acq.outcomes)
+    assert all(interp.parsed.rows.is_empty() for interp in bad_op_acq.interpretations)
 
     # 4. Malformed SoQL HTTP 400 fails non-retryably on a single attempt.
     attempts = 0
@@ -750,7 +751,8 @@ def test_live_empty_retention_bad_cursor_bad_operator_and_http_400_failures() ->
         default_service_id=SOCRATA_SERVICE_ID,
     )
     assert any(i.code == "source.unsupported_structure" for i in bad_stato_acq.issues)
-    assert any(o.status is OutcomeStatus.UNRESOLVED for o in bad_stato_acq.outcomes)
+    assert any(o.status is OutcomeStatus.FAILED for o in bad_stato_acq.outcomes)
+    assert all(interp.parsed.rows.is_empty() for interp in bad_stato_acq.interpretations)
 
 
 def test_batched_multipage_split_midchain_sanitization_and_url_length_cap() -> None:
@@ -868,3 +870,7 @@ def test_batched_multipage_split_midchain_sanitization_and_url_length_cap() -> N
     for req in url_plan.requests:
         full_url = f"{req.request.url}?{urlencode(req.request.params or {})}"
         assert len(full_url) <= MAX_URL_LENGTH
+        base_where = (req.request.params or {})["$where"]
+        page2_params = {**(req.request.params or {}), "$where": f"({base_where}) AND :id > 'row-0000-0000~0000'"}
+        page2_url = f"{req.request.url}?{urlencode(page2_params)}"
+        assert len(page2_url) <= MAX_URL_LENGTH
