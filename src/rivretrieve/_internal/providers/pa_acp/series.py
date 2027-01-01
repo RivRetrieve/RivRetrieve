@@ -70,7 +70,6 @@ class ProductSpec:
     statistic: str | None = None
     temporal_support: str | None = None
     day_definition: str | None = None
-    timestamp_anchor: str | None = None
 
 
 MONTHLY_PROVISIONAL = ProductSpec("discharge", "Discharge", "discharge", "discharge")
@@ -81,7 +80,6 @@ DISCHARGE_SUBDAILY = ProductSpec(
     "discharge",
     source_unit="ft^3/s",
     normalized_unit="ft3/s",
-    timestamp_anchor="measurement_time",
 )
 DISCHARGE_DAILY = ProductSpec(
     "discharge_daily_mean",
@@ -125,11 +123,16 @@ def _series_label(display_text: str) -> str:
     return display_text.split(".", 1)[1].rsplit("@", 1)[0]
 
 
-def _product(station_id: str, parameter: str, display_text: str) -> ProductSpec:
+def _is_current_discharge(display_text: str) -> bool:
+    """Whether this is ACP's ``<station>_Q`` series, such as ``Discharge.CAN_Q@CAN``."""
+    return _series_label(display_text) == f"{display_text.rsplit('@', 1)[1]}_Q"
+
+
+def _product(parameter: str, display_text: str) -> ProductSpec:
     if parameter != DISCHARGE_SUBDAILY.parameter_name:
         return STAGE if parameter == STAGE.parameter_name else WATER_TEMPERATURE
     label = _series_label(display_text)
-    if label == f"{station_id}_Q" or label in _SUBDAILY_IDENTIFIERS:
+    if _is_current_discharge(display_text) or label in _SUBDAILY_IDENTIFIERS:
         return DISCHARGE_SUBDAILY
     if label in _DAILY_ANCHORS:
         return DISCHARGE_DAILY
@@ -161,7 +164,7 @@ def listed_series(series_lists: Mapping[str, Sequence[Mapping[str, Any]]]) -> pl
             rows.append(
                 {
                     "station_id": station_id,
-                    "product_id": _product(station_id, parameter, display_text).product_id,
+                    "product_id": _product(parameter, display_text).product_id,
                     "ParameterName": parameter,
                     "DisplayText": display_text,
                 }
@@ -199,9 +202,12 @@ def physical_facts(spec: ProductSpec, display_text: str | None = None) -> Physic
     exported = spec.source_unit is not None
     unit_known = exported and display_text not in UNIT_CONFLICT_SERIES
     daily = (DAILY_YEARBOOK_FACT, DAILY_EXPORT_FACT)
-    anchor = _fact(spec.timestamp_anchor, EXPORT_FACT)
+    anchor = EvidenceFact()
     if spec is DISCHARGE_DAILY and display_text is not None:
         anchor = _fact(_DAILY_ANCHORS[_series_label(display_text)], *daily)
+    elif spec is DISCHARGE_SUBDAILY and display_text is not None and _is_current_discharge(display_text):
+        # The Q15min series can repeat an earlier reading on a regular grid, so their labels stay unexplained.
+        anchor = _fact("measurement_time", EXPORT_FACT)
     # No label time is stated for daily means: gap rows at 23:59:59 and 00:00:01 would contradict it.
     facts = PhysicalFacts(
         facts_id="unidentified",
@@ -219,12 +225,11 @@ def physical_facts(spec: ProductSpec, display_text: str | None = None) -> Physic
     return facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
 
 
-def series_variant(station_id: str, product_id: str, display_text: str) -> str:
+def series_variant(product_id: str, display_text: str) -> str:
     """Return the selector: shared across gauges for reviewed discharge, ACP's own name otherwise."""
     if product_id == MONTHLY_PROVISIONAL.product_id:
         return display_text
-    label = _series_label(display_text)
-    return "Q" if label == f"{station_id}_Q" else label
+    return "Q" if _is_current_discharge(display_text) else _series_label(display_text)
 
 
 def describe_series(series: pl.DataFrame) -> SourceDescriptions:
@@ -242,7 +247,7 @@ def describe_series(series: pl.DataFrame) -> SourceDescriptions:
                     origin="catalogue",
                     evidence=(f"catalogue:{PROVIDER_ID}:{LISTING_FACT}",),
                 ),
-                variant=series_variant(row["station_id"], row["product_id"], row["DisplayText"]),
+                variant=series_variant(row["product_id"], row["DisplayText"]),
                 facts=(physical_facts(_SPEC_BY_PRODUCT[row["product_id"]], row["DisplayText"]),),
             )
             for row in series.iter_rows(named=True)

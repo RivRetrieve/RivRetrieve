@@ -194,6 +194,7 @@ def _facts(name: str):
 
     lists = _series_lists()
     lists["CHR"].append(_series("CHR", "Discharge", "Discharge", "QPD"))
+    lists["CDL"].append(_series("CDL", "Discharge", "Discharge", "Q15min"))
     lists["GTC"] = [_series("GTC", STAGE, "Stage", "Telemetria_BUBBLER AMAZON 4110")]
     described = {item.identity.published_id: item for item in describe_series(listed_series(lists)).descriptions}
     (facts,) = described[name].facts
@@ -224,6 +225,14 @@ def test_subdaily_series_share_a_selector_and_leave_interval_and_statistic_unkno
     assert (facts.source_unit.value, facts.timestamp_anchor.value) == ("ft^3/s", "measurement_time")
     for name in ("frequency", "statistic", "temporal_support"):
         assert getattr(facts, name).state is EvidenceState.NOT_ESTABLISHED
+
+
+def test_older_15_minute_series_do_not_claim_that_labels_mark_the_reading() -> None:
+    # ACP's 2021 exports show Q15min@CDL repeating an earlier reading on a regular grid.
+    variant, facts = _facts("Discharge.Q15min@CDL")
+    assert variant == "Q15min"
+    assert facts.source_unit.value == "ft^3/s"
+    assert facts.timestamp_anchor.state is EvidenceState.NOT_ESTABLISHED
 
 
 def test_stage_keeps_its_sensor_name_and_an_unknown_datum() -> None:
@@ -263,7 +272,7 @@ def test_products_state_shared_facts_and_station_products_claim_no_coverage() ->
         "discharge": ("unknown",) * 5,
         # Qdiario and QPD label opposite ends of the day, so the product states no anchor.
         "discharge_daily_mean": ("m3/s", "P1D", "mean", "interval", "unknown"),
-        "discharge_subdaily": ("m3/s", "unknown", "unknown", "unknown", "measurement_time"),
+        "discharge_subdaily": ("m3/s", "unknown", "unknown", "unknown", "unknown"),
         "stage": ("m", "unknown", "unknown", "unknown", "unknown"),
         "water_temperature": ("degC", "unknown", "unknown", "unknown", "unknown"),
     }
