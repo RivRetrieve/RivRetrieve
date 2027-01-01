@@ -116,7 +116,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
         "no_nve": (44_118, 0, 0),
-        "pa_acp": (23, 0, 0),
+        "pa_acp": (34, 0, 0),
         "pe_senamhi": (11_565, 0, 0),
         "pl_imgw": (3_903, 0, 0),
         "se_smhi": (2_012, 0, 0),
