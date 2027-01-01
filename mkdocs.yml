@@ -127,10 +127,12 @@ nav:
       - France (HydroPortail): providers/fr_hydroportail.md
       - Germany (Baden-Württemberg, LUBW UDO 4.0): providers/de_bw.md
       - Germany (Bavaria, LfU GKD Bayern): providers/de_bayern.md
+      - Germany (Berlin, Wasserportal Berlin): providers/de_berlin.md
       - Germany (BfG / LAWA NIWIS): providers/de_niwis.md
       - Germany (North Rhine-Westphalia, LANUK NRW): providers/de_nrw.md
       - Germany (PEGELONLINE): providers/de_pegelonline.md
       - Germany (Rhineland-Palatinate, LfU RLP): providers/de_rlp.md
+      - Germany (Schleswig-Holstein, LfU SH): providers/de_sh.md
       - Iceland (IMO): providers/is_imo.md
       - Ireland (OPW): providers/ie_opw.md
       - Israel (Water Authority): providers/il_iwa.md

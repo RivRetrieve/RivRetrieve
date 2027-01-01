@@ -339,6 +339,33 @@ assert de_rlp_burgen["elevation_m"] == 88977.0
 assert de_rlp_burgen["elevation_datum"] == "DHHN2016"
 assert de_rlp_burgen["pnp"] == "88977(DHHN2016)"
 
+de_sh_active = rr.metadata(rr.find(provider="de_sh", station="114069"), extra=True).row(0, named=True)
+assert de_sh_active["station_name"] == "Treia"
+assert de_sh_active["water_body_name"] == "Treene"
+assert de_sh_active["drainage_area_km2"] == 480.72
+assert de_sh_active["elevation_m"] is None
+assert de_sh_active["elevation_datum"] is None
+assert de_sh_active["betriebsstatus"] == "in Betrieb"
+assert de_sh_active["contact_name"] == "LKN, Husum"
+assert de_sh_active["gewaesserfolge"] == "Eider, Nordsee"
+assert de_sh_active["stillgelegtAm"] is None
+assert de_sh_active["pnp"] == -4.99
+assert str(de_sh_active["pnp_gueltig_ab"]) == "2018-01-01"
+assert de_sh_active["source_scopes"] == ["ckan_lfu", "llur_stammdaten"]
+de_sh_retired = rr.metadata(rr.find(provider="de_sh", station="114396"), extra=True).row(0, named=True)
+assert de_sh_retired["betriebsstatus"] == "stillgelegt"
+assert str(de_sh_retired["stillgelegtAm"]) == "1997-10-31"
+assert abs(de_sh_retired["pnp"] - 25.653999) < 1e-6
+de_sh_null_island = rr.find(provider="de_sh", station="114511")
+assert de_sh_null_island.locations[0].latitude is None
+assert de_sh_null_island.locations[0].longitude is None
+de_sh_null_meta = rr.metadata(de_sh_null_island, extra=True).row(0, named=True)
+assert de_sh_null_meta["station_name"] == "Bottschlotter See"
+assert de_sh_null_meta["drainage_area_km2"] is None
+assert de_sh_null_meta["pnp"] is None
+assert de_sh_null_meta["pnp_gueltig_ab"] is None
+assert de_sh_null_meta["source_scopes"] == ["ckan_lfu"]
+
 it_sir_auto = rr.metadata(rr.find(provider="it_sir", station="TOS01004659"), extra=True).row(0, named=True)
 assert it_sir_auto["station_name"] == "Nave di Rosano"
 assert it_sir_auto["water_body_name"] == "Arno"
@@ -397,6 +424,20 @@ assert de_bw_summary["water_body_name"] == "Donau"
 assert de_bw_summary["drainage_area_km2"] is None
 assert de_bw_summary["elevation_m"] is None
 assert de_bw_summary["elevation_datum"] is None
+
+de_berlin_stage = rr.metadata(rr.find(provider="de_berlin", station="5827700"), extra=True).row(0, named=True)
+assert de_berlin_stage["station_name"] == "Sophienwerder"
+assert de_berlin_stage["water_body_name"] == "Spree"
+assert de_berlin_stage["drainage_area_km2"] is None
+assert de_berlin_stage["elevation_m"] == 28.0
+assert de_berlin_stage["elevation_datum"] == "NHN"
+assert de_berlin_stage["Betreiber"] == "Land Berlin"
+assert de_berlin_stage["Flusskilometer"] == 0.6
+de_berlin_owq = rr.metadata(rr.find(provider="de_berlin", station="141"), extra=True).row(0, named=True)
+assert de_berlin_owq["station_name"] == "MS Mühlendammschleuse"
+assert de_berlin_owq["elevation_m"] is None
+assert de_berlin_owq["elevation_datum"] is None
+assert de_berlin_owq["Messstellenstatus"] == "Inaktiv"
 
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=core_schema))

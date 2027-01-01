@@ -146,10 +146,12 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.br_ana import series as br_ana_series
     from rivretrieve._internal.providers.ch_foen import official_series as ch_foen_series
     from rivretrieve._internal.providers.co_ideam import series as co_ideam_series
+    from rivretrieve._internal.providers.de_berlin import series as de_berlin_series
     from rivretrieve._internal.providers.de_bw import series as de_bw_series
     from rivretrieve._internal.providers.de_nrw import series as de_nrw_series
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
     from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
+    from rivretrieve._internal.providers.de_sh import series as de_sh_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
     from rivretrieve._internal.providers.es_aca import series as es_aca_series
     from rivretrieve._internal.providers.es_cedex import series as es_cedex_series
@@ -216,6 +218,18 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     co_etiqueta = next(iter(co_ideam_series.SPECS_BY_ETIQUETA))
     assert co_ideam_series.series_physical_facts(co_etiqueta) is co_ideam_series.series_physical_facts(co_etiqueta)
 
+    for berlin_spec in de_berlin_series.PRODUCT_SPECS:
+        assert de_berlin_series.physical_facts(berlin_spec.product_id) is de_berlin_series.physical_facts(
+            berlin_spec.product_id
+        )
+        assert de_berlin_series.product_identity(berlin_spec.product_id) is de_berlin_series.product_identity(
+            berlin_spec.product_id
+        )
+    berlin_a = de_berlin_series.resolve_source_series("5827700", "discharge_daily_mean")
+    berlin_b = de_berlin_series.resolve_source_series("5803200", "discharge_daily_mean")
+    assert berlin_a.facts[0] is berlin_b.facts[0]
+    assert berlin_a.identity is berlin_b.identity
+
     for bw_spec in de_bw_series.SERIES_SPECS:
         assert de_bw_series.product_facts(bw_spec.product_id) is de_bw_series.product_facts(bw_spec.product_id)
         assert de_bw_series.product_identity(bw_spec.product_id) is de_bw_series.product_identity(bw_spec.product_id)
@@ -245,6 +259,15 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     assert de_rlp_series.physical_facts(rlp_spec, pnp_datum="DHHN2016") is (
         de_rlp_series.physical_facts(rlp_spec, pnp_datum="DHHN2016")
     )
+
+    assert de_sh_series.placeholder_physical_facts("abfluss") is de_sh_series.placeholder_physical_facts("abfluss")
+    assert de_sh_series.placeholder_identity("abfluss") is de_sh_series.placeholder_identity("abfluss")
+    assert de_sh_series.physical_facts("wasserstand", "mw") is de_sh_series.physical_facts("wasserstand", "mw")
+    assert de_sh_series.series_identity("wasserstand", "mw") is de_sh_series.series_identity("wasserstand", "mw")
+    sh_a = de_sh_series.source_series("114069", "abfluss", "mw")
+    sh_b = de_sh_series.source_series("114200", "abfluss", "mw")
+    assert sh_a.facts[0] is sh_b.facts[0]
+    assert sh_a.identity is sh_b.identity
 
     assert dk_vanda_series.stage_identity("result") is dk_vanda_series.stage_identity("result")
     assert dk_vanda_series.stage_facts("result") is dk_vanda_series.stage_facts("result")

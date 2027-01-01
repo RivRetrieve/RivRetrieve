@@ -95,11 +95,13 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "co_ideam": (27_440, 0, 0),
         "cz_chmi": (4_155, 0, 0),
         "de_bayern": (7_116, 0, 0),
+        "de_berlin": (918, 0, 0),
         "de_bw": (1_020, 0, 0),
         "de_niwis": (790, 0, 0),
         "de_nrw": (502, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
+        "de_sh": (735, 0, 0),
         "dk_vanda": (4_695, 0, 0),
         "ee_est": (1_080, 0, 0),
         "es_aca": (310, 310, 310),
@@ -193,6 +195,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Namensnennung 4.0 International (CC BY 4.0)",
             "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
         ),
+        "de_berlin": (
+            "dl-de/by-2-0",
+            "Wasserportal Berlin / [Titel des Datensatzes/ Nummer der Messstelle]",
+        ),
         "de_bw": (
             None,
             'Bei der Weiterverwendung der Daten ist an geeigneter Stelle wie folgt auf die LUBW hinzuweisen: „Grundlage: Daten aus dem Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg".',
@@ -204,6 +210,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             None,
         ),
         "de_rlp": ("CC BY 4.0", None),
+        "de_sh": (None, None),
         "dk_vanda": (
             "http://publications.europa.eu/resource/authority/licence/CC0",
             "Danmarks Miljøportal",

@@ -170,11 +170,13 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `co_ideam` | live | none | 1372 | 19690 | 0 | 7750 |
 | `cz_chmi` | live | none | 831 | 0 | 4155 | 0 |
 | `de_bayern` | live | none | 593 | 4940 | 2176 | 0 |
+| `de_berlin` | live | none | 118 | 0 | 918 | 0 |
 | `de_bw` | live | none | 255 | 490 | 530 | 0 |
 | `de_niwis` | live | none | 395 | 785 | 5 | 0 |
 | `de_nrw` | bulk store | none | 251 | 489 | 0 | 13 |
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `de_rlp` | live | none | 138 | 501 | 51 | 0 |
+| `de_sh` | live | none | 514 | 0 | 735 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
 | `es_aca` | live | none | 91 | 310 | 0 | 0 |
@@ -496,6 +498,21 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_bayern` | `temperature_daily_mean` | `degC` |
 | `de_bayern` | `temperature_daily_min` | `degC` |
 | `de_bayern` | `temperature_subdaily` | `degC` |
+| `de_berlin` | `discharge_15min` | `m3/s` |
+| `de_berlin` | `discharge_daily_mean` | `m3/s` |
+| `de_berlin` | `discharge_monthly_max` | `m3/s` |
+| `de_berlin` | `discharge_monthly_mean` | `m3/s` |
+| `de_berlin` | `discharge_monthly_min` | `m3/s` |
+| `de_berlin` | `stage_15min` | `m` |
+| `de_berlin` | `stage_daily_mean` | `m` |
+| `de_berlin` | `stage_monthly_mean` | `m` |
+| `de_berlin` | `water_temperature_15min` | `degC` |
+| `de_berlin` | `water_temperature_daily_max` | `degC` |
+| `de_berlin` | `water_temperature_daily_mean` | `degC` |
+| `de_berlin` | `water_temperature_daily_min` | `degC` |
+| `de_berlin` | `water_temperature_monthly_max` | `degC` |
+| `de_berlin` | `water_temperature_monthly_mean` | `degC` |
+| `de_berlin` | `water_temperature_monthly_min` | `degC` |
 | `de_bw` | `15min_discharge` | `m3/s` |
 | `de_bw` | `15min_stage` | `m` |
 | `de_bw` | `daily_discharge` | `m3/s` |
@@ -513,6 +530,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_rlp` | `P15_W` | `m` |
 | `de_rlp` | `PTM_Q` | `m3/s` |
 | `de_rlp` | `PTM_W` | `m` |
+| `de_sh` | `abfluss` | `m3/s` |
+| `de_sh` | `wasserstand` | `m` |
 | `dk_vanda` | `discharge` | `m3/s` |
 | `dk_vanda` | `stage` | `m` |
 | `dk_vanda` | `temperature` | `degC` |
