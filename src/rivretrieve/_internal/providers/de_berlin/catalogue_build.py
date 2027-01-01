@@ -72,7 +72,8 @@ def _build(
     prepared: PreparedCatalogueInputs,
     origins: Mapping[str, OriginDeclarations],
 ) -> BuiltCatalogue:
-    assert prepared.checked_on is not None
+    if prepared.checked_on is None:
+        raise FatalContractError(f"{PROVIDER_ID} catalogue build requires checked_on date")
     generated = build_catalogue(
         prepared.native_table,
         origins["stations"],

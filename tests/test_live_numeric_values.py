@@ -1387,3 +1387,93 @@ def test_it_lombardia_numeric_values_fail_closed_and_preserve_nulls_and_finite_v
         assert changed.rows.height == 2
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("product_id", ("discharge_daily_mean", "stage_daily_mean"))
+@pytest.mark.parametrize(
+    "mutation",
+    (*BAD, "huge_5000_integer", "underscore", "sentinel_null", "zero", "finite"),
+)
+def test_de_berlin_numeric_values_fail_closed_and_preserve_sentinels_and_finite_values(
+    product_id: str,
+    mutation: str,
+) -> None:
+    from datetime import UTC
+
+    from rivretrieve._internal.providers.de_berlin.config import config as de_berlin_config
+    from rivretrieve._internal.providers.de_berlin.parse import parse as de_berlin_parse
+    from rivretrieve._internal.providers.de_berlin.series import resolve_source_series
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    cfg = de_berlin_config()
+    station = "5827700"  # PNP = 28.00 -> stage sentinel = 20.23
+    pid = ProductId(product_id)
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2025, 1, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2025, 1, 2, 23, 59, 59, 999999)),
+    )
+    origin = SourceCallOrigin(
+        "https://wasserportal.berlin.de/station.php",
+        {"station": station},
+        200,
+        datetime(2026, 12, 31, 18, 0, tzinfo=UTC),
+        "text/xml; charset=utf-8" if product_id == "stage_daily_mean" else "text/csv; charset=utf-8",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    coords = cfg.products[pid].coordinates
+    known = (resolve_source_series(station, product_id),)
+
+    def _payload(raw_token: str) -> Payload:
+        if product_id == "stage_daily_mean":
+            body = (
+                "<?xml version='1.0' encoding='UTF-8'?>"
+                "<wml2:MeasurementTimeseries xmlns:wml2='http://www.opengis.net/waterml/2.0'>"
+                "<wml2:defaultPointMetadata><wml2:DefaultTVPMeasurementMetadata>"
+                "<wml2:uom uom='m+NHN'/></wml2:DefaultTVPMeasurementMetadata></wml2:defaultPointMetadata>"
+                f"<wml2:point><wml2:MeasurementTVP><wml2:time>2025-01-01T00:00:00+00:00</wml2:time>"
+                f"<wml2:value>{raw_token}</wml2:value></wml2:MeasurementTVP></wml2:point>"
+                "<wml2:point><wml2:MeasurementTVP><wml2:time>2025-01-02T00:00:00+00:00</wml2:time>"
+                "<wml2:value>29.50</wml2:value></wml2:MeasurementTVP></wml2:point>"
+                "</wml2:MeasurementTimeseries>"
+            ).encode("iso-8859-15")
+        else:
+            body = (
+                'Datum;Tagesmittelwert;"Stationsnummer: 5827700";"Stationsname: Sophienwerder";'
+                '"Gewässer: Spree";"Durchfluss in m³/s";"Fehlwerte: -777"\n'
+                f"01.01.2025;{raw_token}\n"
+                "02.01.2025;29,50\n"
+            ).encode("iso-8859-15")
+        return Payload(coords, ((station, pid),), win, body, origin, (), known_series=known)
+
+    baseline = de_berlin_parse(_payload("1,25" if product_id == "discharge_daily_mean" else "1.25"), cfg)
+    assert baseline.rows.height == 2
+
+    raw_tokens = {
+        "huge_integer": TOKENS["huge_integer"],
+        "large_exponent": TOKENS["large_exponent"],
+        "nan": TOKENS["nan"],
+        "infinity": TOKENS["infinity"],
+        "negative_infinity": TOKENS["negative_infinity"],
+        "huge_5000_integer": "9" * 5000,
+        "underscore": "1_000",
+        "sentinel_null": "20.23" if product_id == "stage_daily_mean" else "-777,00",
+        "zero": "0",
+        "finite": "1.25" if product_id == "stage_daily_mean" else "1,25",
+    }
+    changed = de_berlin_parse(_payload(raw_tokens[mutation]), cfg)
+
+    if mutation in (*BAD, "huge_5000_integer", "underscore"):
+        assert changed.rows.height == 0
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert any(issue.code == "source.unsupported_structure" for issue in changed.issues)
+    elif mutation == "sentinel_null":
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] is None
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+    else:
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))

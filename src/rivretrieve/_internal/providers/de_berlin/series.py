@@ -370,13 +370,10 @@ PRODUCT_SPECS_BY_ID: dict[str, ProductSpec] = {spec.product_id: spec for spec in
 
 
 def decode_wasserportal_bytes(raw: bytes) -> str:
-    """Decode Wasserportal Berlin CSV/XML bytes strictly as ``iso-8859-15``."""
-    try:
-        return raw.decode(SOURCE_ENCODING, errors="strict")
-    except UnicodeDecodeError as exc:
-        raise UnsupportedSourceStructureError(
-            f"{PROVIDER_ID} response bytes are not valid {SOURCE_ENCODING}: {exc}"
-        ) from exc
+    """Decode Wasserportal Berlin CSV/XML bytes strictly as ``iso-8859-15``, rejecting NUL bytes."""
+    if b"\x00" in raw:
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} response bytes contain embedded NUL byte")
+    return raw.decode(SOURCE_ENCODING, errors="strict")
 
 
 def stage_missing_sentinel_m(pegelnullpunkt_m: float) -> float:
@@ -438,8 +435,8 @@ def is_ew_fifteen_minute_cadence(timestamps: Sequence[datetime]) -> bool:
     if any(ts.second != 0 or ts.minute % 15 != 0 for ts in timestamps):
         return False
     ordered = sorted(set(timestamps))
-    if len(ordered) < 2:
-        return True
+    if len(ordered) == 1:
+        return ordered[0].minute in (15, 30, 45)
     deltas = {int((b - a).total_seconds()) for a, b in zip(ordered, ordered[1:], strict=False)}
     return 900 in deltas or any(ts.minute in (15, 30, 45) for ts in ordered)
 

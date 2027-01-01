@@ -25,7 +25,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Final
 
 import polars as pl
@@ -90,11 +90,16 @@ _XML_DECL_ENCODING_RE: Final[re.Pattern[str]] = re.compile(
     r"^(<\?xml[^>]*encoding\s*=\s*['\"])([^'\"]+)(['\"][^>]*\?>)",
     re.IGNORECASE,
 )
-_XML_DATE_PREFIX_RE: Final[re.Pattern[str]] = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
-_DD_MM_YYYY_RE: Final[re.Pattern[str]] = re.compile(r"^(\d{2})\.(\d{2})\.(\d{4})$")
-_DD_MM_YYYY_HH_MM_RE: Final[re.Pattern[str]] = re.compile(r"^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})$")
+_XML_TIMESTAMP_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?$",
+    re.ASCII,
+)
+_DD_MM_YYYY_RE: Final[re.Pattern[str]] = re.compile(r"^(\d{2})\.(\d{2})\.(\d{4})$", re.ASCII)
+_DD_MM_YYYY_HH_MM_RE: Final[re.Pattern[str]] = re.compile(r"^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})$", re.ASCII)
 
 _WML2_NS: Final[str] = "http://www.opengis.net/waterml/2.0"
+_ONE_US: Final[timedelta] = timedelta(microseconds=1)
+_DAILY_PAST_SAFE_DAYS: Final[int] = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,18 +107,18 @@ class _DecodedSeriesData:
     """Decoded columnar values for one statistic from a single CSV or XML payload."""
 
     times: list[datetime]
-    values: list[float]
+    values: list[float | None]
     occurrence_timestamps: list[str | None] | None
     cadence_supported: bool = True
 
 
 def _parse_german_float(raw: str, *, context: str) -> float:
     cleaned = raw.strip()
-    if not cleaned:
-        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} empty numeric cell in {context}")
+    if not cleaned or not cleaned.isascii() or "_" in cleaned:
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} invalid numeric value {cleaned!r} in {context}")
     try:
         value = float(cleaned.replace(",", "."))
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} invalid numeric value {cleaned!r} in {context}") from exc
     if not math.isfinite(value):
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} non-finite numeric value {cleaned!r} in {context}")
@@ -144,10 +149,10 @@ def _parse_dd_mm_yyyy_hh_mm(raw: str, *, context: str) -> datetime:
 
 
 def _parse_month_date(raw_year: str, raw_month: str, *, context: str) -> date:
-    try:
-        year = int(raw_year.strip())
-    except ValueError as exc:
-        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} invalid year {raw_year!r} in {context}") from exc
+    year_str = raw_year.strip()
+    if not year_str.isascii() or not year_str.isdigit():
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} invalid year {raw_year!r} in {context}")
+    year = int(year_str)
     month = _GERMAN_MONTHS.get(raw_month.strip().casefold())
     if month is None:
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} unknown German month {raw_month!r} in {context}")
@@ -166,7 +171,7 @@ def _decode_waterml_stage(
 ) -> _DecodedSeriesData:
     if not raw_bytes or not raw_bytes.strip():
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} empty WaterML XML body for station {station_id!r}")
-    text = decode_wasserportal_bytes(raw_bytes).lstrip("\ufeff \t\r\n")
+    text = decode_wasserportal_bytes(raw_bytes).lstrip(" \t\r\n")
     if text.startswith("<?xml"):
         text = _XML_DECL_ENCODING_RE.sub(r"\1UTF-8\3", text, count=1)
     try:
@@ -196,29 +201,29 @@ def _decode_waterml_stage(
             raise UnsupportedSourceStructureError(
                 f"{PROVIDER_ID} WaterML MeasurementTVP missing time or value for station {station_id!r}"
             )
-        m = _XML_DATE_PREFIX_RE.match(t_el.text.strip())
+        m = _XML_TIMESTAMP_RE.match(t_el.text.strip())
         if m is None:
             raise UnsupportedSourceStructureError(
                 f"{PROVIDER_ID} unexpected WaterML timestamp {t_el.text!r} for station {station_id!r}"
             )
         yr, mo, dy = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
-            row_date = date(yr, mo, 1 if sreihe == "mw" else dy)
+            actual_date = date(yr, mo, dy)
         except ValueError as exc:
             raise UnsupportedSourceStructureError(
                 f"{PROVIDER_ID} out-of-range WaterML date {t_el.text!r} for station {station_id!r}"
             ) from exc
+        row_date = actual_date.replace(day=1) if sreihe == "mw" else actual_date
         val = _parse_german_float(v_el.text, context=f"WaterML {station_id} {t_el.text}")
         masked: float | None = None if is_missing_stage_value(val, pegelnullpunkt_m=pegelnullpunkt_m) else val
         raw_rows.append((row_date, masked, None))
 
     deduped = deduplicate_calendar_rows(raw_rows)
     times: list[datetime] = []
-    values: list[float] = []
+    values: list[float | None] = []
     for d, val, _ in deduped:
-        if val is not None:
-            times.append(datetime(d.year, d.month, d.day))
-            values.append(val)
+        times.append(datetime(d.year, d.month, d.day))
+        values.append(val)
     return _DecodedSeriesData(times=times, values=values, occurrence_timestamps=None)
 
 
@@ -248,23 +253,25 @@ def _decode_csv_group(
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} empty 0-byte CSV response for {context}")
 
     text = decode_wasserportal_bytes(raw_bytes)
-    stripped = text.lstrip("\ufeff \t\r\n")
+    stripped = text.lstrip(" \t\r\n")
     if stripped.startswith("<"):
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} received HTML/XML body instead of CSV for {context}")
 
-    reader = csv.reader(io.StringIO(stripped), delimiter=";", quotechar='"')
     try:
-        header = next(reader)
-    except StopIteration as exc:
-        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} CSV missing header row for {context}") from exc
+        rows_iter = list(csv.reader(io.StringIO(stripped), delimiter=";", quotechar='"'))
+    except csv.Error as exc:
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} malformed CSV in {context}: {exc}") from exc
+    if not rows_iter:
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} CSV missing header row for {context}")
+    header = rows_iter[0]
+    data_rows = rows_iter[1:]
 
     if sreihe == "ew":
         _validate_csv_header(header, expected_prefix=("Datum", "Einzelwert"), quantity=quantity, context=context)
-        all_timestamps: list[datetime] = []
         meas_times: list[datetime] = []
-        meas_values: list[float] = []
+        meas_values: list[float | None] = []
         seen_ts: dict[datetime, float | None] = {}
-        for row in reader:
+        for row in data_rows:
             if not row or all(not c.strip() for c in row):
                 continue
             if len(row) < 2:
@@ -288,12 +295,10 @@ def _decode_csv_group(
                     )
                 continue
             seen_ts[ts] = masked
-            all_timestamps.append(ts)
-            if masked is not None:
-                meas_times.append(ts)
-                meas_values.append(masked)
+            meas_times.append(ts)
+            meas_values.append(masked)
 
-        if all_timestamps and not is_ew_fifteen_minute_cadence(all_timestamps):
+        if meas_times and not is_ew_fifteen_minute_cadence(meas_times):
             return {
                 "mean": _DecodedSeriesData(
                     times=[],
@@ -311,7 +316,7 @@ def _decode_csv_group(
     if sreihe == "tw" and quantity == "discharge":
         _validate_csv_header(header, expected_prefix=("Datum", "Tagesmittelwert"), quantity=quantity, context=context)
         raw_rows: list[tuple[date, float | None, str | None]] = []
-        for row in reader:
+        for row in data_rows:
             if not row or all(not c.strip() for c in row):
                 continue
             if len(row) < 2:
@@ -320,8 +325,8 @@ def _decode_csv_group(
             val = _parse_german_float(row[1], context=context)
             raw_rows.append((d, None if is_missing_standard_value(val) else val, None))
         deduped = deduplicate_calendar_rows(raw_rows)
-        times = [datetime(d.year, d.month, d.day) for d, v, _ in deduped if v is not None]
-        values = [v for _, v, _ in deduped if v is not None]
+        times = [datetime(d.year, d.month, d.day) for d, _, _ in deduped]
+        values = [v for _, v, _ in deduped]
         return {"mean": _DecodedSeriesData(times=times, values=values, occurrence_timestamps=None)}
 
     if sreihe == "tw" and quantity == "temperature":
@@ -341,7 +346,7 @@ def _decode_csv_group(
         raw_min: list[tuple[date, float | None, str | None]] = []
         raw_mean: list[tuple[date, float | None, str | None]] = []
         raw_max: list[tuple[date, float | None, str | None]] = []
-        for row in reader:
+        for row in data_rows:
             if not row or all(not c.strip() for c in row):
                 continue
             if len(row) < 6:
@@ -375,7 +380,7 @@ def _decode_csv_group(
         raw_min = []
         raw_mean = []
         raw_max = []
-        for row in reader:
+        for row in data_rows:
             if not row or all(not c.strip() for c in row):
                 continue
             if len(row) < 7:
@@ -403,14 +408,13 @@ def _finalize_multi_stat(
     for stat, raw, keep_occ in (("min", raw_min, True), ("mean", raw_mean, False), ("max", raw_max, True)):
         deduped = deduplicate_calendar_rows(raw)
         times: list[datetime] = []
-        values: list[float] = []
+        values: list[float | None] = []
         occs: list[str | None] | None = [] if keep_occ else None
         for d, val, occ in deduped:
-            if val is not None:
-                times.append(datetime(d.year, d.month, d.day))
-                values.append(val)
-                if occs is not None:
-                    occs.append(occ)
+            times.append(datetime(d.year, d.month, d.day))
+            values.append(val)
+            if occs is not None:
+                occs.append(None if val is None else occ)
         result[stat] = _DecodedSeriesData(times=times, values=values, occurrence_timestamps=occs)
     return result
 
@@ -476,6 +480,59 @@ def _failed_parsed(
     return ParsedSeries(pl.DataFrame(schema=RowsSchema.polars_schema), (), (inventory,), (outcome,), (issue,))
 
 
+def _stable_past_end(sreihe: str, retrieved: datetime | None) -> datetime | None:
+    if retrieved is None:
+        return None
+    retrieved_day = retrieved.astimezone(UTC).date()
+    if sreihe == "mw":
+        stable_day = retrieved_day.replace(day=1) - timedelta(days=1)
+    else:
+        stable_day = retrieved_day - timedelta(days=_DAILY_PAST_SAFE_DAYS)
+    return datetime.combine(stable_day, time.max)
+
+
+def _observation_keys_in_window(
+    times: list[datetime],
+    *,
+    facts_id: str,
+    start: datetime,
+    end: datetime,
+) -> tuple[tuple[str, datetime, str], ...]:
+    return tuple(dict.fromkeys((facts_id, ts, _UNKNOWN_TIME_ZONE) for ts in times if start <= ts <= end))
+
+
+def _append_unresolved(
+    outcomes: list[RetrievalOutcome],
+    *,
+    acquisition_id: str,
+    series_id: str,
+    facts_id: str,
+    station: str,
+    product: ProductId,
+    axis,
+    start: datetime,
+    end: datetime,
+    suffix: str,
+    reason: str,
+    retrieved: datetime | None,
+) -> None:
+    if start > end:
+        return
+    outcomes.append(
+        RetrievalOutcome(
+            outcome_id=stable_id(acquisition_id, series_id, facts_id, suffix),
+            series_id=series_id,
+            station_id=station,
+            product_id=product,
+            window=SeriesWindow(start=start, end=end, axis=axis),
+            facts_ids=(facts_id,),
+            status=OutcomeStatus.UNRESOLVED,
+            reason=reason,
+            retrieved_at=retrieved,
+        )
+    )
+
+
 def _build_parsed_series(
     payload: Payload,
     *,
@@ -532,20 +589,298 @@ def _build_parsed_series(
             annotations=AnnotationBundle.empty(),
         )
 
-    # Filter observations to requested window for outcome classification while letting shared engine clip cleanly
-    if not decoded.times:
-        outcome = RetrievalOutcome(
-            outcome_id=stable_id(payload.acquisition_id, definition.series_id, fact.facts_id, "empty"),
-            series_id=definition.series_id,
+    spec = PRODUCT_SPECS_BY_ID[str(product)]
+    if decoded.times:
+        rows_df = build_rows_frame(
             station_id=station,
-            product_id=product,
-            window=window,
-            facts_ids=(fact.facts_id,),
-            status=OutcomeStatus.EMPTY,
-            retrieved_at=retrieved,
+            product_id=str(product),
+            times=decoded.times,
+            values=decoded.values,
+            time_zone=_UNKNOWN_TIME_ZONE,
+            series_id=definition.series_id,
+            facts_id=fact.facts_id,
+            source_unit=fact.source_unit.value,
+        )
+        if decoded.occurrence_timestamps is not None:
+            ann_table = build_observation_annotations(rows_df, decoded.occurrence_timestamps)
+            annotations = AnnotationBundle(observation_tables={DE_BERLIN_OBSERVATION_SCHEMA.schema_id: ann_table})
+        else:
+            annotations = AnnotationBundle.empty()
+    else:
+        rows_df = pl.DataFrame(schema=RowsSchema.polars_schema)
+        annotations = AnnotationBundle.empty()
+
+    stable_end = _stable_past_end(spec.sreihe, retrieved)
+    outcomes: list[RetrievalOutcome] = []
+
+    if spec.sreihe == "ew":
+        if not decoded.times:
+            reason = "Empty rolling 15-minute Wasserportal Berlin ew response does not establish interval coverage"
+            _append_unresolved(
+                outcomes,
+                acquisition_id=payload.acquisition_id,
+                series_id=definition.series_id,
+                facts_id=fact.facts_id,
+                station=station,
+                product=product,
+                axis=window.axis,
+                start=window.start,
+                end=window.end,
+                suffix="ew-empty-unresolved",
+                reason=reason,
+                retrieved=retrieved,
+            )
+        else:
+            obs_start = min(decoded.times)
+            obs_end = max(decoded.times)
+            if obs_end < window.start or obs_start > window.end:
+                reason = (
+                    "Returned rolling 15-minute Wasserportal Berlin ew observations lie outside the requested window"
+                )
+                _append_unresolved(
+                    outcomes,
+                    acquisition_id=payload.acquisition_id,
+                    series_id=definition.series_id,
+                    facts_id=fact.facts_id,
+                    station=station,
+                    product=product,
+                    axis=window.axis,
+                    start=window.start,
+                    end=window.end,
+                    suffix="ew-outside-unresolved",
+                    reason=reason,
+                    retrieved=retrieved,
+                )
+            else:
+                ov_start = max(window.start, obs_start)
+                ov_end = min(window.end, obs_end)
+                if window.start < ov_start:
+                    _append_unresolved(
+                        outcomes,
+                        acquisition_id=payload.acquisition_id,
+                        series_id=definition.series_id,
+                        facts_id=fact.facts_id,
+                        station=station,
+                        product=product,
+                        axis=window.axis,
+                        start=window.start,
+                        end=ov_start - _ONE_US,
+                        suffix="ew-pre-gap",
+                        reason=(
+                            f"Requested start {window.start.isoformat()} precedes rolling 15-minute "
+                            f"Wasserportal Berlin coverage starting at {obs_start.isoformat()}"
+                        ),
+                        retrieved=retrieved,
+                    )
+
+                if stable_end is not None:
+                    hist_start = ov_start
+                    hist_end = min(ov_end, stable_end)
+                    if hist_start <= hist_end:
+                        has_hist = any(hist_start <= ts <= hist_end for ts in decoded.times)
+                        outcomes.append(
+                            RetrievalOutcome(
+                                outcome_id=stable_id(
+                                    payload.acquisition_id, definition.series_id, fact.facts_id, "ew-historical"
+                                ),
+                                series_id=definition.series_id,
+                                station_id=station,
+                                product_id=product,
+                                window=SeriesWindow(start=hist_start, end=hist_end, axis=window.axis),
+                                facts_ids=(fact.facts_id,),
+                                status=OutcomeStatus.SUCCESS if has_hist else OutcomeStatus.EMPTY,
+                                retrieved_at=retrieved,
+                                coverage="interval",
+                            )
+                        )
+                    tail_start = max(ov_start, stable_end + _ONE_US)
+                    tail_end = ov_end
+                    if tail_start <= tail_end:
+                        tail_keys = _observation_keys_in_window(
+                            decoded.times, facts_id=fact.facts_id, start=tail_start, end=tail_end
+                        )
+                        if tail_keys:
+                            outcomes.append(
+                                RetrievalOutcome(
+                                    outcome_id=stable_id(
+                                        payload.acquisition_id, definition.series_id, fact.facts_id, "ew-recent-tail"
+                                    ),
+                                    series_id=definition.series_id,
+                                    station_id=station,
+                                    product_id=product,
+                                    window=SeriesWindow(start=tail_start, end=tail_end, axis=window.axis),
+                                    facts_ids=(fact.facts_id,),
+                                    status=OutcomeStatus.SUCCESS,
+                                    retrieved_at=retrieved,
+                                    coverage="observations",
+                                    observation_keys=tail_keys,
+                                )
+                            )
+                        else:
+                            _append_unresolved(
+                                outcomes,
+                                acquisition_id=payload.acquisition_id,
+                                series_id=definition.series_id,
+                                facts_id=fact.facts_id,
+                                station=station,
+                                product=product,
+                                axis=window.axis,
+                                start=tail_start,
+                                end=tail_end,
+                                suffix="ew-recent-tail-gap",
+                                reason="No 15-minute observations returned inside the recent mutating tail interval",
+                                retrieved=retrieved,
+                            )
+                else:
+                    ov_keys = _observation_keys_in_window(
+                        decoded.times, facts_id=fact.facts_id, start=ov_start, end=ov_end
+                    )
+                    if ov_keys:
+                        outcomes.append(
+                            RetrievalOutcome(
+                                outcome_id=stable_id(
+                                    payload.acquisition_id, definition.series_id, fact.facts_id, "ew-rolling"
+                                ),
+                                series_id=definition.series_id,
+                                station_id=station,
+                                product_id=product,
+                                window=SeriesWindow(start=ov_start, end=ov_end, axis=window.axis),
+                                facts_ids=(fact.facts_id,),
+                                status=OutcomeStatus.SUCCESS,
+                                retrieved_at=retrieved,
+                                coverage="observations",
+                                observation_keys=ov_keys,
+                            )
+                        )
+                    else:
+                        _append_unresolved(
+                            outcomes,
+                            acquisition_id=payload.acquisition_id,
+                            series_id=definition.series_id,
+                            facts_id=fact.facts_id,
+                            station=station,
+                            product=product,
+                            axis=window.axis,
+                            start=ov_start,
+                            end=ov_end,
+                            suffix="ew-rolling-gap",
+                            reason="No 15-minute Wasserportal Berlin observations fell inside the requested window",
+                            retrieved=retrieved,
+                        )
+
+                if window.end > ov_end:
+                    _append_unresolved(
+                        outcomes,
+                        acquisition_id=payload.acquisition_id,
+                        series_id=definition.series_id,
+                        facts_id=fact.facts_id,
+                        station=station,
+                        product=product,
+                        axis=window.axis,
+                        start=ov_end + _ONE_US,
+                        end=window.end,
+                        suffix="ew-post-gap",
+                        reason=(
+                            f"Requested end {window.end.isoformat()} extends past published 15-minute "
+                            f"Wasserportal Berlin coverage at {obs_end.isoformat()}"
+                        ),
+                        retrieved=retrieved,
+                    )
+    else:
+        hist_start = window.start
+        hist_end = min(window.end, stable_end) if stable_end is not None else window.end
+        if hist_start <= hist_end:
+            if spec.sreihe == "mw":
+                check_start = datetime.combine(hist_start.date().replace(day=1), time.min)
+            else:
+                check_start = datetime.combine(hist_start.date(), time.min)
+            check_end = datetime.combine(hist_end.date(), time.max)
+            has_hist = any(check_start <= ts <= check_end for ts in decoded.times)
+            hist_status = OutcomeStatus.SUCCESS if has_hist else OutcomeStatus.EMPTY
+            outcomes.append(
+                RetrievalOutcome(
+                    outcome_id=stable_id(
+                        payload.acquisition_id, definition.series_id, fact.facts_id, f"historical-{hist_status.value}"
+                    ),
+                    series_id=definition.series_id,
+                    station_id=station,
+                    product_id=product,
+                    window=SeriesWindow(start=hist_start, end=hist_end, axis=window.axis),
+                    facts_ids=(fact.facts_id,),
+                    status=hist_status,
+                    retrieved_at=retrieved,
+                    coverage="interval",
+                )
+            )
+
+        if stable_end is not None and window.end > stable_end:
+            tail_start = max(window.start, stable_end + _ONE_US)
+            tail_end = window.end
+            tail_keys = _observation_keys_in_window(
+                decoded.times, facts_id=fact.facts_id, start=tail_start, end=tail_end
+            )
+            if tail_keys:
+                obs_tail_max_day = max(ts.date() for _, ts, _ in tail_keys)
+                obs_tail_end = min(tail_end, datetime.combine(obs_tail_max_day, time.max))
+                outcomes.append(
+                    RetrievalOutcome(
+                        outcome_id=stable_id(
+                            payload.acquisition_id, definition.series_id, fact.facts_id, "recent-tail"
+                        ),
+                        series_id=definition.series_id,
+                        station_id=station,
+                        product_id=product,
+                        window=SeriesWindow(start=tail_start, end=obs_tail_end, axis=window.axis),
+                        facts_ids=(fact.facts_id,),
+                        status=OutcomeStatus.SUCCESS,
+                        retrieved_at=retrieved,
+                        coverage="observations",
+                        observation_keys=tail_keys,
+                    )
+                )
+                if tail_end > obs_tail_end:
+                    _append_unresolved(
+                        outcomes,
+                        acquisition_id=payload.acquisition_id,
+                        series_id=definition.series_id,
+                        facts_id=fact.facts_id,
+                        station=station,
+                        product=product,
+                        axis=window.axis,
+                        start=obs_tail_end + _ONE_US,
+                        end=tail_end,
+                        suffix="recent-tail-post-gap",
+                        reason=(
+                            f"Requested end {tail_end.isoformat()} extends past published Wasserportal Berlin "
+                            f"coverage at {obs_tail_end.isoformat()}"
+                        ),
+                        retrieved=retrieved,
+                    )
+            else:
+                _append_unresolved(
+                    outcomes,
+                    acquisition_id=payload.acquisition_id,
+                    series_id=definition.series_id,
+                    facts_id=fact.facts_id,
+                    station=station,
+                    product=product,
+                    axis=window.axis,
+                    start=tail_start,
+                    end=tail_end,
+                    suffix="recent-tail-gap",
+                    reason="No observations returned inside the recent mutating or future tail interval",
+                    retrieved=retrieved,
+                )
+
+    positive = [o for o in outcomes if o.status in (OutcomeStatus.SUCCESS, OutcomeStatus.EMPTY)]
+    if positive:
+        inv_window = SeriesWindow(
+            start=min(o.window.start for o in positive),
+            end=max(o.window.end for o in positive),
+            axis=window.axis,
         )
         inventory = InventorySnapshot(
-            snapshot_id=stable_id(payload.acquisition_id, definition.series_id, "empty-inventory"),
+            snapshot_id=stable_id(payload.acquisition_id, definition.series_id, "inventory"),
             scope=scope,
             members=(definition.series_id,),
             member_facts=((definition.series_id, (fact.facts_id,)),),
@@ -553,77 +888,28 @@ def _build_parsed_series(
             access=str(product),
             origin="response",
             acquired_at=retrieved,
-            window=window,
+            window=inv_window,
             evidence=(evidence,),
         )
-        return ParsedSeries(
-            pl.DataFrame(schema=RowsSchema.polars_schema),
-            (definition,),
-            (inventory,),
-            (outcome,),
-            annotations=AnnotationBundle.empty(),
+    else:
+        inventory = InventorySnapshot(
+            snapshot_id=stable_id(payload.acquisition_id, definition.series_id, "incomplete-inventory"),
+            scope=scope,
+            members=(definition.series_id,),
+            member_facts=((definition.series_id, (fact.facts_id,)),),
+            completeness=InventoryCompleteness.INCOMPLETE,
+            access=str(product),
+            origin="response",
+            acquired_at=retrieved,
+            window=window,
+            evidence=(evidence,),
+            reason="No positive coverage interval established inside the requested window",
         )
-
-    rows_df = build_rows_frame(
-        station_id=station,
-        product_id=str(product),
-        times=decoded.times,
-        values=decoded.values,
-        time_zone=_UNKNOWN_TIME_ZONE,
-        series_id=definition.series_id,
-        facts_id=fact.facts_id,
-        source_unit=fact.source_unit.value,
-    )
-
-    if decoded.occurrence_timestamps is not None:
-        ann_table = build_observation_annotations(rows_df, decoded.occurrence_timestamps)
-        annotations = AnnotationBundle(observation_tables={DE_BERLIN_OBSERVATION_SCHEMA.schema_id: ann_table})
-    else:
-        annotations = AnnotationBundle.empty()
-
-    spec = PRODUCT_SPECS_BY_ID[str(product)]
-    if spec.sreihe == "ew":
-        in_window = any(window.start <= ts <= window.end for ts in decoded.times)
-        status = OutcomeStatus.SUCCESS if in_window else OutcomeStatus.EMPTY
-    elif spec.sreihe == "mw":
-        start_month = datetime.combine(window.start.date().replace(day=1), time.min)
-        end_day = datetime.combine(window.end.date(), time.max)
-        in_window = any(start_month <= ts <= end_day for ts in decoded.times)
-        status = OutcomeStatus.SUCCESS if in_window else OutcomeStatus.EMPTY
-    else:
-        start_day = datetime.combine(window.start.date(), time.min)
-        end_day = datetime.combine(window.end.date(), time.max)
-        in_window = any(start_day <= ts <= end_day for ts in decoded.times)
-        status = OutcomeStatus.SUCCESS if in_window else OutcomeStatus.EMPTY
-    inv_window = window
-
-    outcome = RetrievalOutcome(
-        outcome_id=stable_id(payload.acquisition_id, definition.series_id, fact.facts_id, status.value),
-        series_id=definition.series_id,
-        station_id=station,
-        product_id=product,
-        window=window,
-        facts_ids=(fact.facts_id,),
-        status=status,
-        retrieved_at=retrieved,
-    )
-    inventory = InventorySnapshot(
-        snapshot_id=stable_id(payload.acquisition_id, definition.series_id, "inventory"),
-        scope=scope,
-        members=(definition.series_id,),
-        member_facts=((definition.series_id, (fact.facts_id,)),),
-        completeness=InventoryCompleteness.COMPLETE,
-        access=str(product),
-        origin="response",
-        acquired_at=retrieved,
-        window=inv_window,
-        evidence=(evidence,),
-    )
     return ParsedSeries(
         rows_df,
         (definition,),
         (inventory,),
-        (outcome,),
+        tuple(outcomes),
         annotations=annotations,
     )
 

@@ -30,7 +30,6 @@ from rivretrieve._internal.catalogues.inputs import (
     read_selection_document,
     read_verified_input_bytes,
     require_selection_native_revision,
-    selected_supporting_inputs_from_captures,
     verify_terminal_http_receipt,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
@@ -68,7 +67,6 @@ __all__ = [
     "parse_tabelle_ow_hosted",
     "read_catalogue_sources",
     "read_native_sources",
-    "selected_supporting_inputs",
     "station_native_table",
 ]
 
@@ -137,9 +135,11 @@ def _parse_optional_float(raw: str | None, *, field_name: str, context: str) -> 
     cleaned = raw.strip()
     if not cleaned or cleaned.lower() == "keine angabe":
         return None
+    if not cleaned.isascii() or "_" in cleaned:
+        raise FatalContractError(f"{PROVIDER_ID} invalid float {cleaned!r} for {field_name} in {context}")
     try:
         value = float(cleaned.replace(",", "."))
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise FatalContractError(f"{PROVIDER_ID} invalid float {cleaned!r} for {field_name} in {context}") from exc
     if not math.isfinite(value):
         raise FatalContractError(f"{PROVIDER_ID} non-finite float {cleaned!r} for {field_name} in {context}")
@@ -180,8 +180,8 @@ def parse_tabelle_ow_hosted(html_bytes: bytes) -> dict[str, dict[str, object]]:
             continue
 
         station_id = cells[0]
-        if not station_id:
-            raise FatalContractError(f"{PROVIDER_ID} empty station_id in tabelle_ow")
+        if not station_id or not station_id.isascii() or not station_id.isdigit():
+            raise FatalContractError(f"{PROVIDER_ID} invalid hosted station_id {station_id!r} in tabelle_ow")
         if station_id in stations:
             raise FatalContractError(f"{PROVIDER_ID} duplicate hosted station_id {station_id!r} in tabelle_ow")
 
@@ -313,18 +313,6 @@ def station_native_table(
 
     frame = pl.DataFrame(rows, schema=NATIVE_SOURCE_SCHEMA).sort("station_id")
     return stamp_native_table(frame, retrieved_at)
-
-
-def selected_supporting_inputs(
-    provenance: AcquisitionProvenance,
-    selection: Mapping[str, object],
-) -> dict[str, tuple[str, ...]]:
-    """Associate selected ``de_berlin`` acquisition receipts with the facts of their original bodies."""
-    return selected_supporting_inputs_from_captures(
-        provenance,
-        cast("list[dict[str, object]]", selection["captures"]),
-        require_receipt=False,
-    )
 
 
 def _load_capture_bytes(

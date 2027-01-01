@@ -186,9 +186,11 @@ def test_public_fetch_coalescing_annotations_all_operators_and_partial_failure_i
     assert t_max["occurrence_timestamp"].to_list() == ["01.01.2025 01:00", "02.01.2025 07:30"]
     assert t_mean["occurrence_timestamp"].to_list() == [None, None]
 
-    # Land MV 5811000 stage: 62.05 kept, 52.23 (PNP-7.77) masked
-    mv_df = df.filter(pl.col("station_id") == "5811000")
-    assert mv_df["value"].to_list() == pytest.approx([62.05])
+    # Land MV 5811000 stage: 62.05 kept, 52.23 (PNP-7.77) preserved as published None null
+    mv_df = df.filter(pl.col("station_id") == "5811000").sort("time")
+    assert mv_df["time"].to_list() == [datetime(2025, 1, 1), datetime(2025, 1, 2)]
+    assert mv_df["value"].to_list()[0] == pytest.approx(62.05)
+    assert mv_df["value"].to_list()[1] is None
 
     # WSV 582720 discharge_15min -> UNSUPPORTED; 5870100 HTTP 500 -> FAILED (isolated!)
     outcomes = {o.station_id: o.status for o in result.outcomes if o.station_id in {"582720", "5870100"}}
@@ -236,8 +238,49 @@ def test_public_fetch_long_span_15min_omits_sdatum(
     monkeypatch.setattr(discovery, "HttpClient", lambda: client)
 
     sel = rr.find(provider="de_berlin", station="5870400", quantity="stage", frequency="PT15M")
-    res = rr.fetch(sel, start="2020-01-01", end="2026-12-31", cache="bypass")
+    res = rr.fetch(sel, start="2020-01-01", end="2026-12-31", cache="reuse", on_issue="ignore")
     assert len(client.requests) == 1
     params = dict(client.requests[0].params or {})
     assert "sdatum" not in params
     assert res.data["value"].to_list() == pytest.approx([29.34, 29.35])
+
+    # Pre-retention sub-window (2020..2021) must NOT be cached as EMPTY -> triggers refetch instead of stale empty hit
+    client.requests.clear()
+    res_pre = rr.fetch(sel, start="2020-01-01", end="2021-01-01", cache="reuse", on_issue="ignore")
+    assert len(client.requests) == 1
+    assert res_pre.data.is_empty()
+    assert all(o.status == OutcomeStatus.UNRESOLVED for o in res_pre.outcomes)
+
+
+def test_public_fetch_future_window_does_not_poison_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fetching a future daily window with cache='reuse' leaves it UNRESOLVED so later fetches retrieve published data."""
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(tmp_path / "cache"))
+    hdr_only = (
+        'Datum;Tagesmittelwert;"Stationsnummer: 5870100";"Stationsname: Lichterfelde";'
+        '"Gewässer: Teltowkanal";"Durchfluss in m³/s";"Fehlwerte: -777"\n'
+    ).encode("iso-8859-15")
+    published = hdr_only + b"02.01.2027;1,45\n"
+    call_count = 0
+
+    def _handler(key: tuple[str, str, str, str], _params: dict[str, object]):
+        nonlocal call_count
+        assert key == ("5870100", "odf", "tw", "c")
+        call_count += 1
+        if call_count == 1:
+            return 200, hdr_only, "text/csv; charset=utf-8", datetime(2026, 12, 31, 18, 0, 0, tzinfo=UTC)
+        return 200, published, "text/csv; charset=utf-8", datetime(2027, 1, 10, 18, 0, 0, tzinfo=UTC)
+
+    client = _StubHttpClient(_handler)
+    monkeypatch.setattr(discovery, "HttpClient", lambda: client)
+
+    sel = rr.find(provider="de_berlin", station="5870100", quantity="discharge", frequency="P1D")
+    first = rr.fetch(sel, start="2027-01-01", end="2027-01-05", cache="reuse", on_issue="ignore")
+    assert first.data.is_empty()
+    assert all(o.status == OutcomeStatus.UNRESOLVED for o in first.outcomes)
+
+    second = rr.fetch(sel, start="2027-01-01", end="2027-01-05", cache="reuse", on_issue="ignore")
+    assert call_count == 2
+    assert second.data["value"].to_list() == pytest.approx([1.45])

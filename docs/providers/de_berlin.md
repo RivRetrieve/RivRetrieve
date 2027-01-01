@@ -126,7 +126,7 @@ authorities (`Betreiber` in `rr.metadata(..., extra=True)`):
 Several portal categories are outside `de_berlin`'s current scope:
 
 - 14 Brandenburg gauges listed with `GK4` links that redirect to Brandenburg's
-  external portal rather than serving files from `wasserportal.berlin.de`.
+  external portal instead of serving files from `wasserportal.berlin.de`.
 - 56 periodic water-quality grab-sample stations (`opq`) and 39 bathing-water
   sites (`bgqs`).
 - Groundwater, meteorology, and biological monitoring sections of Wasserportal
@@ -213,8 +213,9 @@ or read the annotation table directly with
   water-temperature readings with `-777`. For stage, the portal adds each
   station's `Pegelnullpunkt` to `-7.77 m`, producing a station-specific missing
   sentinel equal to `round(elevation_m - 7.77, 2)` (for example `52.23 m+NHN` at
-  `5811000`, where `elevation_m` is `60.0`). RivRetrieve filters both `-777` and
-  `round(elevation_m - 7.77, 2)` out of `result.data`.
+  `5811000`, where `elevation_m` is `60.0`). RivRetrieve converts both `-777`
+  and `round(elevation_m - 7.77, 2)` to null (`None`) values while preserving
+  their timestamps in `result.data`.
 
 ## Time, coverage, and API behavior
 
@@ -233,12 +234,14 @@ Several upstream behaviors affect retrieval and interpretation:
   long-running stations (for example back to `1960-11-01` for daily discharge at
   `5827700`, *Sophienwerder*, and `1986-11-01` at `5803200`, *Tiefwerder*).
   15-minute (`ew`) series cover a rolling archive of roughly five years.
-- **Long-span 15-minute requests:** When `sdatum` is sent on a 15-minute (`ew`)
-  query, Wasserportal Berlin silently truncates the response at `sdatum + 1,825`
-  days (`5 × 365` days), whereas omitting `sdatum` returns the complete retained
-  ~5-year rolling window through the latest reading. RivRetrieve automatically
-  omits `sdatum` for 15-minute spans of 1,800 days or longer to prevent silent
-  truncation.
+- **Long-span 15-minute requests and rolling retention:** When `sdatum` is sent
+  on a 15-minute (`ew`) query, Wasserportal Berlin silently truncates the
+  response at `sdatum + 1,825` days (`5 × 365` days), whereas omitting `sdatum`
+  returns the complete retained ~5-year rolling window through the latest
+  reading. RivRetrieve automatically omits `sdatum` for 15-minute spans of 1,800
+  days or longer to prevent silent truncation, and leaves pre-retention or
+  recent/future tail intervals unresolved so local caching never stores
+  rolling-window cutoffs or future dates as empty.
 - **Summer daylight saving duplicates:** On Land Berlin daily and monthly
   (`tw` / `mw`) routes, the portal emits two rows with identical values per
   calendar day or month during Central European Summer Time. RivRetrieve collapses
@@ -249,7 +252,7 @@ Several upstream behaviors affect retrieval and interpretation:
   15-minute discharge route, whereas other WSV and Land Mecklenburg-Vorpommern
   gauges (such as `580430`, *Ketzin*, and `5811000`, *Bolt OP*) provide genuine
   15-minute intervals. When an `ew` response lacks 15-minute cadence, RivRetrieve
-  reports the series as unsupported with zero rows rather than mislabeling daily
+  reports the series as unsupported with zero rows instead of mislabeling daily
   values as 15-minute data; request `frequency="P1D"` instead.
 - **Availability limits:** A station being listed in the catalogue does not
   guarantee observations for every quantity, granularity, or requested period.
@@ -284,8 +287,8 @@ station number, and access date):
 > (`https://wasserportal.berlin.de/`). Licensed under Datenlizenz Deutschland –
 > Namensnennung – Version 2.0 (`https://www.govdata.de/dl-de/by-2-0`). Accessed
 > [YYYY-MM-DD]. Changes by RivRetrieve: station coordinates transformed from
-> EPSG:32633 to EPSG:4326, missing-value sentinels filtered, and duplicate summer
-> rows collapsed.
+> EPSG:32633 to EPSG:4326, missing-value sentinels converted to nulls, and
+> duplicate summer rows collapsed.
 
 ## Sources
 
@@ -301,4 +304,4 @@ checked live on 2027-01-01 and verified against retained Wasserportal Berlin
 responses. The
 [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
 and the [provider port record](https://github.com/RivRetrieve/RivRetrieve/issues/338)
-retain source checks, E-STREAMS hydrological comparisons, and scope limits.
+retain source checks and scope notes.

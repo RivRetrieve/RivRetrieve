@@ -191,13 +191,13 @@ def test_is_ew_fifteen_minute_cadence_detects_daily_wdf_ew() -> None:
     assert is_ew_fifteen_minute_cadence(hourly) is False
     assert is_ew_fifteen_minute_cadence([datetime(2026, 12, 1, 0, 0), datetime(2026, 12, 1, 0, 5)]) is False
 
-    # Single-point series aligned to quarter-hour boundary (including midnight) remain admissible
-    assert is_ew_fifteen_minute_cadence([datetime(2026, 12, 1, 0, 0)]) is True
+    # Single-point midnight 00:00 cannot distinguish daily-only from 15-min -> fail closed; non-hour quarter-hour passes
+    assert is_ew_fifteen_minute_cadence([datetime(2026, 12, 1, 0, 0)]) is False
     assert is_ew_fifteen_minute_cadence([datetime(2026, 12, 1, 12, 15)]) is True
 
 
 def test_resolve_source_series_reuses_known_catalogue_series() -> None:
-    """resolve_source_series matches packaged catalogue series_id and reuses known_series."""
+    """resolve_source_series matches all 918 packaged catalogue series_ids/facts_ids and reuses known_series."""
     from pathlib import Path
 
     from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_artifact
@@ -206,19 +206,20 @@ def test_resolve_source_series_reuses_known_catalogue_series() -> None:
     cat_dir = Path(__file__).resolve().parents[1] / "src/rivretrieve/_internal/providers/de_berlin/catalogue"
     artifact = load_packaged_catalogue_artifact(cat_dir, on_issue="raise")
     all_series, _ = catalogue_series(artifact)
-    cat_series = [s for s in all_series if s.station_id == "5870400" and s.product_id == "stage_daily_mean"]
-    assert len(cat_series) == 1
-    expected_cat = cat_series[0]
+    assert len(all_series) == 918
 
-    fresh = resolve_source_series("5870400", "stage_daily_mean")
-    assert fresh.series_id == expected_cat.series_id
-    assert fresh.identity == product_identity("stage_daily_mean")
-    assert fresh.facts == (physical_facts("stage_daily_mean"),)
+    for expected_cat in all_series:
+        fresh = resolve_source_series(expected_cat.station_id, str(expected_cat.product_id))
+        assert fresh.series_id == expected_cat.series_id
+        assert fresh.identity == product_identity(str(expected_cat.product_id))
+        assert fresh.facts == (physical_facts(str(expected_cat.product_id)),)
+        assert fresh.facts[0].facts_id == expected_cat.facts[0].facts_id
 
+    expected_one = next(s for s in all_series if s.station_id == "5870400" and s.product_id == "stage_daily_mean")
     # Verify reuse_known_series actually prefers a higher-ranked response-origin identity on the same series_id
-    upgraded_known = expected_cat.model_copy(
-        update={"identity": expected_cat.identity.model_copy(update={"origin": "response"})}
+    upgraded_known = expected_one.model_copy(
+        update={"identity": expected_one.identity.model_copy(update={"origin": "response"})}
     )
     reused = resolve_source_series("5870400", "stage_daily_mean", known_series=(upgraded_known,))
-    assert reused.series_id == expected_cat.series_id
+    assert reused.series_id == expected_one.series_id
     assert reused.identity.origin == "response"

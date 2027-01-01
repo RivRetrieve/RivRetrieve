@@ -35,7 +35,7 @@ from rivretrieve._internal.catalogues.station_metadata import StationMetadataFie
 
 from .plugin import PROVIDER_ID
 
-PROVIDER_NAME = "Senatsverwaltung für Mobilität, Verkehr, Klimaschutz und Umwelt (SenMVKU) — Wasserportal Berlin"
+PROVIDER_NAME = "Senatsverwaltung für Mobilität, Verkehr, Klimaschutz und Umwelt (SenMVKU), Wasserportal Berlin"
 
 WASSERPORTAL_URL = "https://wasserportal.berlin.de/"
 TABELLE_OW_URL = "https://wasserportal.berlin.de/start.php?anzeige=tabelle_ow&messanzeige=ms_all"
@@ -203,7 +203,7 @@ _CATALOGUE_SOURCE_FACTS = {
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     provider_id=str(PROVIDER_ID),
     issuer="Senatsverwaltung für Mobilität, Verkehr, Klimaschutz und Umwelt (SenMVKU)",
-    operator="Senatsverwaltung für Stadtentwicklung, Bauen und Wohnen — Wasserportal Berlin",
+    operator="Senatsverwaltung für Stadtentwicklung, Bauen und Wohnen, Wasserportal Berlin",
     evidence_description="Selected official Wasserportal Berlin / Berlin Open Data / GovData recording from {source_url}",
     carrier_source_facts=_CATALOGUE_SOURCE_FACTS,
     extra_required_facts=(

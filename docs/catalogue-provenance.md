@@ -80,7 +80,7 @@ Built-in providers discovered from `plugin.py` markers via
 `discover_provider_ids()` in `provider_discovery.py` form the executable
 certification boundary. Every discovered built-in provider has complete audited
 catalogue origin declarations and a `CatalogueBuildPlugin` in `catalogue_build.py`.
-All 49 providers across 34 countries are enrolled: 44 live providers and Canada,
+All 50 providers across 34 countries are enrolled: 45 live providers and Canada,
 Chile, Italy (Umbria), Poland, and Spain with bulk stores. Certification concerns catalogue
 origins; it does not activate observation retrieval.
 
@@ -123,7 +123,7 @@ retained recording bytes. Explicit withholding and absence markers remain in for
 does not select an unrelated contributor's words to fill a scalar. Full per-source
 statements remain available in `rr.provenance(provider)` and in the descriptor.
 
-Run the reference `mlcroissant` validator through the test suite for all 47 outputs,
+Run the reference `mlcroissant` validator through the test suite for all 50 outputs,
 including Brazil's inventory and separately identified source series. The validator is a development
 dependency; reading a descriptor from an installed wheel must not import it. Catalogue
 version and publication date come from the recorded catalogue date, and acquisition dates
