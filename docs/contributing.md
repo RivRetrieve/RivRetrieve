@@ -1,3 +1,7 @@
+---
+description: How to report bugs, suggest new national or regional river data providers, and contribute code or documentation to RivRetrieve.
+---
+
 # Contributing
 
 Bug reports, questions and suggestions for new data providers are welcome in

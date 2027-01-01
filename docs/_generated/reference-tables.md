@@ -170,9 +170,13 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `co_ideam` | live | none | 1372 | 19690 | 0 | 7750 |
 | `cz_chmi` | live | none | 831 | 0 | 4155 | 0 |
 | `de_bayern` | live | none | 593 | 4940 | 2176 | 0 |
+| `de_berlin` | live | none | 118 | 0 | 918 | 0 |
+| `de_bw` | live | none | 255 | 490 | 530 | 0 |
 | `de_niwis` | live | none | 395 | 785 | 5 | 0 |
+| `de_nrw` | bulk store | none | 251 | 489 | 0 | 13 |
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `de_rlp` | live | none | 138 | 501 | 51 | 0 |
+| `de_sh` | live | none | 514 | 0 | 735 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
 | `es_aca` | live | none | 91 | 310 | 0 | 0 |
@@ -185,8 +189,10 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `is_imo` | live | none | 67 | 187 | 0 | 11 |
 | `it_arpae` | live | none | 380 | 525 | 0 | 0 |
 | `it_bolzano` | live | none | 55 | 150 | 0 | 0 |
+| `it_lombardia` | live | `IT_LOMBARDIA_APP_TOKEN` (optional) | 80 | 219 | 11 | 0 |
 | `it_piemonte` | live | none | 144 | 1334 | 0 | 0 |
 | `it_sir` | live | none | 223 | 6 | 364 | 0 |
+| `it_umbria` | bulk store | none | 52 | 285 | 0 | 0 |
 | `lt_lhmt` | live | none | 97 | 0 | 194 | 0 |
 | `lv_lvgmc` | live | none | 74 | 137 | 11 | 0 |
 | `nl_rws` | live | none | 689 | 911 | 4601 | 0 |
@@ -493,8 +499,29 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_bayern` | `temperature_daily_mean` | `degC` |
 | `de_bayern` | `temperature_daily_min` | `degC` |
 | `de_bayern` | `temperature_subdaily` | `degC` |
+| `de_berlin` | `discharge_15min` | `m3/s` |
+| `de_berlin` | `discharge_daily_mean` | `m3/s` |
+| `de_berlin` | `discharge_monthly_max` | `m3/s` |
+| `de_berlin` | `discharge_monthly_mean` | `m3/s` |
+| `de_berlin` | `discharge_monthly_min` | `m3/s` |
+| `de_berlin` | `stage_15min` | `m` |
+| `de_berlin` | `stage_daily_mean` | `m` |
+| `de_berlin` | `stage_monthly_mean` | `m` |
+| `de_berlin` | `water_temperature_15min` | `degC` |
+| `de_berlin` | `water_temperature_daily_max` | `degC` |
+| `de_berlin` | `water_temperature_daily_mean` | `degC` |
+| `de_berlin` | `water_temperature_daily_min` | `degC` |
+| `de_berlin` | `water_temperature_monthly_max` | `degC` |
+| `de_berlin` | `water_temperature_monthly_mean` | `degC` |
+| `de_berlin` | `water_temperature_monthly_min` | `degC` |
+| `de_bw` | `15min_discharge` | `m3/s` |
+| `de_bw` | `15min_stage` | `m` |
+| `de_bw` | `daily_discharge` | `m3/s` |
+| `de_bw` | `daily_stage` | `m` |
 | `de_niwis` | `abfluss` | `m3/s` |
 | `de_niwis` | `wasserstand` | `m` |
+| `de_nrw` | `discharge` | `m3/s` |
+| `de_nrw` | `stage` | `m` |
 | `de_pegelonline` | `Q` | `m3/s` |
 | `de_pegelonline` | `TRM` | `cm` |
 | `de_pegelonline` | `TRM_WT` | `degC` |
@@ -504,6 +531,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_rlp` | `P15_W` | `m` |
 | `de_rlp` | `PTM_Q` | `m3/s` |
 | `de_rlp` | `PTM_W` | `m` |
+| `de_sh` | `abfluss` | `m3/s` |
+| `de_sh` | `wasserstand` | `m` |
 | `dk_vanda` | `discharge` | `m3/s` |
 | `dk_vanda` | `stage` | `m` |
 | `dk_vanda` | `temperature` | `degC` |
@@ -577,6 +606,10 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_bolzano` | `Q` | `m3/s` |
 | `it_bolzano` | `W` | `m` |
 | `it_bolzano` | `WT` | `degC` |
+| `it_lombardia` | `discharge_live` | `m3/s` |
+| `it_lombardia` | `discharge_validated` | `m3/s` |
+| `it_lombardia` | `stage_live` | `m` |
+| `it_lombardia` | `stage_validated` | `m` |
 | `it_piemonte` | `discharge_annual_max` | `m3/s` |
 | `it_piemonte` | `discharge_annual_mean` | `m3/s` |
 | `it_piemonte` | `discharge_annual_min` | `m3/s` |
@@ -605,6 +638,12 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `it_sir` | `discharge_daily` | `m3/s` |
 | `it_sir` | `stage_daily` | `m` |
 | `it_sir` | `stage_daily_historical` | `m` |
+| `it_umbria` | `discharge_daily_avgday` | `m3/s` |
+| `it_umbria` | `discharge_daily_max` | `m3/s` |
+| `it_umbria` | `discharge_daily_min` | `m3/s` |
+| `it_umbria` | `stage_daily_avgday` | `m` |
+| `it_umbria` | `stage_daily_max` | `m` |
+| `it_umbria` | `stage_daily_min` | `m` |
 | `lt_lhmt` | `discharge_daily_mean` | `m3/s` |
 | `lt_lhmt` | `stage_daily_mean` | `m` |
 | `lv_lvgmc` | `stage_hourly_mean` | `m` |

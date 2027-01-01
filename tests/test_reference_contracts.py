@@ -61,7 +61,12 @@ def documentation_site(tmp_path_factory, documentation_workspace):
             for name in names
             if name == "__pycache__"
             or Path(directory) / name
-            in (ROOT / "docs/index.md", ROOT / "docs/assets/coverage-map.png", ROOT / "docs/assets/station-explorer")
+            in (
+                ROOT / "docs/index.md",
+                ROOT / "docs/assets/coverage-map.png",
+                ROOT / "docs/assets/social-card.png",
+                ROOT / "docs/assets/station-explorer",
+            )
         },
     )
     # Reference rendering needs prepared asset paths, not a real browser bundle or map render.
@@ -70,6 +75,7 @@ def documentation_site(tmp_path_factory, documentation_workspace):
     (app / "index.html").write_text("<html></html>")
     (app / "catalogue.json").write_text("{}")
     (docs / "assets/coverage-map.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (docs / "assets/social-card.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     outputs = [ROOT / "docs/index.md"]
     before = {path: path.read_bytes() if path.exists() else None for path in outputs}
     config = load_config(str(ROOT / "mkdocs.yml"), strict=True, site_dir=str(site), docs_dir=str(docs))
@@ -235,6 +241,6 @@ def test_request_policies_page_renders_all_services(documentation_site):
     assert 'id="policies-by-provider"' in rendered
     table_section = rendered.split('id="policies-by-provider"', 1)[1]
     rows = re.findall(r"<tr>(.*?)</tr>", table_section, re.DOTALL)[1:]
-    assert len(rows) == 56
+    assert len(rows) == 64
     for provider_id in BUILTIN_PROVIDER_IDS:
         assert f">{provider_id}</code>" in table_section

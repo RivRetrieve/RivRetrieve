@@ -146,15 +146,21 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.br_ana import series as br_ana_series
     from rivretrieve._internal.providers.ch_foen import official_series as ch_foen_series
     from rivretrieve._internal.providers.co_ideam import series as co_ideam_series
+    from rivretrieve._internal.providers.de_berlin import series as de_berlin_series
+    from rivretrieve._internal.providers.de_bw import series as de_bw_series
+    from rivretrieve._internal.providers.de_nrw import series as de_nrw_series
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
     from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
+    from rivretrieve._internal.providers.de_sh import series as de_sh_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
     from rivretrieve._internal.providers.es_aca import series as es_aca_series
     from rivretrieve._internal.providers.es_cedex import series as es_cedex_series
     from rivretrieve._internal.providers.it_arpae import series as it_arpae_series
     from rivretrieve._internal.providers.it_bolzano import series as it_bolzano_series
+    from rivretrieve._internal.providers.it_lombardia import series as it_lombardia_series
     from rivretrieve._internal.providers.it_piemonte import series as it_piemonte_series
     from rivretrieve._internal.providers.it_sir import series as it_sir_series
+    from rivretrieve._internal.providers.it_umbria import series as it_umbria_series
     from rivretrieve._internal.providers.lv_lvgmc import series as lv_lvgmc_series
     from rivretrieve._internal.providers.nl_rws import series as nl_rws_series
     from rivretrieve._internal.providers.no_nve import series as no_nve_series
@@ -212,6 +218,39 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     co_etiqueta = next(iter(co_ideam_series.SPECS_BY_ETIQUETA))
     assert co_ideam_series.series_physical_facts(co_etiqueta) is co_ideam_series.series_physical_facts(co_etiqueta)
 
+    for berlin_spec in de_berlin_series.PRODUCT_SPECS:
+        assert de_berlin_series.physical_facts(berlin_spec.product_id) is de_berlin_series.physical_facts(
+            berlin_spec.product_id
+        )
+        assert de_berlin_series.product_identity(berlin_spec.product_id) is de_berlin_series.product_identity(
+            berlin_spec.product_id
+        )
+    berlin_a = de_berlin_series.resolve_source_series("5827700", "discharge_daily_mean")
+    berlin_b = de_berlin_series.resolve_source_series("5803200", "discharge_daily_mean")
+    assert berlin_a.facts[0] is berlin_b.facts[0]
+    assert berlin_a.identity is berlin_b.identity
+
+    for bw_spec in de_bw_series.SERIES_SPECS:
+        assert de_bw_series.product_facts(bw_spec.product_id) is de_bw_series.product_facts(bw_spec.product_id)
+        assert de_bw_series.product_identity(bw_spec.product_id) is de_bw_series.product_identity(bw_spec.product_id)
+    bw_a = de_bw_series.source_series("105", "daily_discharge")
+    bw_b = de_bw_series.source_series("1137", "daily_discharge")
+    assert bw_a.facts[0] is bw_b.facts[0]
+    assert bw_a.identity is bw_b.identity
+
+    for nrw_spec in de_nrw_series.PRODUCT_SPECS:
+        assert de_nrw_series.product_identity(nrw_spec.product_id) is de_nrw_series.product_identity(
+            nrw_spec.product_id
+        )
+    assert de_nrw_series.physical_facts("discharge", "m3/s") is de_nrw_series.physical_facts("discharge", "m3/s")
+    assert de_nrw_series.physical_facts("stage", "cm", time_zone_known=False) is de_nrw_series.physical_facts(
+        "stage", "cm", time_zone_known=False
+    )
+    nrw_a = de_nrw_series.source_series("2718193000100", "discharge", "m3/s")
+    nrw_b = de_nrw_series.source_series("2785790000300", "discharge", "m3/s")
+    assert nrw_a.facts[0] is nrw_b.facts[0]
+    assert nrw_a.identity is nrw_b.identity
+
     de_a = de_pegelonline_series.source_series("s1", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     de_b = de_pegelonline_series.source_series("s2", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     assert de_a.facts[0] is de_b.facts[0]
@@ -220,6 +259,15 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     assert de_rlp_series.physical_facts(rlp_spec, pnp_datum="DHHN2016") is (
         de_rlp_series.physical_facts(rlp_spec, pnp_datum="DHHN2016")
     )
+
+    assert de_sh_series.placeholder_physical_facts("abfluss") is de_sh_series.placeholder_physical_facts("abfluss")
+    assert de_sh_series.placeholder_identity("abfluss") is de_sh_series.placeholder_identity("abfluss")
+    assert de_sh_series.physical_facts("wasserstand", "mw") is de_sh_series.physical_facts("wasserstand", "mw")
+    assert de_sh_series.series_identity("wasserstand", "mw") is de_sh_series.series_identity("wasserstand", "mw")
+    sh_a = de_sh_series.source_series("114069", "abfluss", "mw")
+    sh_b = de_sh_series.source_series("114200", "abfluss", "mw")
+    assert sh_a.facts[0] is sh_b.facts[0]
+    assert sh_a.identity is sh_b.identity
 
     assert dk_vanda_series.stage_identity("result") is dk_vanda_series.stage_identity("result")
     assert dk_vanda_series.stage_facts("result") is dk_vanda_series.stage_facts("result")
@@ -240,12 +288,35 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     pie_spec = next(iter(it_piemonte_series.SPECS_BY_PRODUCT_ID.values()))
     assert it_piemonte_series.product_physical_facts(pie_spec) is it_piemonte_series.product_physical_facts(pie_spec)
 
+    assert it_lombardia_series.product_facts("discharge_validated") is it_lombardia_series.product_facts(
+        "discharge_validated"
+    )
+    assert it_lombardia_series.product_identity("discharge_validated") is it_lombardia_series.product_identity(
+        "discharge_validated"
+    )
+    lom_a = it_lombardia_series.source_series("871", "discharge_validated")
+    lom_b = it_lombardia_series.source_series("826", "discharge_validated")
+    assert lom_a.facts[0] is lom_b.facts[0]
+    assert lom_a.identity is lom_b.identity
+
     assert it_sir_series.product_facts("discharge_daily") is it_sir_series.product_facts("discharge_daily")
     assert it_sir_series.product_identity("discharge_daily") is it_sir_series.product_identity("discharge_daily")
     sir_a = it_sir_series.source_series("TOS01004005", "discharge_daily")
     sir_b = it_sir_series.source_series("TOS01004411", "discharge_daily")
     assert sir_a.facts[0] is sir_b.facts[0]
     assert sir_a.identity is sir_b.identity
+
+    for umbria_spec in it_umbria_series.SERIES_SPECS:
+        assert it_umbria_series.product_facts(umbria_spec.product_id) is it_umbria_series.product_facts(
+            umbria_spec.product_id
+        )
+        assert it_umbria_series.product_identity(umbria_spec.product_id) is it_umbria_series.product_identity(
+            umbria_spec.product_id
+        )
+    umbria_a = it_umbria_series.source_series("354500", "discharge_daily_avgday")
+    umbria_b = it_umbria_series.source_series("77000", "discharge_daily_avgday")
+    assert umbria_a.facts[0] is umbria_b.facts[0]
+    assert umbria_a.identity is umbria_b.identity
 
     lv_a = lv_lvgmc_series.source_series("HD073548", "stage_hourly_mean")
     lv_b = lv_lvgmc_series.source_series("HD073052", "stage_hourly_mean")

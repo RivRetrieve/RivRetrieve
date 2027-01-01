@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 47
+    assert len(covered_providers) == 53
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -113,10 +113,12 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
     [
         ("ch_foen", "ch_foen.bafu_graphql", ServicePolicyOverride(page_size=10_001)),
         ("br_ana", "br_ana.hidroweb", ServicePolicyOverride(request_window_days=367)),
+        ("de_sh", "de_sh.opendata", ServicePolicyOverride(minimum_interval_seconds=5.0)),
         ("ee_est", "ee_est.keskkonnaandmed", ServicePolicyOverride(page_size=20_001)),
         ("es_aca", "es_aca.socrata", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("fi_syke", "fi_syke.odata", ServicePolicyOverride(page_size=501)),
         ("fr_hubeau", "fr_hubeau.api", ServicePolicyOverride(page_size=20_001)),
+        ("it_lombardia", "it_lombardia.socrata", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(max_in_flight=2)),
         ("us_usgs", "us_usgs.waterdata", ServicePolicyOverride(page_size=50_001)),
@@ -1110,6 +1112,29 @@ def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:
     assert relaxed.services[0].max_in_flight == 4
 
 
+def test_de_bw_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("de_bw")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "de_bw.udo"
+    assert svc.host_origins == ("https://umweltdaten.lubw.baden-wuerttemberg.de",)
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.timeout_seconds == 60.0
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "de_bw",
+        policy=RequestPolicy(
+            services={"de_bw.udo": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
+
+
 def test_de_rlp_service_policy_uses_overridable_recommendation() -> None:
     effective = rr.policy("de_rlp")
     assert len(effective.services) == 1
@@ -1131,6 +1156,36 @@ def test_de_rlp_service_policy_uses_overridable_recommendation() -> None:
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
     assert relaxed.services[0].max_in_flight == 2
+
+
+def test_de_sh_service_policies_split_hsi_recommendation_and_opendata_crawl_delay() -> None:
+    effective = rr.policy("de_sh")
+    assert [svc.service_id for svc in effective.services] == ["de_sh.hsi", "de_sh.opendata"]
+    by_id = {svc.service_id: svc for svc in effective.services}
+
+    hsi = by_id["de_sh.hsi"]
+    assert hsi.host_origins == ("https://hsi-sh.de",)
+    assert hsi.operations == ("observations",)
+    assert hsi.minimum_interval_seconds == 1.0
+    assert hsi.max_in_flight == 1
+    assert hsi.timeout_seconds == 60.0
+    assert "no numeric rate limit" in (hsi.notes or "")
+
+    opendata = by_id["de_sh.opendata"]
+    assert opendata.host_origins == ("https://opendata.schleswig-holstein.de",)
+    assert opendata.operations == ("catalogue_capture",)
+    assert opendata.minimum_interval_seconds == 10.5
+    assert opendata.max_in_flight == 1
+
+    relaxed = rr.policy(
+        "de_sh",
+        policy=RequestPolicy(
+            services={"de_sh.hsi": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    relaxed_hsi = next(svc for svc in relaxed.services if svc.service_id == "de_sh.hsi")
+    assert relaxed_hsi.minimum_interval_seconds == 0.5
+    assert relaxed_hsi.max_in_flight == 2
 
 
 def test_il_iwa_service_policy_uses_overridable_recommendation() -> None:

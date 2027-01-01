@@ -74,6 +74,7 @@ PAGES = [
     "docs/examples/camels-us.md",
     "docs/request-policies.md",
     "docs/station-metadata.md",
+    "docs/map.md",
     "docs/catalogue-evidence.md",
     "docs/maintenance/evidence.md",
     "docs/catalogue-provenance.md",
@@ -130,6 +131,7 @@ def test_documentation_home_keeps_interactive_map_link(tmp_path, monkeypatch):
     (app / "index.html").write_text("<html></html>")
     (app / "catalogue.json").write_text("{}")
     (tmp_path / "assets/coverage-map.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "assets/social-card.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     commands = []
     monkeypatch.setattr(hooks.subprocess, "run", lambda command, **kwargs: commands.append(command))
     hooks.on_pre_build({})
@@ -268,7 +270,7 @@ def test_service_policies_generator_surfaces_all_services_bounds_and_drift(tmp_p
     namespace = runpy.run_path(str(ROOT / "scripts/generate_reference.py"))
     table = namespace["render_service_policies_table"]()
     data_rows = [line for line in table.splitlines() if line.startswith("| [`")]
-    assert len(data_rows) == 56
+    assert len(data_rows) == 64
     for provider_id in BUILTIN_PROVIDER_IDS:
         assert f"[`{provider_id}`](providers/{provider_id}.md)" in table
 

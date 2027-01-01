@@ -1,3 +1,7 @@
+---
+description: Upstream API rate limits, pacing defaults, quota wait handling, and per-provider request policies in RivRetrieve.
+---
+
 # Request policies and rate limits
 
 RivRetrieve declares a request policy for each upstream service before any
@@ -163,7 +167,7 @@ Policy and quota failures use distinct codes and exceptions:
 
 ## Shared transport defaults
 
-Across all 50 built-in services, the following transport defaults are uniform
+Across all 62 built-in services, the following transport defaults are uniform
 and omitted from the per-service table below:
 
 - `timeout_seconds`: `60.0` s per HTTP attempt.
@@ -174,12 +178,13 @@ and omitted from the per-service table below:
 - `max_pending_results`: `8` completed worker responses buffered in memory.
 - `max_quota_wait_seconds`: `None` (unbounded for known-reset quotas).
 
-Streaming defaults for bulk downloads differ on four services:
+Streaming defaults for bulk downloads differ on six services:
 `stream_read_timeout_seconds` is `120.0` s on `ca_eccc.hydat`,
-`cl_dga.mop_bulk`, `es_cedex.cedex_portal`, and `pl_imgw.danepubliczne`
-(`60.0` s elsewhere), and `stream_chunk_bytes` is `262,144` bytes on
-`ca_eccc.hydat`, `cl_dga.mop_bulk`, and `es_cedex.cedex_portal` (`65,536` bytes
-elsewhere).
+`cl_dga.mop_bulk`, `de_nrw.opengeodata_nrw`, `es_cedex.cedex_portal`,
+`it_umbria.ckan_bulk`, and `pl_imgw.danepubliczne` (`60.0` s elsewhere), and
+`stream_chunk_bytes` is `262,144` bytes on `ca_eccc.hydat`, `cl_dga.mop_bulk`,
+`de_nrw.opengeodata_nrw`, `es_cedex.cedex_portal`, and `it_umbria.ckan_bulk`
+(`65,536` bytes elsewhere).
 
 Header-guided rate-limit feedback (`rate_limit_feedback`) is currently declared
 only by `us_usgs.waterdata`, which reads `X-RateLimit-Limit`,
@@ -216,9 +221,14 @@ column.
 | [`co_ideam`](providers/co_ideam.md) | `co_ideam.s3_csv` | public | `observations` | 0.1 s | 4 | none | none |
 | [`cz_chmi`](providers/cz_chmi.md) | `cz_chmi.opendata` | public | `observations`, `catalogue_capture` | 0.1 s | 4 | none | none |
 | [`de_bayern`](providers/de_bayern.md) | `de_bayern.gkd` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
+| [`de_berlin`](providers/de_berlin.md) | `de_berlin.wasserportal_berlin` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
+| [`de_bw`](providers/de_bw.md) | `de_bw.udo` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`de_niwis`](providers/de_niwis.md) | `de_niwis.api` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | window 14,000 d (correctness max 14,999 d) | none |
+| [`de_nrw`](providers/de_nrw.md) | `de_nrw.opengeodata_nrw` | public | `bulk_index`, `bulk_download`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `de_pegelonline.rest_v2` | public | `observations` | 0.25 s | 2 | none | none |
 | [`de_rlp`](providers/de_rlp.md) | `de_rlp.restdienste` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
+| [`de_sh`](providers/de_sh.md) | `de_sh.hsi` | public | `observations` | 1 s | 1 | none | none |
+| [`de_sh`](providers/de_sh.md) | `de_sh.opendata` | public | `catalogue_capture` | 10.5 s (publisher min 10 s) | 1 | none | none |
 | [`dk_vanda`](providers/dk_vanda.md) | `dk_vanda.vanda` | public | `observations` | 0.25 s | 2 | none | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.estmodel` | public | `observations` | 0.2 s | 4 | window 25 y | none |
 | [`ee_est`](providers/ee_est.md) | `ee_est.keskkonnaandmed` | public | `observations`, `lookup` | 0.25 s | 2 | page max 20,000 (publisher); window 365 d | none |
@@ -235,11 +245,14 @@ column.
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.dati_simc` | public | `observations` | 0.5 s | 2 | none | none |
 | [`it_arpae`](providers/it_arpae.md) | `it_arpae.rt_data` | public | `observations`, `lookup` | 0.5 s | 2 | none | none |
 | [`it_bolzano`](providers/it_bolzano.md) | `it_bolzano.meteo_v1` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
+| [`it_lombardia`](providers/it_lombardia.md) | `it_lombardia.socrata` | anonymous | `observations`, `catalogue_capture` | 1.15 s (publisher min 1 s) | 1 | batch 25; page 50,000 | unpublished per IP (publisher) |
+| [`it_lombardia`](providers/it_lombardia.md) | `it_lombardia.socrata` | keyed | `observations`, `catalogue_capture` | 1 s (publisher) | 2 | batch 25; page 50,000 | unpublished per account (publisher) |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.meteoidro` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.rischi_naturali` | public | `observations`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`it_piemonte`](providers/it_piemonte.md) | `it_piemonte.webgis_flora` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | none | none |
 | [`it_sir`](providers/it_sir.md) | `it_sir.portal` | public | `observations`, `catalogue_capture` | 1.25 s | 1 | none | none |
 | [`it_sir`](providers/it_sir.md) | `it_sir.geoserver` | public | `catalogue_capture` | 1.25 s | 1 | none | none |
+| [`it_umbria`](providers/it_umbria.md) | `it_umbria.ckan_bulk` | public | `bulk_index`, `bulk_download` | 0.5 s | 2 | none | none |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `lt_lhmt.meteo_lt` | public | `observations`, `catalogue_capture` | 0.35 s | 2 | none | 180 / min per IP, rolling (publisher); 20,000 / day per IP, rolling (publisher) |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `lv_lvgmc.datagovlv_ckan` | public | `observations` | 0.25 s | 2 | none | none |
 | [`nl_rws`](providers/nl_rws.md) | `nl_rws.ddapi20` | public | `observations` | 1 s | 1 | none | none |

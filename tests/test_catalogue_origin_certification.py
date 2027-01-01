@@ -57,8 +57,15 @@ from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
 from rivretrieve._internal.provider_manifest import BUILTIN_PROVIDER_IDS
 from rivretrieve._internal.providers.cl_dga.origins import ChileUnsignedDmsConversion
+from rivretrieve._internal.providers.de_nrw.origins import (
+    DeNrwMixedCoordinateConversion,
+    DeNrwMixedCrsConversion,
+)
 from rivretrieve._internal.providers.fr_hubeau.origins import HydrometryCoordinateConversion
 from rivretrieve._internal.providers.it_sir.origins import SirMixedCoordinateConversion, SirMixedCrsConversion
+from rivretrieve._internal.providers.it_umbria.origins import CRS_CONVERSION as IT_UMBRIA_CRS_CONVERSION
+from rivretrieve._internal.providers.it_umbria.origins import LAT_CONVERSION as IT_UMBRIA_LAT_CONVERSION
+from rivretrieve._internal.providers.it_umbria.origins import LON_CONVERSION as IT_UMBRIA_LON_CONVERSION
 from rivretrieve._internal.providers.za_iucma.origins import (
     SridToEpsgCrsConversion,
     WktMultipointCoordinateConversion,
@@ -306,7 +313,10 @@ _PYPROJ_COORDINATE_PROVIDERS = frozenset(
     provider
     for provider, cases in DECLARATIONS.items()
     if any(
-        isinstance(origin, Field) and isinstance(origin.conversion, (PyprojCrsConversion, SirMixedCoordinateConversion))
+        isinstance(origin, Field)
+        and isinstance(
+            origin.conversion, (PyprojCrsConversion, SirMixedCoordinateConversion, DeNrwMixedCoordinateConversion)
+        )
         for case in cases
         for origin in case.declarations.values()
     )
@@ -317,7 +327,18 @@ def test_pyproj_coordinate_provider_scope_matches_build_catalogue_conversions() 
     assert (
         frozenset(
             ProviderId(provider)
-            for provider in ("de_rlp", "dk_vanda", "ee_est", "es_aca", "es_cedex", "il_iwa", "it_sir", "si_arso")
+            for provider in (
+                "de_berlin",
+                "de_nrw",
+                "de_rlp",
+                "dk_vanda",
+                "ee_est",
+                "es_aca",
+                "es_cedex",
+                "il_iwa",
+                "it_sir",
+                "si_arso",
+            )
         )
         == _PYPROJ_COORDINATE_PROVIDERS
     )
@@ -440,6 +461,23 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         require_complete_pair=True,
         strict_numeric=True,
     )
+    de_berlin_proj = PyprojCrsConversion(
+        ConversionName("utm33_epsg32633_to_wgs84"),
+        source_crs="EPSG:32633",
+        target_crs="EPSG:4326",
+        x_column=NativeColumn("rechtswert"),
+        y_column=NativeColumn("hochwert"),
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
+    de_berlin_crs = ConstantCrsConversion(
+        ConversionName("utm33_epsg32633_to_wgs84_crs"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("rechtswert"), NativeColumn("hochwert")),
+        on_missing="unknown",
+        require_complete_pair=True,
+        strict_numeric=True,
+    )
     de_rlp_proj = PyprojCrsConversion(
         ConversionName("utm32_epsg25832_to_wgs84"),
         source_crs="EPSG:25832",
@@ -448,6 +486,20 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         y_column=NativeColumn("hochwert"),
         require_complete_pair=True,
         strict_numeric=True,
+    )
+    de_bw_crs = ConstantCrsConversion(
+        ConversionName("de_bw_crs_epsg4326"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("longitude"), NativeColumn("latitude")),
+        on_missing="unknown",
+        require_complete_pair=True,
+    )
+    de_sh_crs = ConstantCrsConversion(
+        ConversionName("de_sh_crs_epsg4326"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("longitude"), NativeColumn("latitude")),
+        on_missing="unknown",
+        require_complete_pair=True,
     )
     de_rlp_crs = ConstantCrsConversion(
         ConversionName("utm32_epsg25832_to_wgs84_crs"),
@@ -642,12 +694,33 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("longitude", FloatConversion()),
             "crs": unpublished("https://www.gkd.bayern.de/de/fluesse/abfluss"),
         },
+        (ProviderId("de_berlin"), "stations"): {
+            "provider_id": authored("de_berlin"),
+            "station_id": field("station_id"),
+            "latitude": field("hochwert", de_berlin_proj),
+            "longitude": field("rechtswert", de_berlin_proj),
+            "crs": field("rechtswert", de_berlin_crs),
+        },
+        (ProviderId("de_bw"), "stations"): {
+            "provider_id": authored("de_bw"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude"),
+            "longitude": field("longitude"),
+            "crs": field("latitude", de_bw_crs),
+        },
         (ProviderId("de_niwis"), "stations"): {
             "provider_id": authored("de_niwis"),
             "station_id": field("station_id"),
             "latitude": field("breite", NullableFloatConversion()),
             "longitude": field("laenge", NullableFloatConversion()),
             "crs": unpublished("https://niwis-online.de/api/redaktion/215"),
+        },
+        (ProviderId("de_nrw"), "stations"): {
+            "provider_id": authored("de_nrw"),
+            "station_id": field("station_id"),
+            "latitude": field("KOORDYY", DeNrwMixedCoordinateConversion()),
+            "longitude": field("KOORDX", DeNrwMixedCoordinateConversion()),
+            "crs": field("KOORDX", DeNrwMixedCrsConversion()),
         },
         (ProviderId("de_pegelonline"), "stations"): {
             "provider_id": authored("de_pegelonline"),
@@ -662,6 +735,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("hochwert", de_rlp_proj),
             "longitude": field("rechtswert", de_rlp_proj),
             "crs": field("rechtswert", de_rlp_crs),
+        },
+        (ProviderId("de_sh"), "stations"): {
+            "provider_id": authored("de_sh"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", NullableFloatConversion()),
+            "longitude": field("longitude", NullableFloatConversion()),
+            "crs": field("latitude", de_sh_crs),
         },
         (ProviderId("fi_syke"), "stations"): {
             "provider_id": authored("fi_syke"),
@@ -795,6 +875,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "longitude": field("longitude"),
             "crs": documented("https://apps.arpae.it/REST/meteo_opendata_stazioni"),
         },
+        (ProviderId("it_lombardia"), "stations"): {
+            "provider_id": authored("it_lombardia"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude"),
+            "longitude": field("longitude"),
+            "crs": documented("https://dev.socrata.com/docs/datatypes/point.html"),
+        },
         (ProviderId("it_piemonte"), "stations"): {
             "provider_id": authored("it_piemonte"),
             "station_id": field("station_id"),
@@ -808,6 +895,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("wfs_y_epsg3003", SirMixedCoordinateConversion()),
             "longitude": field("wfs_x_epsg3003", SirMixedCoordinateConversion()),
             "crs": field("wfs_x_epsg3003", SirMixedCrsConversion()),
+        },
+        (ProviderId("it_umbria"), "stations"): {
+            "provider_id": authored("it_umbria"),
+            "station_id": field("station_id"),
+            "latitude": field("LATITUDINE", IT_UMBRIA_LAT_CONVERSION),
+            "longitude": field("LONGITUDINE", IT_UMBRIA_LON_CONVERSION),
+            "crs": field("LATITUDINE", IT_UMBRIA_CRS_CONVERSION),
         },
         (ProviderId("pl_imgw"), "stations"): {
             "provider_id": authored("pl_imgw"),
@@ -1116,6 +1210,7 @@ EXPECTED_CRS_COUNTS = {
     (ProviderId("is_imo"), "stations"): (67, "EPSG:4326"),
     (ProviderId("it_arpae"), "stations"): (380, "EPSG:4326"),
     (ProviderId("it_bolzano"), "stations"): (55, "EPSG:4326"),
+    (ProviderId("it_lombardia"), "stations"): (80, "EPSG:4326"),
     (ProviderId("it_piemonte"), "stations"): (144, "EPSG:4326"),
     (ProviderId("lt_lhmt"), "stations"): (97, "EPSG:4326"),
     (ProviderId("lv_lvgmc"), "stations"): (74, "EPSG:4326"),
@@ -1196,6 +1291,35 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "KoordErTmIta"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("de_berlin"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "rechtswert"
+        assert stations.height == 118
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 118
+    elif adapter.provider_id == ProviderId("de_bw"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "latitude"
+        assert stations.height == 255
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 253
+        assert stations.filter(pl.col("crs") == "unknown").height == 2
+        assert sorted(stations.filter(pl.col("crs") == "unknown")["station_id"].to_list()) == ["1118", "1462"]
+        expected_crs = [
+            "EPSG:4326" if val is not None else "unknown"
+            for val in case_native.data.sort("station_id")["latitude"].to_list()
+        ]
+        assert stations.sort("station_id")["crs"].to_list() == expected_crs
+    elif adapter.provider_id == ProviderId("de_sh"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "latitude"
+        assert stations.height == 514
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 513
+        assert stations.filter(pl.col("crs") == "unknown").height == 1
+        assert stations.filter(pl.col("crs") == "unknown")["station_id"].to_list() == ["114511"]
+        expected_crs = [
+            "EPSG:4326" if val is not None else "unknown"
+            for val in case_native.data.sort("station_id")["latitude"].to_list()
+        ]
+        assert stations.sort("station_id")["crs"].to_list() == expected_crs
     elif adapter.provider_id == ProviderId("de_pegelonline"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "latitude"
@@ -1210,6 +1334,21 @@ def _assert_reviewed_crs(
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "Coordinatenstelsel"
         assert stations["crs"].unique().to_list() == ["EPSG:4258"]
+    elif adapter.provider_id == ProviderId("de_nrw"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "KOORDX"
+        assert stations.height == 251
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 244
+        assert stations.filter(pl.col("crs") == "unknown").height == 7
+        assert sorted(stations.filter(pl.col("crs") == "unknown")["station_id"].to_list()) == [
+            "3941100000099",
+            "4569300000200",
+            "4592000000100",
+            "4611900000100",
+            "4611900000300",
+            "4617900000100",
+            "4761270000200",
+        ]
     elif adapter.provider_id == ProviderId("de_rlp"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "rechtswert"
@@ -1257,6 +1396,11 @@ def _assert_reviewed_crs(
             "TOS10005700",
             "TOS10005710",
         ]
+    elif adapter.provider_id == ProviderId("it_umbria"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "LATITUDINE"
+        assert stations.height == 52
+        assert stations["crs"].unique().to_list() == ["EPSG:4326"]
     elif adapter.provider_id == ProviderId("za_iucma"):
         assert isinstance(origin, Field)
         assert str(origin.native_column) == "srid"

@@ -1,3 +1,7 @@
+---
+description: "Offline station metadata in RivRetrieve: coordinates, drainage area, elevation, provider-specific extra fields, units, datums, and data rights."
+---
+
 # Station metadata
 
 `rr.metadata(selection)` returns one row per selected gauge in a fixed ten-column
@@ -146,9 +150,13 @@ established. A dash means the provider declares no field for that role.
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
+| [`de_berlin`](providers/de_berlin.md) | `Messstellenname` | `Gewässer` | — | `Pegelnullpunkt (m +NHN)` (m) | `Ausprägung`, `Betreiber`, `Flusskilometer`, `Messstellenstatus` |
+| [`de_bw`](providers/de_bw.md) | `Station` | `Gewässer` | — | — | — |
 | [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
+| [`de_nrw`](providers/de_nrw.md) | `station_name` | — | `EZG` (km2) | `Nullpunkt` (m) | `Betreiber`, `Datenpfleger`, `Errichtung`, `GewS`, `Kommune`, `Kreis`, `Meldepegel`, `Name`, `Zweck` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
+| [`de_sh`](providers/de_sh.md) | `station_name` | `water_body_name` | `einzugsgebiet` (km²) | — | `betriebsstatus`, `contact_name`, `gewaesserfolge`, `pnp`, `pnp_gueltig_ab`, `stillgelegtAm` |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | `alg_kpv`, `ehak_tekst`, `kood`, `lopp_kpv`, `seisund`, `veekogu_kkr_kood`, `veekogu_tyyp_selg`, `veekogum_nimi`; `suudmest` (km) |
 | [`es_aca`](providers/es_aca.md) | `DESC_ESTACION` | — | — | — | `DESC_CUENCA`, `DESC_SUBCUENCA`, `DESC_TERMINO_MUNICIPAL`, `DESC_TIPO_ESTACION`, `Superfície de conca drenada` |
@@ -161,8 +169,10 @@ established. A dash means the provider declares no field for that role.
 | [`is_imo`](providers/is_imo.md) | `station_name` | `river` | — | — | `active`, `owner`, `site_name`, `site_no`, `station_created`, `station_elevation`, `station_type` |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | `basin_name`, `macroarea_name`, `maintainer`, `municipality_name`, `owner`, `province_name`, `region_name`; `river_gauge_datum` (m) |
 | [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
+| [`it_lombardia`](providers/it_lombardia.md) | `nomestazione` | — | — | — | `provincia`, `quota` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
 | [`it_sir`](providers/it_sir.md) | `name` | `fiume` | `sup_kmq` (km2) | `quota` (m) | `comune`, `provincia`, `zona`; `zero_idrometrico` (m) |
+| [`it_umbria`](providers/it_umbria.md) | `NOME_STAZIONE` | — | — | — | `COMUNE`, `LOCALITA`, `PROVINCIA` |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — | `BEGIN_DATE` |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | `Omschrijving` |
@@ -562,6 +572,32 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
+<summary><code>de_berlin</code> (8 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `Messstellenname` | `station_name` | No | `String` | - | - | `wasserportal_tabelle_ow` | Official station name from Wasserportal Berlin's surface-water station table (tabelle_ow). | [Agency docs](https://wasserportal.berlin.de/start.php?anzeige=tabelle_ow&messanzeige=ms_all) |
+| `Gewässer` | `water_body_name` | No | `String` | - | - | `wasserportal_tabelle_ow` | Official German water-body name (Gewässer) from Wasserportal Berlin's station table. | [Agency docs](https://wasserportal.berlin.de/start.php?anzeige=tabelle_ow&messanzeige=ms_all) |
+| `Pegelnullpunkt (m +NHN)` | `elevation_m` | No | `Float64` | `m` | from `pegelnullpunkt_datum` | `wasserportal_tabelle_ow` | Gauge-zero altitude (Pegelnullpunkt) in metres above Normalhöhennull (NHN) from each stage gauge's station info page (gauge zero, not ground elevation); null on the 12 owq water-temperature-only stations. | [Agency docs](https://wasserportal.berlin.de/) |
+| `Betreiber` | - | Yes | `String` | - | - | `wasserportal_tabelle_ow` | Operating authority published in Wasserportal Berlin's station table (Land Berlin, WSV, or Land Mecklenburg-Vorpommern). | [Agency docs](https://wasserportal.berlin.de/start.php?anzeige=tabelle_ow&messanzeige=ms_all) |
+| `Ausprägung` | - | Yes | `String` | - | - | `wasserportal_tabelle_ow` | Station hydrometric classification published in Wasserportal Berlin's station table (Wasserstand, Wasserstand \| Durchfluss, Online-Messstelle, or Messstation). | [Agency docs](https://wasserportal.berlin.de/start.php?anzeige=tabelle_ow&messanzeige=ms_all) |
+| `Flusskilometer` | - | Yes | `Float64` | - | - | `wasserportal_tabelle_ow` | River stationing value (Flusskilometer) from Wasserportal Berlin's station table (blank and 'keine Angabe' mapped to null; no explicit unit suffix is printed in the header). | [Agency docs](https://wasserportal.berlin.de/start.php?anzeige=tabelle_ow&messanzeige=ms_all) |
+| `Messstellenstatus` | - | Yes | `String` | - | - | `wasserportal_tabelle_ow` | Operational status published for Land Berlin stations (Aktiv, Inaktiv, Defekt, Inbetriebnahme); null on WSV and Land Mecklenburg-Vorpommern rows. | [Agency docs](https://wasserportal.berlin.de/start.php?anzeige=tabelle_ow&messanzeige=ms_all) |
+| `pegelnullpunkt_datum` | `elevation_datum` | No | `String` | - | - | `wasserportal_tabelle_ow` | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>de_bw</code> (2 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Station` | `station_name` | No | `String` | `udo_landespegel_kml` | Official LUBW Landespegel station name from UDO 4.0 KML export (preserves '(Add.)' suffixes verbatim; avoids double-space glitches on 2301 and 47540 in D Messstelle). | [Agency docs](https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel) |
+| `Gewässer` | `water_body_name` | No | `String` | `udo_landespegel_kml` | Official water-body name (German: Gewässer) from UDO 4.0 KML export. | [Agency docs](https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel) |
+
+</details>
+
+<details>
 <summary><code>de_niwis</code> (12 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
@@ -578,6 +614,26 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `lageGewaesser` | - | Yes | `String` | - | - | `niwis_stammdaten` | Not documented | - |
 | `bemerkung` | - | Yes | `String` | - | - | `niwis_stammdaten` | Agency remarks on gauge regulation, hydrometric conditions, or site changes (German: Bemerkungen); preserves '0' verbatim on 16 DENW (LANUV NRW) stations. | [Agency docs](https://niwis-online.de/api/redaktion/215) |
 | `hoehensystem` | `elevation_datum` | No | `String` | - | - | `niwis_stammdaten` | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>de_nrw</code> (12 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `station_name` | `station_name` | No | `String` | - | `nrw_hydro` | Gauge name from LANUK's Hydrologische-Stationen-NRW CSV (232 gauges), OpenHygon-Pegel-Stationen_EPSG4326.txt fallback (12 post-2024-06-12 gauges), or hydro/ archive CSV filename (7 archive-only historical gauges). | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `EZG` | `drainage_area_km2` | No | `Float64` | `km2` | `nrw_hydro` | Catchment area (Einzugsgebiet) in km² from Hydrologische-Stationen-NRW CSV; published numeric values are preserved verbatim, including 0.0 on 3 gauges (2745400000100 Bliesheim2, 2764590000200 Hemer_Hüttenspring, 2850000000200 Veert) where 0.0 acts as an agency placeholder, while NA maps to null. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Nullpunkt` | `elevation_m` | No | `Float64` | `m` | `nrw_hydro` | Gauge-zero elevation (Pegelnullpunkt) in metres from Hydrologische-Stationen-NRW CSV; published numeric values are preserved verbatim, including 0.0 on 2 gauges (2764590000200 Hemer_Hüttenspring, 2721421000100 Langenfeld) and sentinel 9999.9 on 2766424000100 Rehringhausen. Per-station vertical datum (DHHN92 vs. DHHN2016) is unpublished. | [Agency docs](https://open.nrw/dataset/90dd4fb9-1182-455c-9154-ff465c1fe33d) |
+| `Name` | - | Yes | `String` | - | `nrw_hydro` | NRW catchment polygon name (Einzugsgebiet) from Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Betreiber` | - | Yes | `String` | - | `nrw_hydro` | Station operator name as published in Hydrologische-Stationen-NRW CSV (older rows still show LANUV). | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Datenpfleger` | - | Yes | `String` | - | `nrw_hydro` | Responsible regional data-stewardship office in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Zweck` | - | Yes | `String` | - | `nrw_hydro` | Monitoring network tier (Grundmessnetz, Verdichtungsmessnetz, or Sondermessnetz des Landes). | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Meldepegel` | - | Yes | `String` | - | `nrw_hydro` | Flood-reporting gauge indicator ('ja' or 'nein') in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Errichtung` | - | Yes | `Date` | - | `nrw_hydro` | Station establishment date parsed from YYYYMMDD in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Kommune` | - | Yes | `String` | - | `nrw_hydro` | Municipality (Kommune) where the gauge is located in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `Kreis` | - | Yes | `String` | - | `nrw_hydro` | Administrative district (Kreis) in Hydrologische-Stationen-NRW CSV. | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
+| `GewS` | - | Yes | `Float64` | - | `nrw_hydro` | Not documented | [Agency docs](https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/) |
 
 </details>
 
@@ -608,6 +664,24 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `pnp_value_m` | `elevation_m` | No | `Float64` | `m` | from `pnp_datum` | `rest_v01_messstellen` | Gauge-zero altitude (Pegelnullpunkt) in metres above the published vertical datum, parsed from pnp (gauge zero, not ground elevation). | - |
 | `pnp` | - | Yes | `String` | - | - | `rest_v01_messstellen` | Verbatim LfU RLP gauge-zero (Pegelnullpunkt) string combining the altitude value in metres and its parenthetical vertical datum. | - |
 | `pnp_datum` | `elevation_datum` | No | `String` | - | - | `rest_v01_messstellen` | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>de_sh</code> (10 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `station_name` | `station_name` | No | `String` | - | `ckan_lfu` | Not documented | - |
+| `water_body_name` | `water_body_name` | No | `String` | - | `ckan_lfu` | Not documented | - |
+| `betriebsstatus` | - | Yes | `String` | - | `ckan_lfu` | Not documented | - |
+| `contact_name` | - | Yes | `String` | - | `ckan_lfu` | Not documented | - |
+| `einzugsgebiet` | `drainage_area_km2` | No | `Float64` | `km²` | `llur_stammdaten` | Catchment area in square kilometres (German: Größe des Einzugsgebiets in km²). | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `gewaesserfolge` | - | Yes | `String` | - | `llur_stammdaten` | Hydrographic river-chain hierarchy (German: Gewässerfolge); not populated for all stations. | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `stillgelegtAm` | - | Yes | `Date` | - | `llur_stammdaten` | Decommissioning date in ISO 8601 (German: Datum der Stilllegung). | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `pnp` | - | Yes | `Float64` | - | `llur_stammdaten` | Gauge-zero height (German: Höhe des Pegelnullpunkt); kept verbatim as an extra column because pegel-stammdaten.json states neither unit nor vertical datum and includes 0.0 values. | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `pnp_gueltig_ab` | - | Yes | `Date` | - | `llur_stammdaten` | Validity start date of the recorded gauge-zero height in ISO 8601 (German: Gültigkeit des Pegelnullpunkts). | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
 
@@ -861,6 +935,17 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
+<summary><code>it_lombardia</code> (3 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `nomestazione` | `station_name` | No | `String` | `nf78_nj6b` | Not documented | - |
+| `provincia` | - | Yes | `String` | `nf78_nj6b` | Not documented | - |
+| `quota` | - | Yes | `Float64` | `nf78_nj6b` | Not documented | - |
+
+</details>
+
+<details>
 <summary><code>it_piemonte</code> (33 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
@@ -914,6 +999,18 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `comune` | - | Yes | `String` | - | `sir_toscana_registry` | Italian municipality (Comune) where the gauge is located. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
 | `provincia` | - | Yes | `String` | - | `sir_toscana_registry` | Two-letter Italian province code (Provincia). | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
 | `zona` | - | Yes | `String` | - | `sir_toscana_registry` | Tuscany civil-protection alert zone code (Zone Allerta CFR, Del. 395/2015). | [Agency docs](https://dati.toscana.it/dataset/zone-allerta-395) |
+
+</details>
+
+<details>
+<summary><code>it_umbria</code> (4 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `NOME_STAZIONE` | `station_name` | No | `String` | `umbria_ckan_storico` | Official Servizio Idrografico station name embedded in the daily storico observation archives (exact parity with sir_stazioni_meteo Elenco Stazioni across all matched stations). | [Agency docs](https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico) |
+| `COMUNE` | - | Yes | `String` | `umbria_ckan_storico` | Municipality (Comune) of the station from the daily storico observation archives (clean ASCII uppercase; avoids HTML-entity and UTF-8 mojibake present on 5 rows of Elenco Stazioni). | [Agency docs](https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico) |
+| `PROVINCIA` | - | Yes | `String` | `umbria_sir_stazioni_meteo` | Two-letter Italian province code (PG or TR) from sir_stazioni_meteo Elenco Stazioni; null for station 913200 (Terria di Contra), which is absent from the 2021-09-06 registry snapshot. | [Agency docs](https://dati.regione.umbria.it/dataset/sir_stazioni_meteo) |
+| `LOCALITA` | - | Yes | `String` | `umbria_sir_stazioni_meteo` | Locality or site description (Località) from sir_stazioni_meteo Elenco Stazioni; blank strings normalized to null (null for 913300 Scheggino and 913200 Terria di Contra). | [Agency docs](https://dati.regione.umbria.it/dataset/sir_stazioni_meteo) |
 
 </details>
 
@@ -1448,9 +1545,21 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [LfU / GKD Bayern's terms](providers/de_bayern.md#terms-and-citation) apply CC BY 4.0 to
   downloadable hydrological data and require attribution
   (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`).
+- [SenMVKU / Wasserportal Berlin's terms](providers/de_berlin.md#terms-and-citation) apply
+  Datenlizenz Deutschland – Namensnennung – Version 2.0 (`dl-de/by-2-0`) and require
+  attribution (`Wasserportal Berlin / [Titel des Datensatzes/ Nummer der Messstelle]`).
 - [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
   Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
   the licence and data, access/status dates, and an indication of any modifications.
+- [LUBW's UIS terms](providers/de_bw.md#terms-and-citation) (`UIS-Nutzungsvereinbarung`)
+  permit free reuse with mandatory attribution (`Grundlage: Daten aus dem
+  Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg`)
+  and leave a short SPDX licence identifier unestablished (`license` is `None`).
+- [LfU SH's terms](providers/de_sh.md#terms-and-citation) combine CC BY 4.0 (`LfU-SH`)
+  for CKAN `Pegel` datasets and observation CSVs with Datenlizenz Deutschland
+  Namensnennung 2.0 (`dl-by-de/2.0`, `LLUR-SH`) for the frozen 2020-01-22
+  `pegel-stammdaten` supplement (465/514 stations), leaving scalar `license` and
+  `citation` unset (`None`).
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
@@ -1470,6 +1579,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [Arpa Piemonte's terms](providers/it_piemonte.md#terms-and-citation) apply CC BY 4.0 and
   require attribution (`Fonte: Arpa Piemonte - www.arpa.piemonte.it`, and
   `Arpa Piemonte - Geoportale` for FLORA/RESBA).
+- [Regione Umbria's terms](providers/it_umbria.md#terms-and-citation) apply CC-BY 4.0 and
+  require citing the source and linking the original portal page where possible
+  (`https://dati.regione.umbria.it/notelegali/`).
 - [LHMT's terms](providers/lt_lhmt.md#terms-and-citation) require source attribution
   and apply CC BY-SA 4.0 unless stated otherwise. Adaptations must follow the licence's share-alike conditions.
 - [Waterinfo HIC's terms](providers/be_hic.md#terms-and-citation) reserve all intellectual

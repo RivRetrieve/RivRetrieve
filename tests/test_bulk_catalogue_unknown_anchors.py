@@ -10,7 +10,7 @@ from rivretrieve._internal.catalogues.artifact import load_packaged_catalogue_ar
 from rivretrieve._internal.providers.plugin import load_provider_plugin
 
 
-@pytest.mark.parametrize("provider", ["ca_eccc", "es_cedex", "pl_imgw"])
+@pytest.mark.parametrize("provider", ["ca_eccc", "de_nrw", "es_cedex", "it_umbria", "pl_imgw"])
 @pytest.mark.parametrize("representation", ["generator", "packaged"])
 def test_unknown_source_anchor_remains_unknown_in_canonical_products(provider, representation):
     plugin = load_provider_plugin(provider)

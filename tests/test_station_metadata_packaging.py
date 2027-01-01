@@ -196,6 +196,19 @@ assert de_niwis_mv["elevation_datum"] == "SNN76"
 assert de_niwis_mv["landcode"] == "DEMV"
 assert de_niwis_mv["lizenz"] == "cc by-sa 3.0"
 
+de_nrw_ahr = rr.metadata(rr.find(provider="de_nrw", station="2718193000100"), extra=True).row(0, named=True)
+assert de_nrw_ahr["station_name"] == "Ahrhütte-Neuhof"
+assert de_nrw_ahr["water_body_name"] is None
+assert de_nrw_ahr["elevation_datum"] is None
+assert de_nrw_ahr["crs"] == "EPSG:4326"
+assert de_nrw_ahr["Name"] == "Ahreinzugsgebiet_NRW"
+de_nrw_sentinel = rr.metadata(rr.find(provider="de_nrw", station="2766424000100"), extra=True).row(0, named=True)
+assert de_nrw_sentinel["station_name"] == "Rehringhausen"
+assert de_nrw_sentinel["elevation_m"] == 9999.9
+de_nrw_archive_only = rr.metadata(rr.find(provider="de_nrw", station="4611900000100"), extra=True).row(0, named=True)
+assert de_nrw_archive_only["crs"] == "unknown"
+assert de_nrw_archive_only["latitude"] is None
+
 it_bolzano_active = rr.metadata(rr.find(provider="it_bolzano", station="89940PG"), extra=True).row(0, named=True)
 assert it_bolzano_active["station_name"] == "ADIGE A SALORNO"
 assert it_bolzano_active["ALT"] == 205.57
@@ -298,6 +311,14 @@ assert it_arpae_summary["water_body_name"] == "TREBBIA"
 assert it_arpae_summary["drainage_area_km2"] is None
 assert it_arpae_summary["elevation_m"] == 272.0
 
+it_lombardia_summary = rr.metadata(rr.find(provider="it_lombardia", station="871"), extra=True).row(0, named=True)
+assert it_lombardia_summary["station_name"] == "Olginate S.Maria Lavello"
+assert it_lombardia_summary["water_body_name"] is None
+assert it_lombardia_summary["drainage_area_km2"] is None
+assert it_lombardia_summary["elevation_m"] is None
+assert it_lombardia_summary["provincia"] == "LC"
+assert it_lombardia_summary["quota"] == 198.0
+
 it_piemonte_summary = rr.metadata(rr.find(provider="it_piemonte", station="PIE-001058-900"), extra=True).row(0, named=True)
 assert it_piemonte_summary["station_name"] == "CARIGNANO PO"
 assert it_piemonte_summary["water_body_name"] == "PO"
@@ -318,6 +339,33 @@ assert de_rlp_burgen["elevation_m"] == 88977.0
 assert de_rlp_burgen["elevation_datum"] == "DHHN2016"
 assert de_rlp_burgen["pnp"] == "88977(DHHN2016)"
 
+de_sh_active = rr.metadata(rr.find(provider="de_sh", station="114069"), extra=True).row(0, named=True)
+assert de_sh_active["station_name"] == "Treia"
+assert de_sh_active["water_body_name"] == "Treene"
+assert de_sh_active["drainage_area_km2"] == 480.72
+assert de_sh_active["elevation_m"] is None
+assert de_sh_active["elevation_datum"] is None
+assert de_sh_active["betriebsstatus"] == "in Betrieb"
+assert de_sh_active["contact_name"] == "LKN, Husum"
+assert de_sh_active["gewaesserfolge"] == "Eider, Nordsee"
+assert de_sh_active["stillgelegtAm"] is None
+assert de_sh_active["pnp"] == -4.99
+assert str(de_sh_active["pnp_gueltig_ab"]) == "2018-01-01"
+assert de_sh_active["source_scopes"] == ["ckan_lfu", "llur_stammdaten"]
+de_sh_retired = rr.metadata(rr.find(provider="de_sh", station="114396"), extra=True).row(0, named=True)
+assert de_sh_retired["betriebsstatus"] == "stillgelegt"
+assert str(de_sh_retired["stillgelegtAm"]) == "1997-10-31"
+assert abs(de_sh_retired["pnp"] - 25.653999) < 1e-6
+de_sh_null_island = rr.find(provider="de_sh", station="114511")
+assert de_sh_null_island.locations[0].latitude is None
+assert de_sh_null_island.locations[0].longitude is None
+de_sh_null_meta = rr.metadata(de_sh_null_island, extra=True).row(0, named=True)
+assert de_sh_null_meta["station_name"] == "Bottschlotter See"
+assert de_sh_null_meta["drainage_area_km2"] is None
+assert de_sh_null_meta["pnp"] is None
+assert de_sh_null_meta["pnp_gueltig_ab"] is None
+assert de_sh_null_meta["source_scopes"] == ["ckan_lfu"]
+
 it_sir_auto = rr.metadata(rr.find(provider="it_sir", station="TOS01004659"), extra=True).row(0, named=True)
 assert it_sir_auto["station_name"] == "Nave di Rosano"
 assert it_sir_auto["water_body_name"] == "Arno"
@@ -335,6 +383,24 @@ assert it_sir_trad["elevation_m"] is None
 assert it_sir_trad["zero_idrometrico"] is None
 assert it_sir_trad["provincia"] == "PT"
 
+it_umbria_full = rr.metadata(rr.find(provider="it_umbria", station="25300"), extra=True).row(0, named=True)
+assert it_umbria_full["station_name"] == "Ponticelli"
+assert it_umbria_full["water_body_name"] is None
+assert it_umbria_full["drainage_area_km2"] is None
+assert it_umbria_full["elevation_m"] is None
+assert it_umbria_full["elevation_datum"] is None
+assert it_umbria_full["COMUNE"] == "CITTA' DELLA PIEVE"
+assert it_umbria_full["PROVINCIA"] == "PG"
+assert it_umbria_full["LOCALITA"] == "PONTICELLI"
+it_umbria_unmatched = rr.metadata(rr.find(provider="it_umbria", station="913200"), extra=True).row(0, named=True)
+assert it_umbria_unmatched["station_name"] == "Terria di Contra"
+assert it_umbria_unmatched["water_body_name"] is None
+assert it_umbria_unmatched["drainage_area_km2"] is None
+assert it_umbria_unmatched["elevation_m"] is None
+assert it_umbria_unmatched["COMUNE"] == "FERENTILLO"
+assert it_umbria_unmatched["PROVINCIA"] is None
+assert it_umbria_unmatched["LOCALITA"] is None
+
 thames = rr.metadata(rr.find(provider="uk_nrfa", station="39001")).row(0, named=True)
 assert thames["elevation_m"] == 4.7
 assert thames["elevation_datum"] == "Ordnance Datum"
@@ -351,6 +417,27 @@ assert za_iucma_summary["water_body_name"] is None
 assert za_iucma_summary["drainage_area_km2"] is None
 assert za_iucma_summary["elevation_m"] is None
 assert za_iucma_summary["sub_basin"] == "Sabie-Sand"
+
+de_bw_summary = rr.metadata(rr.find(provider="de_bw", station="105"), extra=True).row(0, named=True)
+assert de_bw_summary["station_name"] == "Kirchen-Hausen"
+assert de_bw_summary["water_body_name"] == "Donau"
+assert de_bw_summary["drainage_area_km2"] is None
+assert de_bw_summary["elevation_m"] is None
+assert de_bw_summary["elevation_datum"] is None
+
+de_berlin_stage = rr.metadata(rr.find(provider="de_berlin", station="5827700"), extra=True).row(0, named=True)
+assert de_berlin_stage["station_name"] == "Sophienwerder"
+assert de_berlin_stage["water_body_name"] == "Spree"
+assert de_berlin_stage["drainage_area_km2"] is None
+assert de_berlin_stage["elevation_m"] == 28.0
+assert de_berlin_stage["elevation_datum"] == "NHN"
+assert de_berlin_stage["Betreiber"] == "Land Berlin"
+assert de_berlin_stage["Flusskilometer"] == 0.6
+de_berlin_owq = rr.metadata(rr.find(provider="de_berlin", station="141"), extra=True).row(0, named=True)
+assert de_berlin_owq["station_name"] == "MS Mühlendammschleuse"
+assert de_berlin_owq["elevation_m"] is None
+assert de_berlin_owq["elevation_datum"] is None
+assert de_berlin_owq["Messstellenstatus"] == "Inaktiv"
 
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=core_schema))
