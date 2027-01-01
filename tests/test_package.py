@@ -100,6 +100,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "de_niwis": (790, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
+        "de_sh": (735, 0, 0),
         "dk_vanda": (4_695, 0, 0),
         "ee_est": (1_080, 0, 0),
         "es_aca": (310, 310, 310),
@@ -207,6 +208,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             None,
         ),
         "de_rlp": ("CC BY 4.0", None),
+        "de_sh": (None, None),
         "dk_vanda": (
             "http://publications.europa.eu/resource/authority/licence/CC0",
             "Danmarks Miljøportal",

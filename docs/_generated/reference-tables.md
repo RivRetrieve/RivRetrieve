@@ -175,6 +175,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `de_niwis` | live | none | 395 | 785 | 5 | 0 |
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `de_rlp` | live | none | 138 | 501 | 51 | 0 |
+| `de_sh` | live | none | 514 | 0 | 735 | 0 |
 | `dk_vanda` | live | none | 1565 | 1733 | 2962 | 0 |
 | `ee_est` | live | none | 60 | 1032 | 0 | 48 |
 | `es_aca` | live | none | 91 | 310 | 0 | 0 |
@@ -526,6 +527,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_rlp` | `P15_W` | `m` |
 | `de_rlp` | `PTM_Q` | `m3/s` |
 | `de_rlp` | `PTM_W` | `m` |
+| `de_sh` | `abfluss` | `m3/s` |
+| `de_sh` | `wasserstand` | `m` |
 | `dk_vanda` | `discharge` | `m3/s` |
 | `dk_vanda` | `stage` | `m` |
 | `dk_vanda` | `temperature` | `degC` |

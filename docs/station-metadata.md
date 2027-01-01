@@ -155,6 +155,7 @@ established. A dash means the provider declares no field for that role.
 | [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
 | [`de_rlp`](providers/de_rlp.md) | `messstelle` | `gewaesser` | — | `pnp_value_m` (m) | `pnp` |
+| [`de_sh`](providers/de_sh.md) | `station_name` | `water_body_name` | `einzugsgebiet` (km²) | — | `betriebsstatus`, `contact_name`, `gewaesserfolge`, `pnp`, `pnp_gueltig_ab`, `stillgelegtAm` |
 | [`dk_vanda`](providers/dk_vanda.md) | `name` | — | `catchmentAreaKm2` (km2) | — | `oldStationNumber`, `operatorCvr`, `operatorName`, `operatorStationId`, `stationOwnerCvr`, `stationOwnerName`, `stationUid` |
 | [`ee_est`](providers/ee_est.md) | `nimi` | `veekogu_nimi` | `area` (km2) | — | `alg_kpv`, `ehak_tekst`, `kood`, `lopp_kpv`, `seisund`, `veekogu_kkr_kood`, `veekogu_tyyp_selg`, `veekogum_nimi`; `suudmest` (km) |
 | [`es_aca`](providers/es_aca.md) | `DESC_ESTACION` | — | — | — | `DESC_CUENCA`, `DESC_SUBCUENCA`, `DESC_TERMINO_MUNICIPAL`, `DESC_TIPO_ESTACION`, `Superfície de conca drenada` |
@@ -641,6 +642,24 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `pnp_value_m` | `elevation_m` | No | `Float64` | `m` | from `pnp_datum` | `rest_v01_messstellen` | Gauge-zero altitude (Pegelnullpunkt) in metres above the published vertical datum, parsed from pnp (gauge zero, not ground elevation). | - |
 | `pnp` | - | Yes | `String` | - | - | `rest_v01_messstellen` | Verbatim LfU RLP gauge-zero (Pegelnullpunkt) string combining the altitude value in metres and its parenthetical vertical datum. | - |
 | `pnp_datum` | `elevation_datum` | No | `String` | - | - | `rest_v01_messstellen` | Not documented | - |
+
+</details>
+
+<details>
+<summary><code>de_sh</code> (10 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `station_name` | `station_name` | No | `String` | - | `ckan_lfu` | Not documented | - |
+| `water_body_name` | `water_body_name` | No | `String` | - | `ckan_lfu` | Not documented | - |
+| `betriebsstatus` | - | Yes | `String` | - | `ckan_lfu` | Not documented | - |
+| `contact_name` | - | Yes | `String` | - | `ckan_lfu` | Not documented | - |
+| `einzugsgebiet` | `drainage_area_km2` | No | `Float64` | `km²` | `llur_stammdaten` | Catchment area in square kilometres (German: Größe des Einzugsgebiets in km²). | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `gewaesserfolge` | - | Yes | `String` | - | `llur_stammdaten` | Hydrographic river-chain hierarchy (German: Gewässerfolge); not populated for all stations. | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `stillgelegtAm` | - | Yes | `Date` | - | `llur_stammdaten` | Decommissioning date in ISO 8601 (German: Datum der Stilllegung). | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `pnp` | - | Yes | `Float64` | - | `llur_stammdaten` | Gauge-zero height (German: Höhe des Pegelnullpunkt); kept verbatim as an extra column because pegel-stammdaten.json states neither unit nor vertical datum and includes 0.0 values. | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `pnp_gueltig_ab` | - | Yes | `Date` | - | `llur_stammdaten` | Validity start date of the recorded gauge-zero height in ISO 8601 (German: Gültigkeit des Pegelnullpunkts). | [Agency docs](https://opendata.schleswig-holstein.de/dataset/a78f23ef-7180-4274-96a3-b32150359035/resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json) |
+| `source_scopes` | - | Yes | `List(String)` | - | - | Source scopes containing this station record. | - |
 
 </details>
 
@@ -1502,6 +1521,11 @@ packaged catalogue descriptor offline; metadata notices appear in its
   permit free reuse with mandatory attribution (`Grundlage: Daten aus dem
   Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg`)
   and leave a short SPDX licence identifier unestablished (`license` is `None`).
+- [LfU SH's terms](providers/de_sh.md#terms-and-citation) combine CC BY 4.0 (`LfU-SH`)
+  for CKAN `Pegel` datasets and observation CSVs with Datenlizenz Deutschland
+  Namensnennung 2.0 (`dl-by-de/2.0`, `LLUR-SH`) for the frozen 2020-01-22
+  `pegel-stammdaten` supplement (465/514 stations), leaving scalar `license` and
+  `citation` unset (`None`).
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
