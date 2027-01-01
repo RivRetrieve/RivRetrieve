@@ -176,7 +176,7 @@ def _decode_waterml_stage(
             f"{PROVIDER_ID} malformed WaterML XML for station {station_id!r}: {exc}"
         ) from exc
 
-    if not root.tag.endswith("Collection"):
+    if root.tag != f"{{{_WML2_NS}}}MeasurementTimeseries":
         raise UnsupportedSourceStructureError(
             f"{PROVIDER_ID} unexpected XML root element {root.tag!r} for station {station_id!r}"
         )
