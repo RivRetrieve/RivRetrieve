@@ -412,6 +412,20 @@ assert de_bw_summary["drainage_area_km2"] is None
 assert de_bw_summary["elevation_m"] is None
 assert de_bw_summary["elevation_datum"] is None
 
+de_berlin_stage = rr.metadata(rr.find(provider="de_berlin", station="5827700"), extra=True).row(0, named=True)
+assert de_berlin_stage["station_name"] == "Sophienwerder"
+assert de_berlin_stage["water_body_name"] == "Spree"
+assert de_berlin_stage["drainage_area_km2"] is None
+assert de_berlin_stage["elevation_m"] == 28.0
+assert de_berlin_stage["elevation_datum"] == "NHN"
+assert de_berlin_stage["Betreiber"] == "Land Berlin"
+assert de_berlin_stage["Flusskilometer"] == 0.6
+de_berlin_owq = rr.metadata(rr.find(provider="de_berlin", station="141"), extra=True).row(0, named=True)
+assert de_berlin_owq["station_name"] == "MS Mühlendammschleuse"
+assert de_berlin_owq["elevation_m"] is None
+assert de_berlin_owq["elevation_datum"] is None
+assert de_berlin_owq["Messstellenstatus"] == "Inaktiv"
+
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=core_schema))
 assert rr.metadata_by_provider(empty) == {}

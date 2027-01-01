@@ -95,6 +95,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "co_ideam": (27_440, 0, 0),
         "cz_chmi": (4_155, 0, 0),
         "de_bayern": (7_116, 0, 0),
+        "de_berlin": (918, 0, 0),
         "de_bw": (1_020, 0, 0),
         "de_niwis": (790, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
@@ -192,6 +193,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "de_bayern": (
             "Namensnennung 4.0 International (CC BY 4.0)",
             "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
+        ),
+        "de_berlin": (
+            "dl-de/by-2-0",
+            "Wasserportal Berlin / [Titel des Datensatzes/ Nummer der Messstelle]",
         ),
         "de_bw": (
             None,

@@ -146,6 +146,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.br_ana import series as br_ana_series
     from rivretrieve._internal.providers.ch_foen import official_series as ch_foen_series
     from rivretrieve._internal.providers.co_ideam import series as co_ideam_series
+    from rivretrieve._internal.providers.de_berlin import series as de_berlin_series
     from rivretrieve._internal.providers.de_bw import series as de_bw_series
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
     from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
@@ -215,6 +216,18 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
 
     co_etiqueta = next(iter(co_ideam_series.SPECS_BY_ETIQUETA))
     assert co_ideam_series.series_physical_facts(co_etiqueta) is co_ideam_series.series_physical_facts(co_etiqueta)
+
+    for berlin_spec in de_berlin_series.PRODUCT_SPECS:
+        assert de_berlin_series.physical_facts(berlin_spec.product_id) is de_berlin_series.physical_facts(
+            berlin_spec.product_id
+        )
+        assert de_berlin_series.product_identity(berlin_spec.product_id) is de_berlin_series.product_identity(
+            berlin_spec.product_id
+        )
+    berlin_a = de_berlin_series.resolve_source_series("5827700", "discharge_daily_mean")
+    berlin_b = de_berlin_series.resolve_source_series("5803200", "discharge_daily_mean")
+    assert berlin_a.facts[0] is berlin_b.facts[0]
+    assert berlin_a.identity is berlin_b.identity
 
     for bw_spec in de_bw_series.SERIES_SPECS:
         assert de_bw_series.product_facts(bw_spec.product_id) is de_bw_series.product_facts(bw_spec.product_id)
