@@ -4,8 +4,9 @@ Each portal series stays separate under its exact ``DisplayText``. ``variant`` g
 discharge series ACP publishes in parallel, so one selector works across gauges; stage and
 water-temperature series keep ACP's own sensor name.
 
-ACP can change monthly labels without notice. On 2026-12-31 it moved every ``QAVGM`` label from
-the first of the month averaged to the first of the following month, keeping the values. The facts
+ACP can change monthly labels without notice. On 2026-12-31 it moved the ``QAVGM`` and
+``QAVGM_CONTINUO`` labels from the first of the month averaged to the first of the following month;
+the values compared did not change beyond rounding. The facts
 here describe the labels as exported on 2027-01-01. Before changing how monthly series are
 described, requested or parsed, export some again and check the labels, units and column names:
 a moved label puts every value in the wrong month without causing an error. In ``QAVGM`` and
@@ -113,6 +114,13 @@ _NORMALIZED_UNITS = {"ft^3/s": "ft3/s", "m^3/s": "m3/s", "ft": "ft", "°C": "deg
 _DAILY_ANCHORS: Mapping[str, Literal["start", "end"]] = {"Qdiario": "end", "QPD": "start"}
 _SUBDAILY_IDENTIFIERS = frozenset({"Q15min", "Q15min.Calc"})
 _MONTHLY_MEAN_OF_DAILY = "Qmensual"
+# What shows the statistic and label of each monthly series; ACP's Qdiario export is the check for Qmensual.
+_MONTHLY_EVIDENCE: Mapping[str, tuple[str, ...]] = {
+    "QAVGM": (DAILY_YEARBOOK_FACT,),
+    "QAVGM_CONTINUO": (DAILY_YEARBOOK_FACT, MONTHLY_EXPORT_FACT),
+    "QAVGM_CALC": (MONTHLY_EXPORT_FACT,),
+    _MONTHLY_MEAN_OF_DAILY: (EXPORT_FACT,),
+}
 # ACP spells the calculated monthly means differently at each gauge.
 _MONTHLY_CALCULATED = frozenset(
     {
@@ -226,7 +234,10 @@ def physical_facts(spec: ProductSpec, display_text: str | None = None) -> Physic
     unit = None if display_text in UNIT_CONFLICT_SERIES else _source_unit(spec, display_text)
     means = (DAILY_YEARBOOK_FACT, DAILY_EXPORT_FACT)
     if spec is DISCHARGE_MONTHLY:
+        variant = None if display_text is None else _monthly_variant(display_text)
         means = (DAILY_YEARBOOK_FACT, MONTHLY_EXPORT_FACT, EXPORT_FACT)
+        if variant is not None:
+            means = _MONTHLY_EVIDENCE[variant]
     anchor = EvidenceFact()
     if spec is DISCHARGE_MONTHLY:
         anchor = _fact("end", *means)
