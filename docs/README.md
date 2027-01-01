@@ -37,6 +37,7 @@ Browse the [provider overview](providers/index.md), or open an individual provid
 - [Germany (Bavaria): LfU GKD Bayern](providers/de_bayern.md)
 - [Germany (Berlin): SenMVKU (Wasserportal Berlin)](providers/de_berlin.md)
 - [Germany (Nationwide): BfG / LAWA NIWIS](providers/de_niwis.md)
+- [Germany (North Rhine-Westphalia): LANUK NRW](providers/de_nrw.md)
 - [Germany: PEGELONLINE](providers/de_pegelonline.md)
 - [Germany (Rhineland-Palatinate): LfU RLP Wasserportal](providers/de_rlp.md)
 - [Germany (Schleswig-Holstein): LfU SH Pegel](providers/de_sh.md)

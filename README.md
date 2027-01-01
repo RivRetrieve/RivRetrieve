@@ -20,7 +20,7 @@ From floods to droughts: understanding and modelling rivers is a central environ
 RivRetrieve helps close this gap. It lets you find gauges, choose the physical observations you need, and retrieve them
 without learning a different Python interface for each agency. The map below shows countries where
 providers are already implemented and countries where data are coming soon. Currently, RivRetrieve retrieves observations
-from fifty-one different providers in thirty-four countries.
+from fifty-two different providers in thirty-four countries.
 
 ![Countries with implemented providers in solid green and countries coming soon in orange stripes; implemented providers are listed in the table below.](https://rivretrieve.github.io/assets/coverage-map.png)
 
@@ -62,6 +62,7 @@ for how to supply them.
 | Germany | [Senatsverwaltung für Mobilität, Verkehr, Klimaschutz und Umwelt (SenMVKU), Wasserportal Berlin](https://rivretrieve.github.io/providers/de_berlin/) | `de_berlin` | 118 | Open |
 | Germany | [LUBW Landesanstalt für Umwelt Baden-Württemberg (UDO 4.0)](https://rivretrieve.github.io/providers/de_bw/) | `de_bw` | 255 | Open |
 | Germany | [Bundesanstalt für Gewässerkunde (BfG) / LAWA NIWIS](https://rivretrieve.github.io/providers/de_niwis/) | `de_niwis` | 395 | Open |
+| Germany | [Landesamt für Natur, Umwelt und Klima Nordrhein-Westfalen (LANUK NRW)](https://rivretrieve.github.io/providers/de_nrw/) | `de_nrw` | 251 | Bulk download |
 | Germany | [Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) / Generaldirektion Wasserstraßen und Schifffahrt (GDWS), PEGELONLINE](https://rivretrieve.github.io/providers/de_pegelonline/) | `de_pegelonline` | 764 | Open |
 | Germany | [Landesamt für Umwelt Rheinland-Pfalz (LfU RLP), Wasserportal RLP](https://rivretrieve.github.io/providers/de_rlp/) | `de_rlp` | 138 | Open |
 | Germany | [Landesamt für Umwelt des Landes Schleswig-Holstein (LfU SH)](https://rivretrieve.github.io/providers/de_sh/) | `de_sh` | 514 | Open |
@@ -104,7 +105,8 @@ SENAMHI retains 771 station identities; 270 have selectable series in this snaps
 Slovenia's `si_arso` catalogue retains 619 river and canal station identities; 615 have selectable series in this snapshot.
 See the [Slovenian provider guide](https://rivretrieve.github.io/providers/si_arso/) for network scope, coordinate transformations and sentinel drainage areas.
 South Africa's `za_iucma` covers the Inkomati-Usuthu Water Management Area; see the [South Africa (IUCMA) provider guide](https://rivretrieve.github.io/providers/za_iucma/) for parallel real-time feeds, merged daily discharge, and terms status.
-See the [German NIWIS provider guide](https://rivretrieve.github.io/providers/de_niwis/) for per-station licensing (including `cc by-sa 3.0` on 10 gauges) and overlap with `de_pegelonline`, `de_bayern`, `de_berlin`, `de_bw`, `de_rlp`, and `de_sh`.
+See the [German NIWIS provider guide](https://rivretrieve.github.io/providers/de_niwis/) for per-station licensing (including `cc by-sa 3.0` on 10 gauges) and overlap with `de_pegelonline`, `de_bayern`, `de_berlin`, `de_bw`, `de_nrw`, `de_rlp`, and `de_sh`.
+Germany's `de_nrw` covers checked sub-daily records in North Rhine-Westphalia; see the [North Rhine-Westphalia (LANUK NRW) provider guide](https://rivretrieve.github.io/providers/de_nrw/) for bulk archive requirements, scope, and overlap with `de_niwis` and `de_pegelonline`.
 Schleswig-Holstein's `de_sh` overlaps `de_niwis` on 7 curated `DESH` gauges and has zero station overlap with federal waterways in `de_pegelonline`; see the [Schleswig-Holstein (LfU SH) provider guide](https://rivretrieve.github.io/providers/de_sh/) for dual-licence attribution, response-discovered variants, and stage datum caveats.
 Spain's `es_aca` covers Catalonia's internal river basins; see the [Catalonia (ACA) provider guide](https://rivretrieve.github.io/providers/es_aca/) for scope, series variants, and attribution terms.
 Spain's `es_cedex` catalogue retains 1,508 river station identities; 1,479 have selectable series in this snapshot.

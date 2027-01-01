@@ -42,6 +42,7 @@ SOURCE_FIELDS = {
     "de_berlin": ("station_id", {}),
     "de_bw": ("station_id", {}),
     "de_niwis": ("station_id", {"ezgGroesse": "km²"}),
+    "de_nrw": ("station_id", {"EZG": "km2"}),
     "de_pegelonline": ("uuid", {}),
     "de_rlp": ("station_id", {}),
     "de_sh": ("station_id", {"einzugsgebiet": "km²"}),

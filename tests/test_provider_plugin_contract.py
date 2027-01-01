@@ -683,6 +683,7 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "de_berlin",
         "de_bw",
         "de_niwis",
+        "de_nrw",
         "de_pegelonline",
         "de_rlp",
         "de_sh",

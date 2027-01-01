@@ -173,6 +173,7 @@ Counts describe packaged inventory accounting only. They do not establish countr
 | `de_berlin` | live | none | 118 | 0 | 918 | 0 |
 | `de_bw` | live | none | 255 | 490 | 530 | 0 |
 | `de_niwis` | live | none | 395 | 785 | 5 | 0 |
+| `de_nrw` | bulk store | none | 251 | 489 | 0 | 13 |
 | `de_pegelonline` | live | none | 764 | 1098 | 2722 | 0 |
 | `de_rlp` | live | none | 138 | 501 | 51 | 0 |
 | `de_sh` | live | none | 514 | 0 | 735 | 0 |
@@ -518,6 +519,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `de_bw` | `daily_stage` | `m` |
 | `de_niwis` | `abfluss` | `m3/s` |
 | `de_niwis` | `wasserstand` | `m` |
+| `de_nrw` | `discharge` | `m3/s` |
+| `de_nrw` | `stage` | `m` |
 | `de_pegelonline` | `Q` | `m3/s` |
 | `de_pegelonline` | `TRM` | `cm` |
 | `de_pegelonline` | `TRM_WT` | `degC` |

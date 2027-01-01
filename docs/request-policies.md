@@ -167,7 +167,7 @@ Policy and quota failures use distinct codes and exceptions:
 
 ## Shared transport defaults
 
-Across all 61 built-in services, the following transport defaults are uniform
+Across all 62 built-in services, the following transport defaults are uniform
 and omitted from the per-service table below:
 
 - `timeout_seconds`: `60.0` s per HTTP attempt.
@@ -178,12 +178,13 @@ and omitted from the per-service table below:
 - `max_pending_results`: `8` completed worker responses buffered in memory.
 - `max_quota_wait_seconds`: `None` (unbounded for known-reset quotas).
 
-Streaming defaults for bulk downloads differ on five services:
+Streaming defaults for bulk downloads differ on six services:
 `stream_read_timeout_seconds` is `120.0` s on `ca_eccc.hydat`,
-`cl_dga.mop_bulk`, `es_cedex.cedex_portal`, `it_umbria.ckan_bulk`, and
-`pl_imgw.danepubliczne` (`60.0` s elsewhere), and `stream_chunk_bytes` is
-`262,144` bytes on `ca_eccc.hydat`, `cl_dga.mop_bulk`,
-`es_cedex.cedex_portal`, and `it_umbria.ckan_bulk` (`65,536` bytes elsewhere).
+`cl_dga.mop_bulk`, `de_nrw.opengeodata_nrw`, `es_cedex.cedex_portal`,
+`it_umbria.ckan_bulk`, and `pl_imgw.danepubliczne` (`60.0` s elsewhere), and
+`stream_chunk_bytes` is `262,144` bytes on `ca_eccc.hydat`, `cl_dga.mop_bulk`,
+`de_nrw.opengeodata_nrw`, `es_cedex.cedex_portal`, and `it_umbria.ckan_bulk`
+(`65,536` bytes elsewhere).
 
 Header-guided rate-limit feedback (`rate_limit_feedback`) is currently declared
 only by `us_usgs.waterdata`, which reads `X-RateLimit-Limit`,
@@ -223,6 +224,7 @@ column.
 | [`de_berlin`](providers/de_berlin.md) | `de_berlin.wasserportal_berlin` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`de_bw`](providers/de_bw.md) | `de_bw.udo` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`de_niwis`](providers/de_niwis.md) | `de_niwis.api` | public | `observations`, `catalogue_capture` | 0.5 s | 2 | window 14,000 d (correctness max 14,999 d) | none |
+| [`de_nrw`](providers/de_nrw.md) | `de_nrw.opengeodata_nrw` | public | `bulk_index`, `bulk_download`, `catalogue_capture` | 0.25 s | 2 | none | none |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `de_pegelonline.rest_v2` | public | `observations` | 0.25 s | 2 | none | none |
 | [`de_rlp`](providers/de_rlp.md) | `de_rlp.restdienste` | public | `observations`, `catalogue_capture` | 1 s | 1 | none | none |
 | [`de_sh`](providers/de_sh.md) | `de_sh.hsi` | public | `observations` | 1 s | 1 | none | none |
