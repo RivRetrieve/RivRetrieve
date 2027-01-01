@@ -150,7 +150,7 @@ established. A dash means the provider declares no field for that role.
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
-| `de_berlin` | `Messstellenname` | `Gewässer` | — | `Pegelnullpunkt (m +NHN)` (m) | `Ausprägung`, `Betreiber`, `Flusskilometer`, `Messstellenstatus` |
+| [`de_berlin`](providers/de_berlin.md) | `Messstellenname` | `Gewässer` | — | `Pegelnullpunkt (m +NHN)` (m) | `Ausprägung`, `Betreiber`, `Flusskilometer`, `Messstellenstatus` |
 | [`de_bw`](providers/de_bw.md) | `Station` | `Gewässer` | — | — | — |
 | [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
@@ -1492,6 +1492,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [LfU / GKD Bayern's terms](providers/de_bayern.md#terms-and-citation) apply CC BY 4.0 to
   downloadable hydrological data and require attribution
   (`Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de`).
+- [SenMVKU / Wasserportal Berlin's terms](providers/de_berlin.md#terms-and-citation) apply
+  Datenlizenz Deutschland – Namensnennung – Version 2.0 (`dl-de/by-2-0`) and require
+  attribution (`Wasserportal Berlin / [Titel des Datensatzes/ Nummer der Messstelle]`).
 - [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
   Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
   the licence and data, access/status dates, and an indication of any modifications.
