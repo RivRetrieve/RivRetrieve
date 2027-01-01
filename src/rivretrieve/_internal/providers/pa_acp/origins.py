@@ -34,6 +34,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 from .plugin import PROVIDER_ID
+from .series import DAILY_EXPORT_FACT, DAILY_YEARBOOK_FACT, EXPORT_FACT, LISTING_FACT
 
 PORTAL_URL = "https://panama.aquaticinformatics.net/"
 YEARBOOK_URL = "https://pancanal.com/wp-content/uploads/2021/09/Anuario-Hidrologico-2024.pdf"
@@ -102,6 +103,8 @@ NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = (
     "pa-acp-catalogue-yearbook-2026-12-31",
 )
 
+SERIES_FACTS = (LISTING_FACT, EXPORT_FACT, DAILY_EXPORT_FACT, DAILY_YEARBOOK_FACT)
+
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     provider_id=str(PROVIDER_ID),
     issuer="Autoridad del Canal de Panamá (ACP)",
@@ -112,7 +115,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
             "source.station.yearbook_table_16",
             "source.station.yearbook_wgs84",
         ),
-        "product": ("source.series.portal_series_lists",),
+        "product": SERIES_FACTS,
         "station_product": ("source.series.portal_series_lists",),
     },
     extra_required_facts=("source.station.yearbook_area_unit", "source.provider.terms"),
@@ -120,7 +123,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     required_statements=(StatementRequirement("terms", require_fact=True),),
     forbidden_statement_kinds=("license", "citation"),
     carrier_transformation_name=(
-        "ACP source facts to canonical {carrier}; units, time labels, statistics and coverage remain unestablished"
+        "ACP source facts to canonical {carrier}; monthly discharge remains provisional and coverage unestablished"
     ),
     terms_transformation_name="ACP terms of use; no licence or data citation request found",
     provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",
@@ -154,7 +157,7 @@ CATALOGUE_BUILD_DECLARATIONS: tuple[tuple[str, str | None], ...] = (
     (f"{_PACKAGE}/origins.py", "STATION_METADATA_FIELDS"),
     (f"{_PACKAGE}/origins.py", "STATION_METADATA_NOTICE"),
     (f"{_PACKAGE}/station_metadata.py", "project_station_metadata"),
-    (f"{_PACKAGE}/series.py", "candidate_series"),
+    (f"{_PACKAGE}/series.py", "listed_series"),
     (f"{_PACKAGE}/series.py", "describe_series"),
     (f"{_PACKAGE}/generate_catalogue.py", "ADMITTED_GAUGES"),
     (f"{_PACKAGE}/generate_catalogue.py", "build_catalogue"),

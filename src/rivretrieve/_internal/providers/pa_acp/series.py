@@ -1,9 +1,11 @@
-"""Candidate source series listed by the Panama Canal Authority's AQUARIUS WebPortal.
+"""Source series of the Panama Canal Authority's AQUARIUS WebPortal and what each one means.
 
-The series part of this catalogue is provisional. A series name selects a
-candidate but establishes nothing about it: only the quantity is known, from
-the portal's ``ParameterName``. Units, cadence, statistics, time labels and
-stage reference levels stay unestablished.
+Each portal series stays separate under its exact ``DisplayText``. ``variant`` groups the
+discharge series ACP publishes in parallel, so one selector works across gauges; stage and
+water-temperature series keep ACP's own sensor name.
+
+Monthly discharge series are still provisional. ACP moved some of their labels on
+2026-12-31, so until the labels are rechecked only their quantity is stated.
 """
 
 from __future__ import annotations
@@ -16,16 +18,38 @@ import polars as pl
 
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
 from rivretrieve._internal.issues import FatalContractError
-from rivretrieve._internal.source_series import PhysicalFacts, SourceIdentity, known, stable_id
+from rivretrieve._internal.source_series import (
+    ClippingAxis,
+    EvidenceFact,
+    EvidenceState,
+    PhysicalFacts,
+    SourceIdentity,
+    stable_id,
+)
 
 from .plugin import PROVIDER_ID
 
 SERIES_NAMESPACE = "AQUARIUS.DisplayText"
-_LISTING_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.series.portal_series_lists"
+TIME_ZONE = "-05:00"
+
+LISTING_FACT = "source.series.portal_series_lists"
+EXPORT_FACT = "source.series.portal_exports"
+DAILY_EXPORT_FACT = "source.series.daily_mean_comparison"
+DAILY_YEARBOOK_FACT = "source.series.yearbook_daily_means"
 
 # Spot measurements, and the monthly and annual extremes, are outside the provider's scope.
 _FIELD_VISITS = "Field Visits"
 _EXTREME_PREFIXES = ("Qmax_", "Qmin_")
+
+# ACP exports this gauge's level in metres, but its field visits give almost the same numbers in feet.
+UNIT_CONFLICT_SERIES = frozenset({"Stage.Telemetria_BUBBLER AMAZON 4110@GTC"})
+
+OMITTED_SERIES: Mapping[str, str] = {
+    "Stage.OP@BURA": "about two readings a day, with no established meaning",
+    "Stage.OP@THE": "about two readings a day, with no established meaning",
+    "Discharge.QAVGMCHR_CAL@CHR": "ft^3/s copy of Discharge.QAVGMCHR_CAL(m3/s)@CHR",
+    "Discharge.QVGM_PEL_CALC@PEL": "ft^3/s copy of Discharge.QAVGMPEL_CALC@PEL",
+}
 
 SERIES_SCHEMA = pl.Schema(
     {"station_id": pl.String, "product_id": pl.String, "ParameterName": pl.String, "DisplayText": pl.String}
@@ -34,24 +58,88 @@ SERIES_SCHEMA = pl.Schema(
 
 @dataclass(frozen=True, slots=True)
 class ProductSpec:
-    """One provisional product: a river quantity as the portal files it."""
+    """One product and the facts shared by all its series; ``None`` marks an unestablished fact."""
 
     product_id: str
     parameter_name: str
     quantity: Literal["discharge", "stage", "temperature"]
     observed_property: str
+    source_unit: str | None = None
+    normalized_unit: str | None = None
+    frequency: str | None = None
+    statistic: str | None = None
+    temporal_support: str | None = None
+    day_definition: str | None = None
+    timestamp_anchor: str | None = None
 
 
-PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    ProductSpec("discharge", "Discharge", "discharge", "discharge"),
-    ProductSpec("stage", "Height of Gauge (River Stage)", "stage", "stage"),
-    ProductSpec("water_temperature", "Temperature of Water", "temperature", "water_temperature"),
+MONTHLY_PROVISIONAL = ProductSpec("discharge", "Discharge", "discharge", "discharge")
+DISCHARGE_SUBDAILY = ProductSpec(
+    "discharge_subdaily",
+    "Discharge",
+    "discharge",
+    "discharge",
+    source_unit="ft^3/s",
+    normalized_unit="ft3/s",
+    timestamp_anchor="measurement_time",
 )
-_PRODUCT_BY_PARAMETER = {spec.parameter_name: spec for spec in PRODUCT_SPECS}
+DISCHARGE_DAILY = ProductSpec(
+    "discharge_daily_mean",
+    "Discharge",
+    "discharge",
+    "discharge",
+    source_unit="ft^3/s",
+    normalized_unit="ft3/s",
+    frequency="P1D",
+    statistic="mean",
+    temporal_support="interval",
+    day_definition=TIME_ZONE,
+)
+STAGE = ProductSpec("stage", "Height of Gauge (River Stage)", "stage", "stage", source_unit="ft", normalized_unit="ft")
+WATER_TEMPERATURE = ProductSpec(
+    "water_temperature",
+    "Temperature of Water",
+    "temperature",
+    "water_temperature",
+    source_unit="°C",
+    normalized_unit="degC",
+)
+PRODUCT_SPECS: tuple[ProductSpec, ...] = (
+    MONTHLY_PROVISIONAL,
+    DISCHARGE_SUBDAILY,
+    DISCHARGE_DAILY,
+    STAGE,
+    WATER_TEMPERATURE,
+)
+_SPEC_BY_PRODUCT = {spec.product_id: spec for spec in PRODUCT_SPECS}
+_PARAMETERS = frozenset(spec.parameter_name for spec in PRODUCT_SPECS)
+
+# The same daily mean is labelled with the following day in Qdiario and with its own day in QPD.
+_DAILY_ANCHORS: Mapping[str, Literal["start", "end"]] = {"Qdiario": "end", "QPD": "start"}
+_SUBDAILY_IDENTIFIERS = frozenset({"Q15min", "Q15min.Calc"})
+_MONTHLY_PREFIXES = ("QAVGM", "QAVGCALC", "Qmensual")
 
 
-def candidate_series(series_lists: Mapping[str, Sequence[Mapping[str, Any]]]) -> pl.DataFrame:
-    """Select the in-scope candidates from each gauge's series list, keeping ``DisplayText`` exact."""
+def _series_label(display_text: str) -> str:
+    """Return ACP's series name without the parameter prefix and station suffix."""
+    return display_text.split(".", 1)[1].rsplit("@", 1)[0]
+
+
+def _product(station_id: str, parameter: str, display_text: str) -> ProductSpec:
+    if parameter != DISCHARGE_SUBDAILY.parameter_name:
+        return STAGE if parameter == STAGE.parameter_name else WATER_TEMPERATURE
+    label = _series_label(display_text)
+    if label == f"{station_id}_Q" or label in _SUBDAILY_IDENTIFIERS:
+        return DISCHARGE_SUBDAILY
+    if label in _DAILY_ANCHORS:
+        return DISCHARGE_DAILY
+    if label.startswith(_MONTHLY_PREFIXES):
+        return MONTHLY_PROVISIONAL
+    raise FatalContractError(f"{PROVIDER_ID} lists an unreviewed discharge series: {display_text}")
+
+
+def listed_series(series_lists: Mapping[str, Sequence[Mapping[str, Any]]]) -> pl.DataFrame:
+    """Select the in-scope series from each gauge's series list, keeping ``DisplayText`` exact."""
     rows: list[dict[str, str]] = []
     for station_id, entries in sorted(series_lists.items()):
         for entry in entries:
@@ -63,13 +151,17 @@ def candidate_series(series_lists: Mapping[str, Sequence[Mapping[str, Any]]]) ->
                 raise FatalContractError(
                     f"{PROVIDER_ID} series list for {station_id} contains a series of {listed_station}"
                 )
-            spec = _PRODUCT_BY_PARAMETER.get(parameter)
-            if spec is None or identifier == _FIELD_VISITS or identifier.startswith(_EXTREME_PREFIXES):
+            if (
+                parameter not in _PARAMETERS
+                or identifier == _FIELD_VISITS
+                or identifier.startswith(_EXTREME_PREFIXES)
+                or display_text in OMITTED_SERIES
+            ):
                 continue
             rows.append(
                 {
                     "station_id": station_id,
-                    "product_id": spec.product_id,
+                    "product_id": _product(station_id, parameter, display_text).product_id,
                     "ParameterName": parameter,
                     "DisplayText": display_text,
                 }
@@ -78,19 +170,65 @@ def candidate_series(series_lists: Mapping[str, Sequence[Mapping[str, Any]]]) ->
     if frame["DisplayText"].n_unique() != frame.height:
         raise FatalContractError(f"{PROVIDER_ID} series lists repeat a DisplayText")
     if missing := sorted(set(series_lists) - set(frame["station_id"])):
-        raise FatalContractError(f"{PROVIDER_ID} gauges without a candidate series: {missing}")
+        raise FatalContractError(f"{PROVIDER_ID} gauges without an in-scope series: {missing}")
     return frame
 
 
-def physical_facts(spec: ProductSpec) -> PhysicalFacts:
-    """State the listed quantity and leave every other physical fact unestablished."""
-    facts = PhysicalFacts(facts_id="unidentified", quantity=known(spec.quantity, _LISTING_EVIDENCE))
+def verify_export_header(series: pl.DataFrame, display_text: str, header: str) -> None:
+    """Check a retained export's column header against the unit and time zone stated for its series."""
+    product_ids = series.filter(pl.col("DisplayText") == display_text)["product_id"].to_list()
+    if len(product_ids) != 1:
+        raise FatalContractError(f"{PROVIDER_ID} export names a series outside the catalogue: {display_text}")
+    unit = "m" if display_text in UNIT_CONFLICT_SERIES else _SPEC_BY_PRODUCT[product_ids[0]].source_unit
+    if unit is None:
+        raise FatalContractError(f"{PROVIDER_ID} has no reviewed unit for the export of {display_text}")
+    columns = header.strip().split(",")[:2]
+    if columns != [f"Timestamp (UTC{TIME_ZONE})", f"Value ({unit})"]:
+        raise FatalContractError(f"{PROVIDER_ID} export of {display_text} has an unexpected header: {columns}")
+
+
+def _fact(value: str | None, *facts: str) -> EvidenceFact:
+    if value is None:
+        return EvidenceFact()
+    evidence = tuple(f"catalogue:{PROVIDER_ID}:{name}" for name in facts)
+    return EvidenceFact(value=value, state=EvidenceState.KNOWN, evidence=evidence)
+
+
+def physical_facts(spec: ProductSpec, display_text: str | None = None) -> PhysicalFacts:
+    """State the facts of a product, or of one of its series, and leave the rest unestablished."""
+    exported = spec.source_unit is not None
+    unit_known = exported and display_text not in UNIT_CONFLICT_SERIES
+    daily = (DAILY_YEARBOOK_FACT, DAILY_EXPORT_FACT)
+    anchor = _fact(spec.timestamp_anchor, EXPORT_FACT)
+    if spec is DISCHARGE_DAILY and display_text is not None:
+        anchor = _fact(_DAILY_ANCHORS[_series_label(display_text)], *daily)
+    # No label time is stated for daily means: gap rows at 23:59:59 and 00:00:01 would contradict it.
+    facts = PhysicalFacts(
+        facts_id="unidentified",
+        quantity=_fact(spec.quantity, LISTING_FACT),
+        source_unit=_fact(spec.source_unit if unit_known else None, EXPORT_FACT),
+        normalized_unit=spec.normalized_unit if unit_known else None,
+        frequency=_fact(spec.frequency, *daily),
+        statistic=_fact(spec.statistic, *daily),
+        temporal_support=_fact(spec.temporal_support, *daily),
+        day_definition=_fact(spec.day_definition, DAILY_EXPORT_FACT),
+        timestamp_anchor=anchor,
+        time_zone=_fact(TIME_ZONE if exported else None, EXPORT_FACT),
+        clipping_axis=ClippingAxis.CALENDAR_DATE if spec.frequency == "P1D" else ClippingAxis.SOURCE_TIMESTAMP,
+    )
     return facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
 
 
+def series_variant(station_id: str, product_id: str, display_text: str) -> str:
+    """Return the selector: shared across gauges for reviewed discharge, ACP's own name otherwise."""
+    if product_id == MONTHLY_PROVISIONAL.product_id:
+        return display_text
+    label = _series_label(display_text)
+    return "Q" if label == f"{station_id}_Q" else label
+
+
 def describe_series(series: pl.DataFrame) -> SourceDescriptions:
-    """Describe each candidate separately, so parallel sensors stay distinct."""
-    facts = {spec.product_id: physical_facts(spec) for spec in PRODUCT_SPECS}
+    """Describe each series separately, so parallel sensors stay distinct."""
     return SourceDescriptions(
         provider_id=str(PROVIDER_ID),
         descriptions=tuple(
@@ -102,10 +240,10 @@ def describe_series(series: pl.DataFrame) -> SourceDescriptions:
                     namespace=SERIES_NAMESPACE,
                     published_id=row["DisplayText"],
                     origin="catalogue",
-                    evidence=(_LISTING_EVIDENCE,),
+                    evidence=(f"catalogue:{PROVIDER_ID}:{LISTING_FACT}",),
                 ),
-                variant=row["DisplayText"],
-                facts=(facts[row["product_id"]],),
+                variant=series_variant(row["station_id"], row["product_id"], row["DisplayText"]),
+                facts=(physical_facts(_SPEC_BY_PRODUCT[row["product_id"]], row["DisplayText"]),),
             )
             for row in series.iter_rows(named=True)
         ),

@@ -12,7 +12,7 @@ from rivretrieve._internal.catalogue_origins import enforce_catalogue_origins
 from rivretrieve._internal.catalogues.native import RetrievedAt
 from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.primitives import ProviderId
-from rivretrieve._internal.source_series import EvidenceState
+from rivretrieve._internal.source_series import EvidenceState, admission
 
 CATALOGUE = Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/pa_acp/catalogue"
 GAUGES = ["ALA", "BURA", "CAN", "CDL", "CHI", "CHR", "CNT", "CQA", "GRM", "GTC", "LMA", "PEL", "THE", "TIN"]
@@ -65,7 +65,7 @@ def _series_lists() -> dict[str, list[dict[str, object]]]:
     ]
     lists["CDL"] += [
         _series("CDL", "Discharge", "Discharge", identifier)
-        for identifier in ("CDL_Q", "Qmensual", "Qmax_mensual", "Qmin_anual", "Field Visits")
+        for identifier in ("CDL_Q", "Qdiario", "Qmensual", "Qmax_mensual", "Qmin_anual", "Field Visits")
     ]
     lists["CDL"].append(_series("CDL", "Discharge Total", "Discharge Total", "Vertidos"))
     lists["LMA"].append(_series("LMA", "Temperature of Water", "Water Temp", "LMA_2336"))
@@ -141,44 +141,133 @@ def test_native_table_rejects_a_yearbook_row_for_a_gauge_outside_the_catalogue()
         station_native_table(_locations(), rows, retrieved_at=RETRIEVED)
 
 
-def test_candidate_series_keep_exact_names_and_drop_out_of_scope_series() -> None:
-    from rivretrieve._internal.providers.pa_acp.series import candidate_series
+def test_listed_series_keep_exact_names_and_drop_out_of_scope_series() -> None:
+    from rivretrieve._internal.providers.pa_acp.series import listed_series
 
-    series = candidate_series(_series_lists())
+    series = listed_series(_series_lists())
     names = series["DisplayText"].to_list()
     assert "Stage.Telemetría_Bubbler 711@CQA" in names
     assert {"Stage.Telemetria_Bubbler 4510@PEL", "Stage.Telemetria_ Radar 4511@PEL"} <= set(names)
-    cdl = series.filter((pl.col("station_id") == "CDL") & (pl.col("product_id") == "discharge"))
-    assert cdl["DisplayText"].to_list() == ["Discharge.CDL_Q@CDL", "Discharge.Qmensual@CDL"]
+    cdl = series.filter((pl.col("station_id") == "CDL") & (pl.col("product_id") != "stage"))
+    assert dict(cdl.select("DisplayText", "product_id").iter_rows()) == {
+        "Discharge.CDL_Q@CDL": "discharge_subdaily",
+        "Discharge.Qdiario@CDL": "discharge_daily_mean",
+        "Discharge.Qmensual@CDL": "discharge",
+    }
     assert not any("Field Visits" in name or "Precipitation" in name for name in names)
     assert series.filter(pl.col("product_id") == "water_temperature")["station_id"].to_list() == ["LMA"]
 
 
-def test_candidate_series_rejects_a_list_belonging_to_another_station() -> None:
-    from rivretrieve._internal.providers.pa_acp.series import candidate_series
+def test_listed_series_drop_the_twice_daily_stage_and_the_unit_copies() -> None:
+    from rivretrieve._internal.providers.pa_acp.series import listed_series
+
+    lists = _series_lists()
+    lists["THE"].append(_series("THE", STAGE, "Stage", "OP"))
+    lists["CHR"].append(_series("CHR", "Discharge", "Discharge", "QAVGMCHR_CAL"))
+    lists["CHR"].append(_series("CHR", "Discharge", "Discharge", "QAVGMCHR_CAL(m3/s)"))
+    lists["PEL"].append(_series("PEL", "Discharge", "Discharge", "QVGM_PEL_CALC"))
+    names = set(listed_series(lists)["DisplayText"])
+    assert "Discharge.QAVGMCHR_CAL(m3/s)@CHR" in names
+    assert not names & {"Stage.OP@THE", "Discharge.QAVGMCHR_CAL@CHR", "Discharge.QVGM_PEL_CALC@PEL"}
+
+
+def test_listed_series_rejects_a_discharge_name_that_has_not_been_reviewed() -> None:
+    from rivretrieve._internal.providers.pa_acp.series import listed_series
+
+    lists = _series_lists()
+    lists["ALA"].append(_series("ALA", "Discharge", "Discharge", "Qnuevo"))
+    with pytest.raises(FatalContractError, match="Qnuevo"):
+        listed_series(lists)
+
+
+def test_listed_series_reject_a_list_belonging_to_another_station() -> None:
+    from rivretrieve._internal.providers.pa_acp.series import listed_series
 
     lists = _series_lists()
     lists["ALA"] = lists["TIN"]
     with pytest.raises(FatalContractError, match="ALA"):
-        candidate_series(lists)
+        listed_series(lists)
 
 
-def test_series_state_only_the_quantity_and_claim_no_coverage() -> None:
+def _facts(name: str):
+    from rivretrieve._internal.providers.pa_acp.series import describe_series, listed_series
+
+    lists = _series_lists()
+    lists["CHR"].append(_series("CHR", "Discharge", "Discharge", "QPD"))
+    lists["GTC"] = [_series("GTC", STAGE, "Stage", "Telemetria_BUBBLER AMAZON 4110")]
+    described = {item.identity.published_id: item for item in describe_series(listed_series(lists)).descriptions}
+    (facts,) = described[name].facts
+    return described[name].variant, facts
+
+
+@pytest.mark.parametrize(
+    ("name", "variant", "anchor"),
+    [("Discharge.Qdiario@CDL", "Qdiario", "end"), ("Discharge.QPD@CHR", "QPD", "start")],
+)
+def test_daily_means_keep_their_opposite_label_positions(name: str, variant: str, anchor: str) -> None:
+    selector, facts = _facts(name)
+    assert selector == variant
+    assert (facts.frequency.value, facts.statistic.value, facts.temporal_support.value) == ("P1D", "mean", "interval")
+    assert (facts.timestamp_anchor.value, facts.time_zone.value, facts.day_definition.value) == (
+        anchor,
+        "-05:00",
+        "-05:00",
+    )
+    # Gap rows one second either side of midnight are published too, so no single label time holds.
+    assert facts.label_time is None
+    assert admission(facts).factor == pytest.approx(0.028316846592)
+
+
+def test_subdaily_series_share_a_selector_and_leave_interval_and_statistic_unknown() -> None:
+    variant, facts = _facts("Discharge.CDL_Q@CDL")
+    assert variant == "Q"
+    assert (facts.source_unit.value, facts.timestamp_anchor.value) == ("ft^3/s", "measurement_time")
+    for name in ("frequency", "statistic", "temporal_support"):
+        assert getattr(facts, name).state is EvidenceState.NOT_ESTABLISHED
+
+
+def test_stage_keeps_its_sensor_name_and_an_unknown_datum() -> None:
+    variant, facts = _facts("Stage.Telemetria_ Radar 4511@PEL")
+    assert variant == "Telemetria_ Radar 4511"
+    assert (facts.source_unit.value, admission(facts).factor) == ("ft", 0.3048)
+    for name in ("vertical_reference", "vertical_datum", "frequency", "statistic", "timestamp_anchor"):
+        assert getattr(facts, name).state is EvidenceState.NOT_ESTABLISHED
+
+
+@pytest.mark.parametrize("name", ["Stage.Telemetria_BUBBLER AMAZON 4110@GTC", "Discharge.Qmensual@CDL"])
+def test_series_without_an_established_unit_are_listed_but_unsupported(name: str) -> None:
+    _, facts = _facts(name)
+    assert facts.quantity.state is EvidenceState.KNOWN
+    assert facts.source_unit.state is EvidenceState.NOT_ESTABLISHED
+    assert admission(facts).status == "unsupported"
+
+
+def test_export_units_must_match_the_declared_units() -> None:
+    from rivretrieve._internal.providers.pa_acp.series import listed_series, verify_export_header
+
+    series = listed_series(_series_lists())
+    verify_export_header(series, "Stage.Telemetria@ALA", "Timestamp (UTC-05:00),Value (ft)")
+    with pytest.raises(FatalContractError, match="Stage.Telemetria@ALA"):
+        verify_export_header(series, "Stage.Telemetria@ALA", "Timestamp (UTC-05:00),Value (m)")
+    with pytest.raises(FatalContractError, match="Stage.Telemetria@ALA"):
+        verify_export_header(series, "Stage.Telemetria@ALA", "Timestamp (UTC+00:00),Value (ft)")
+
+
+def test_products_state_shared_facts_and_station_products_claim_no_coverage() -> None:
     from rivretrieve._internal.providers.pa_acp.generate_catalogue import build_station_products, catalogue_products
-    from rivretrieve._internal.providers.pa_acp.series import candidate_series, describe_series
+    from rivretrieve._internal.providers.pa_acp.series import listed_series
 
-    series = candidate_series(_series_lists())
-    descriptions = describe_series(series).descriptions
-    assert len({item.identity.published_id for item in descriptions}) == series.height
-    facts = next(item for item in descriptions if item.identity.published_id == "Discharge.CDL_Q@CDL").facts[0]
-    assert facts.quantity.value == "discharge"
-    unestablished = ("source_unit", "frequency", "statistic", "temporal_support", "time_zone", "vertical_datum")
-    assert {getattr(facts, name).state for name in unestablished} == {EvidenceState.NOT_ESTABLISHED}
-
-    products = catalogue_products()
-    for column in ("unit", "frequency", "statistic", "period_type", "period_anchor"):
-        assert products[column].unique().to_list() == ["unknown"]
-    pairs = build_station_products(series, date(2026, 12, 31))
+    columns = ("unit", "frequency", "statistic", "period_type", "period_anchor")
+    products = {row["product_id"]: tuple(row[name] for name in columns) for row in catalogue_products().to_dicts()}
+    assert products == {
+        "discharge": ("unknown",) * 5,
+        # Qdiario and QPD label opposite ends of the day, so the product states no anchor.
+        "discharge_daily_mean": ("m3/s", "P1D", "mean", "interval", "unknown"),
+        "discharge_subdaily": ("m3/s", "unknown", "unknown", "unknown", "measurement_time"),
+        "stage": ("m", "unknown", "unknown", "unknown", "unknown"),
+        "water_temperature": ("degC", "unknown", "unknown", "unknown", "unknown"),
+    }
+    pairs = build_station_products(listed_series(_series_lists()), date(2026, 12, 31))
     assert pairs["availability"].cast(pl.String).unique().to_list() == ["unknown"]
     assert pairs["published_record_start_date"].null_count() == pairs.height
     assert pairs["published_record_end_date"].null_count() == pairs.height
@@ -223,9 +312,20 @@ def test_packaged_series_and_terms_match_the_retained_source() -> None:
 
     series = pl.read_parquet(CATALOGUE / "source_series.parquet")
     assert dict(series.group_by("product_id").len().iter_rows()) == {
-        "stage": 26,
-        "discharge": 36,
+        "stage": 24,
+        "discharge": 19,
+        "discharge_subdaily": 12,
+        "discharge_daily_mean": 3,
         "water_temperature": 1,
+    }
+    variants = series.filter(pl.col("product_id").is_in(["discharge_subdaily", "discharge_daily_mean"]))
+    gauges = dict(variants.group_by("variant").agg(pl.col("station_id").sort()).iter_rows())
+    assert gauges == {
+        "Q": ["CAN", "CDL", "CHI", "CHR", "CNT", "CQA", "GRM", "PEL"],
+        "Q15min": ["CDL", "CHI"],
+        "Q15min.Calc": ["CDL", "PEL"],
+        "Qdiario": ["CDL", "CHI"],
+        "QPD": ["CHR"],
     }
     names = set(series["identity_published_id"])
     assert {"Stage.Telemetría_Bubbler 711@CQA", "Stage.Telemetria_ Radar 4511@PEL"} <= names

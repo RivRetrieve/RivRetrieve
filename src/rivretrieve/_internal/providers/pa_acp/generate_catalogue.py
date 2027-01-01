@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -44,7 +46,14 @@ from rivretrieve._internal.issues import FatalContractError
 
 from .origins import build_acquisition_provenance
 from .plugin import PROVIDER_ID
-from .series import PRODUCT_SPECS, candidate_series, describe_series
+from .series import (
+    MONTHLY_PROVISIONAL,
+    PRODUCT_SPECS,
+    describe_series,
+    listed_series,
+    physical_facts,
+    verify_export_header,
+)
 from .station_metadata import project_station_metadata
 
 PROVIDER_NAME = "Autoridad del Canal de Panamá (ACP)"
@@ -164,7 +173,7 @@ def build_stations(native_table: NativeTable) -> StationCatalog:
 
 
 def catalogue_products() -> ProductCatalog:
-    """Build the provisional product table."""
+    """State what all series of a product share; monthly discharge stays provisional."""
     rows = [
         product_row(
             str(PROVIDER_ID),
@@ -173,6 +182,8 @@ def catalogue_products() -> ProductCatalog:
             observed_property=spec.observed_property,
             unit="unknown",
         )
+        if spec is MONTHLY_PROVISIONAL
+        else product_row(str(PROVIDER_ID), spec.product_id, spec.parameter_name, physical_facts(spec))
         for spec in PRODUCT_SPECS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -235,6 +246,24 @@ def build_catalogue(
     )
 
 
+def _export_header(body: bytes) -> str:
+    """Return the column header of the single CSV inside a portal export."""
+    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        (member,) = archive.namelist()
+        lines = archive.read(member).decode("utf-8-sig").splitlines()
+    return next(line for line in lines if line.startswith("Timestamp ("))
+
+
+def _verify_exports(series: pl.DataFrame, exports: Mapping[str, bytes]) -> None:
+    reviewed = series.filter(pl.col("product_id") != MONTHLY_PROVISIONAL.product_id)["DisplayText"]
+    if exports.keys() != set(reviewed):
+        raise FatalContractError(
+            f"{PROVIDER_ID} selection needs one export per reviewed series: {sorted(exports.keys() ^ set(reviewed))}"
+        )
+    for display_text, body in exports.items():
+        verify_export_header(series, display_text, _export_header(body))
+
+
 def _read_originals(
     evidence_root: Path, *, selection_path: str, input_receipt: RetainedInputReceipt
 ) -> tuple[dict[str, Any], tuple[RecordingReference, ...], NativeTable, pl.DataFrame]:
@@ -244,6 +273,7 @@ def _read_originals(
     recordings: list[RecordingReference] = []
     locations: tuple[object, RetrievedAt] | None = None
     series_lists: dict[str, list[dict[str, Any]]] = {}
+    exports: dict[str, bytes] = {}
     for capture in selection["captures"]:
         reference = RecordingReference.model_validate(capture["recording"])
         if reference.repository_path != capture["body"]:
@@ -255,7 +285,9 @@ def _read_originals(
                 locations = (json.loads(body), RetrievedAt(reference.retrieved_at))
             case "series_list" if capture["station_id"] not in series_lists:
                 series_lists[capture["station_id"]] = json.loads(body)
-            case "yearbook" | "terms":
+            case "series_export" if capture["display_text"] not in exports:
+                exports[capture["display_text"]] = body
+            case "yearbook" | "terms" | "daily_mean_comparison":
                 pass
             case kind:
                 raise FatalContractError(f"{PROVIDER_ID} selection has an unexpected or repeated {kind!r} capture")
@@ -266,7 +298,9 @@ def _read_originals(
     if table["recording_id"] not in {item.recording_id for item in recordings}:
         raise FatalContractError(f"{PROVIDER_ID} yearbook transcription does not name a selected recording")
     native = station_native_table(locations[0], table["rows"], retrieved_at=locations[1])
-    return selection, tuple(recordings), native, candidate_series(series_lists)
+    series = listed_series(series_lists)
+    _verify_exports(series, exports)
+    return selection, tuple(recordings), native, series
 
 
 def read_native_sources(
