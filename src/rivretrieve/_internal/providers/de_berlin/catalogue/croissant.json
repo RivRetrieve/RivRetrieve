@@ -46,8 +46,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provider.json",
       "encodingFormat": "application/json",
-      "sha256": "cf5bff22a1d3bd6a2d135be7b3e24a66729afc94dddd6da9b5ed5d2b989cb15b",
-      "contentSize": "398 B"
+      "sha256": "513cfbb17bd563de2387b17845227fb5edb7f3c584a914188508f65a74cbd7f2",
+      "contentSize": "392 B"
     },
     {
       "@id": "products.parquet",
@@ -78,8 +78,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "f821aa233a56e8c0bde35e5a2fa267057cda0e56c0d72dd353e25368d7d33815",
-      "contentSize": "38324 B"
+      "sha256": "534000587ec0059034d0517e67fd1763ca9c0f71ed772754ac9e5d951e361770",
+      "contentSize": "38321 B"
     },
     {
       "@id": "provenance_facts.parquet",
@@ -126,7 +126,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "8e7c421dea2b03f3e212ff7381ae686a47eb48989d5bbeb1a417b42d90706b88",
+      "sha256": "3b14e7e0a7161fcd35be27a19a02d98ccf9533565e330253140d9efd77c1bd6f",
       "contentSize": "118 B"
     },
     {
