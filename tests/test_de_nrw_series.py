@@ -262,4 +262,4 @@ def test_packaged_de_nrw_catalogue_exposes_step3_timezone_and_vertical_filters()
     assert pf.height == 6
     assert set(pf["source_unit"].to_list()) == {"m³/s", "l/s", "cm", "mm", "m"}
     assert set(pf["normalized_unit"].to_list()) == {"m3/s", "l/s", "cm", "mm", "m"}
-    assert set(pf["time_zone"].to_list()) == {"+01:00", "unknown"}
+    assert set(pf["time_zone"].to_list()) == {"+01:00", None}
