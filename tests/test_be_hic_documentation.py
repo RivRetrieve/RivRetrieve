@@ -175,7 +175,7 @@ def test_be_hic_page_selection_discovery_and_catalogue_claims_are_offline(
     assert "| [`be_hic`](providers/be_hic.md) | `station_name` | `river_name` | — | — |" in station_metadata_doc
     assert "[Waterinfo HIC's terms](providers/be_hic.md#terms-and-citation)" in station_metadata_doc
     assert (
-        "| Belgium | Flanders Hydraulics Research, Hydrological Information Centre (HIC) | `be_hic` | 259 | Open |"
+        "| Belgium | [Flanders Hydraulics Research, Hydrological Information Centre (HIC)](https://rivretrieve.github.io/providers/be_hic/) | `be_hic` | 259 | Open |"
         in (ROOT / "README.md").read_text()
     )
 

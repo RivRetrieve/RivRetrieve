@@ -12,7 +12,7 @@
 
 ## Providers
 
-Provider pages explain their agencies and source-specific conditions:
+Browse the [provider overview](providers/index.md), or open an individual provider page for agency-specific conditions:
 
 - [Argentina: INA](providers/ar_ina.md)
 - [Argentina: SSRH (SNIH)](providers/ar_snih.md)
@@ -33,6 +33,7 @@ Provider pages explain their agencies and source-specific conditions:
 - [Finland: Syke](providers/fi_syke.md)
 - [France: Hub'Eau (`fr_hubeau`)](providers/fr_hubeau.md)
 - [France: HydroPortail (`fr_hydroportail`)](providers/fr_hydroportail.md)
+- [Germany (Baden-Württemberg): LUBW (UDO 4.0)](providers/de_bw.md)
 - [Germany (Bavaria): LfU GKD Bayern](providers/de_bayern.md)
 - [Germany (Nationwide): BfG / LAWA NIWIS](providers/de_niwis.md)
 - [Germany (North Rhine-Westphalia): LANUK NRW](providers/de_nrw.md)
@@ -43,8 +44,10 @@ Provider pages explain their agencies and source-specific conditions:
 - [Israel: Israel Water Authority](providers/il_iwa.md)
 - [Italy (Emilia-Romagna): ARPAE-SIMC](providers/it_arpae.md)
 - [Italy (South Tyrol): Provincia Autonoma di Bolzano](providers/it_bolzano.md)
+- [Italy (Lombardy): ARPA Lombardia](providers/it_lombardia.md)
 - [Italy (Piedmont): ARPA Piemonte MeteoIdro](providers/it_piemonte.md)
 - [Italy (Tuscany): Regione Toscana SIR](providers/it_sir.md)
+- [Italy (Umbria): Regione Umbria Servizio Idrografico](providers/it_umbria.md)
 - [Latvia: LVĢMC](providers/lv_lvgmc.md)
 - [Lithuania: LHMT](providers/lt_lhmt.md)
 - [Netherlands: Rijkswaterstaat](providers/nl_rws.md)

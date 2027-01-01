@@ -1,3 +1,7 @@
+---
+description: Public Python API reference for RivRetrieve, including find, pick, fetch, metadata, policy, annotations, series, and supported physical query values.
+---
+
 # API and capability reference
 
 [Documentation index](README.md)

@@ -1,3 +1,7 @@
+---
+description: "Testing strategy for RivRetrieve: selecting logic-only, synthetic, recorded, and source-backed verification checks."
+---
+
 # Choosing useful tests
 
 Every test protects a named promise, uses an expectation that can detect the

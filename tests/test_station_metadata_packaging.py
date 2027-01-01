@@ -298,6 +298,14 @@ assert it_arpae_summary["water_body_name"] == "TREBBIA"
 assert it_arpae_summary["drainage_area_km2"] is None
 assert it_arpae_summary["elevation_m"] == 272.0
 
+it_lombardia_summary = rr.metadata(rr.find(provider="it_lombardia", station="871"), extra=True).row(0, named=True)
+assert it_lombardia_summary["station_name"] == "Olginate S.Maria Lavello"
+assert it_lombardia_summary["water_body_name"] is None
+assert it_lombardia_summary["drainage_area_km2"] is None
+assert it_lombardia_summary["elevation_m"] is None
+assert it_lombardia_summary["provincia"] == "LC"
+assert it_lombardia_summary["quota"] == 198.0
+
 it_piemonte_summary = rr.metadata(rr.find(provider="it_piemonte", station="PIE-001058-900"), extra=True).row(0, named=True)
 assert it_piemonte_summary["station_name"] == "CARIGNANO PO"
 assert it_piemonte_summary["water_body_name"] == "PO"
@@ -335,6 +343,24 @@ assert it_sir_trad["elevation_m"] is None
 assert it_sir_trad["zero_idrometrico"] is None
 assert it_sir_trad["provincia"] == "PT"
 
+it_umbria_full = rr.metadata(rr.find(provider="it_umbria", station="25300"), extra=True).row(0, named=True)
+assert it_umbria_full["station_name"] == "Ponticelli"
+assert it_umbria_full["water_body_name"] is None
+assert it_umbria_full["drainage_area_km2"] is None
+assert it_umbria_full["elevation_m"] is None
+assert it_umbria_full["elevation_datum"] is None
+assert it_umbria_full["COMUNE"] == "CITTA' DELLA PIEVE"
+assert it_umbria_full["PROVINCIA"] == "PG"
+assert it_umbria_full["LOCALITA"] == "PONTICELLI"
+it_umbria_unmatched = rr.metadata(rr.find(provider="it_umbria", station="913200"), extra=True).row(0, named=True)
+assert it_umbria_unmatched["station_name"] == "Terria di Contra"
+assert it_umbria_unmatched["water_body_name"] is None
+assert it_umbria_unmatched["drainage_area_km2"] is None
+assert it_umbria_unmatched["elevation_m"] is None
+assert it_umbria_unmatched["COMUNE"] == "FERENTILLO"
+assert it_umbria_unmatched["PROVINCIA"] is None
+assert it_umbria_unmatched["LOCALITA"] is None
+
 thames = rr.metadata(rr.find(provider="uk_nrfa", station="39001")).row(0, named=True)
 assert thames["elevation_m"] == 4.7
 assert thames["elevation_datum"] == "Ordnance Datum"
@@ -351,6 +377,13 @@ assert za_iucma_summary["water_body_name"] is None
 assert za_iucma_summary["drainage_area_km2"] is None
 assert za_iucma_summary["elevation_m"] is None
 assert za_iucma_summary["sub_basin"] == "Sabie-Sand"
+
+de_bw_summary = rr.metadata(rr.find(provider="de_bw", station="105"), extra=True).row(0, named=True)
+assert de_bw_summary["station_name"] == "Kirchen-Hausen"
+assert de_bw_summary["water_body_name"] == "Donau"
+assert de_bw_summary["drainage_area_km2"] is None
+assert de_bw_summary["elevation_m"] is None
+assert de_bw_summary["elevation_datum"] is None
 
 empty = rr.pick(rr.pick(selection, quantity="discharge"), quantity="stage")
 assert_frame_equal(rr.metadata(empty), pl.DataFrame(schema=core_schema))

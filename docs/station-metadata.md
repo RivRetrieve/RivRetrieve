@@ -1,3 +1,7 @@
+---
+description: "Offline station metadata in RivRetrieve: coordinates, drainage area, elevation, provider-specific extra fields, units, datums, and data rights."
+---
+
 # Station metadata
 
 `rr.metadata(selection)` returns one row per selected gauge in a fixed ten-column
@@ -146,6 +150,7 @@ established. A dash means the provider declares no field for that role.
 | [`co_ideam`](providers/co_ideam.md) | `Nombre` | `Corriente` | — | — | `Altitud`, `Area_Hidrografica`, `Area_Operativa`, `Categoria`, `Departamento`, `Entidad`, `Estado`, `Fecha_instalacion`, `Fecha_suspension`, `Municipio`, `Red`, `Subred`, `Subzona_Hidrografica`, `Tecnologia`, `Zona_Hidrografica` |
 | [`cz_chmi`](providers/cz_chmi.md) | `STATION_NAME` | `STREAM_NAME` | `PLO_STA` (km²) | — | `DBC`, `HLGP4` |
 | [`de_bayern`](providers/de_bayern.md) | `n` | `g` | `Einzugsgebiet` (km2) | `gauge_zero_m` (m) | `Beobachtet seit`, `Betreiber`, `Gemeinde`, `Landkreis`; `Flusskilometer` (km); `Geländehöhe`, `Pegelnullpunktshöhe` (m) |
+| [`de_bw`](providers/de_bw.md) | `Station` | `Gewässer` | — | — | — |
 | [`de_niwis`](providers/de_niwis.md) | `name` | `gewaesser` | `ezgGroesse` (km²) | `hoehePnp` (m) | `bemerkung`, `betreiber`, `gkz`, `institution`, `lageGewaesser`, `landcode`, `lizenz` |
 | [`de_nrw`](providers/de_nrw.md) | `station_name` | — | `EZG` (km2) | `Nullpunkt` (m) | `Betreiber`, `Datenpfleger`, `Errichtung`, `GewS`, `Kommune`, `Kreis`, `Meldepegel`, `Name`, `Zweck` |
 | [`de_pegelonline`](providers/de_pegelonline.md) | `longname` | `water_longname` | — | `w_gauge_zero_value` (m) | `agency`, `number`, `shortname`, `water_shortname`; `km` (km) |
@@ -162,8 +167,10 @@ established. A dash means the provider declares no field for that role.
 | [`is_imo`](providers/is_imo.md) | `station_name` | `river` | — | — | `active`, `owner`, `site_name`, `site_no`, `station_created`, `station_elevation`, `station_type` |
 | [`it_arpae`](providers/it_arpae.md) | `name` | `subbasin_name` | — | `height` (m) | `basin_name`, `macroarea_name`, `maintainer`, `municipality_name`, `owner`, `province_name`, `region_name`; `river_gauge_datum` (m) |
 | [`it_bolzano`](providers/it_bolzano.md) | `NAME_I`, `NAME_IT` | — | — | `ALT`, `ELEVATION` (m) | `NAME_D`, `NAME_DE`, `NAME_E`, `NAME_EN`, `NAME_L`, `NAME_LD` |
+| [`it_lombardia`](providers/it_lombardia.md) | `nomestazione` | — | — | — | `provincia`, `quota` |
 | [`it_piemonte`](providers/it_piemonte.md) | `denominazione`, `name`, `stazione` | `corso_acqua`, `river` | `basin_surface`, `superficie_bacino` (km2) | `quota_stazione`, `quote` (m) | `area`, `bacino_idrografico`, `basin`, `codice_istat_comune`, `codice_stazione`, `comune`, `data_fine_dati`, `data_inizio_dati`, `date_start_publication`, `indirizzo_localita`, `locality`, `municipality`, `note`, `periodo`, `province`, `province_sign`, `region`, `sigla_prov`, `station_type`, `tipo_staz`; `zero_hydrometric`, `zero_idrometrico` (m) |
 | [`it_sir`](providers/it_sir.md) | `name` | `fiume` | `sup_kmq` (km2) | `quota` (m) | `comune`, `provincia`, `zona`; `zero_idrometrico` (m) |
+| [`it_umbria`](providers/it_umbria.md) | `NOME_STAZIONE` | — | — | — | `COMUNE`, `LOCALITA`, `PROVINCIA` |
 | [`lt_lhmt`](providers/lt_lhmt.md) | `name` | `waterBody` | — | — | — |
 | [`lv_lvgmc`](providers/lv_lvgmc.md) | `NAME` | — | — | — | `BEGIN_DATE` |
 | [`nl_rws`](providers/nl_rws.md) | `Naam` | — | — | — | `Omschrijving` |
@@ -562,6 +569,16 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
+<summary><code>de_bw</code> (2 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Station` | `station_name` | No | `String` | `udo_landespegel_kml` | Official LUBW Landespegel station name from UDO 4.0 KML export (preserves '(Add.)' suffixes verbatim; avoids double-space glitches on 2301 and 47540 in D Messstelle). | [Agency docs](https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel) |
+| `Gewässer` | `water_body_name` | No | `String` | `udo_landespegel_kml` | Official water-body name (German: Gewässer) from UDO 4.0 KML export. | [Agency docs](https://umweltdaten.lubw.baden-wuerttemberg.de/w/landespegel) |
+
+</details>
+
+<details>
 <summary><code>de_niwis</code> (12 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Datum | Source scope | Summary | Source docs |
@@ -881,6 +898,17 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 </details>
 
 <details>
+<summary><code>it_lombardia</code> (3 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `nomestazione` | `station_name` | No | `String` | `nf78_nj6b` | Not documented | - |
+| `provincia` | - | Yes | `String` | `nf78_nj6b` | Not documented | - |
+| `quota` | - | Yes | `Float64` | `nf78_nj6b` | Not documented | - |
+
+</details>
+
+<details>
 <summary><code>it_piemonte</code> (33 fields)</summary>
 
 | Column | Core mapping | In extra | Dtype | Source unit | Source scope | Summary | Source docs |
@@ -934,6 +962,18 @@ offline in Python via `rr.metadata_fields("<provider_id>")`.
 | `comune` | - | Yes | `String` | - | `sir_toscana_registry` | Italian municipality (Comune) where the gauge is located. | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
 | `provincia` | - | Yes | `String` | - | `sir_toscana_registry` | Two-letter Italian province code (Provincia). | [Agency docs](https://www.sir.toscana.it/consistenza-rete) |
 | `zona` | - | Yes | `String` | - | `sir_toscana_registry` | Tuscany civil-protection alert zone code (Zone Allerta CFR, Del. 395/2015). | [Agency docs](https://dati.toscana.it/dataset/zone-allerta-395) |
+
+</details>
+
+<details>
+<summary><code>it_umbria</code> (4 fields)</summary>
+
+| Column | Core mapping | In extra | Dtype | Source scope | Summary | Source docs |
+| --- | --- | --- | --- | --- | --- | --- |
+| `NOME_STAZIONE` | `station_name` | No | `String` | `umbria_ckan_storico` | Official Servizio Idrografico station name embedded in the daily storico observation archives (exact parity with sir_stazioni_meteo Elenco Stazioni across all matched stations). | [Agency docs](https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico) |
+| `COMUNE` | - | Yes | `String` | `umbria_ckan_storico` | Municipality (Comune) of the station from the daily storico observation archives (clean ASCII uppercase; avoids HTML-entity and UTF-8 mojibake present on 5 rows of Elenco Stazioni). | [Agency docs](https://dati.regione.umbria.it/dataset/servizio-idrografico-dati-idrometro-livello-storico) |
+| `PROVINCIA` | - | Yes | `String` | `umbria_sir_stazioni_meteo` | Two-letter Italian province code (PG or TR) from sir_stazioni_meteo Elenco Stazioni; null for station 913200 (Terria di Contra), which is absent from the 2021-09-06 registry snapshot. | [Agency docs](https://dati.regione.umbria.it/dataset/sir_stazioni_meteo) |
+| `LOCALITA` | - | Yes | `String` | `umbria_sir_stazioni_meteo` | Locality or site description (Località) from sir_stazioni_meteo Elenco Stazioni; blank strings normalized to null (null for 913300 Scheggino and 913200 Terria di Contra). | [Agency docs](https://dati.regione.umbria.it/dataset/sir_stazioni_meteo) |
 
 </details>
 
@@ -1459,6 +1499,10 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
   Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
   the licence and data, access/status dates, and an indication of any modifications.
+- [LUBW's UIS terms](providers/de_bw.md#terms-and-citation) (`UIS-Nutzungsvereinbarung`)
+  permit free reuse with mandatory attribution (`Grundlage: Daten aus dem
+  Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg`)
+  and leave a short SPDX licence identifier unestablished (`license` is `None`).
 - [Keskkonnaagentuur's terms](providers/ee_est.md#terms-and-citation) apply CC BY 4.0 and
   require source attribution under Section 13(4) of Estonia's Environmental Monitoring Act
   (*Keskkonnaseire seadus* § 13(4)).
@@ -1478,6 +1522,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [Arpa Piemonte's terms](providers/it_piemonte.md#terms-and-citation) apply CC BY 4.0 and
   require attribution (`Fonte: Arpa Piemonte - www.arpa.piemonte.it`, and
   `Arpa Piemonte - Geoportale` for FLORA/RESBA).
+- [Regione Umbria's terms](providers/it_umbria.md#terms-and-citation) apply CC-BY 4.0 and
+  require citing the source and linking the original portal page where possible
+  (`https://dati.regione.umbria.it/notelegali/`).
 - [LHMT's terms](providers/lt_lhmt.md#terms-and-citation) require source attribution
   and apply CC BY-SA 4.0 unless stated otherwise. Adaptations must follow the licence's share-alike conditions.
 - [Waterinfo HIC's terms](providers/be_hic.md#terms-and-citation) reserve all intellectual
