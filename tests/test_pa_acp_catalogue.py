@@ -152,7 +152,7 @@ def test_listed_series_keep_exact_names_and_drop_out_of_scope_series() -> None:
     assert dict(cdl.select("DisplayText", "product_id").iter_rows()) == {
         "Discharge.CDL_Q@CDL": "discharge_subdaily",
         "Discharge.Qdiario@CDL": "discharge_daily_mean",
-        "Discharge.Qmensual@CDL": "discharge",
+        "Discharge.Qmensual@CDL": "discharge_monthly_mean",
     }
     assert not any("Field Visits" in name or "Precipitation" in name for name in names)
     assert series.filter(pl.col("product_id") == "water_temperature")["station_id"].to_list() == ["LMA"]
@@ -194,7 +194,12 @@ def _facts(name: str):
 
     lists = _series_lists()
     lists["CHR"].append(_series("CHR", "Discharge", "Discharge", "QPD"))
-    lists["CDL"].append(_series("CDL", "Discharge", "Discharge", "Q15min"))
+    lists["CDL"] += [_series("CDL", "Discharge", "Discharge", name) for name in ("Q15min", "QAVGMCDL_CALC_m3/s")]
+    lists["CHR"] += [_series("CHR", "Discharge", "Discharge", name) for name in ("QAVGMCHR", "QAVGMCHR_CAL(m3/s)")]
+    lists["CAN"].append(_series("CAN", "Discharge", "Discharge", "QAVGMCAN_CONTINUO"))
+    lists["CQA"].append(_series("CQA", "Discharge", "Discharge", "QAVGMCQB_CALC_m3/s"))
+    lists["GRM"].append(_series("GRM", "Discharge", "Discharge", "QAVGCALC_m3/s"))
+    lists["PEL"].append(_series("PEL", "Discharge", "Discharge", "QAVGMPEL_CALC"))
     lists["GTC"] = [_series("GTC", STAGE, "Stage", "Telemetria_BUBBLER AMAZON 4110")]
     described = {item.identity.published_id: item for item in describe_series(listed_series(lists)).descriptions}
     (facts,) = described[name].facts
@@ -217,6 +222,38 @@ def test_daily_means_keep_their_opposite_label_positions(name: str, variant: str
     # Gap rows one second either side of midnight are published too, so no single label time holds.
     assert facts.label_time is None
     assert admission(facts).factor == pytest.approx(0.028316846592)
+
+
+@pytest.mark.parametrize(
+    ("name", "variant"),
+    [
+        ("Discharge.QAVGMCHR@CHR", "QAVGM"),
+        ("Discharge.QAVGMCAN_CONTINUO@CAN", "QAVGM_CONTINUO"),
+        ("Discharge.QAVGMCDL_CALC_m3/s@CDL", "QAVGM_CALC"),
+        ("Discharge.QAVGMCHR_CAL(m3/s)@CHR", "QAVGM_CALC"),
+        ("Discharge.QAVGMPEL_CALC@PEL", "QAVGM_CALC"),
+        ("Discharge.QAVGMCQB_CALC_m3/s@CQA", "QAVGM_CALC"),
+        ("Discharge.QAVGCALC_m3/s@GRM", "QAVGM_CALC"),
+        ("Discharge.Qmensual@CDL", "Qmensual"),
+    ],
+)
+def test_monthly_means_share_selectors_and_are_labelled_at_the_end_of_the_month(name: str, variant: str) -> None:
+    selector, facts = _facts(name)
+    assert selector == variant
+    assert (facts.frequency.value, facts.statistic.value, facts.temporal_support.value) == ("P1M", "mean", "interval")
+    assert (facts.timestamp_anchor.value, facts.time_zone.value) == ("end", "-05:00")
+    # Only Qmensual is published in cubic feet; treating it as metres would inflate it 35 times.
+    expected = ("ft^3/s", 0.028316846592) if variant == "Qmensual" else ("m^3/s", 1.0)
+    assert (facts.source_unit.value, admission(facts).factor) == (expected[0], pytest.approx(expected[1]))
+
+
+def test_listed_series_reject_a_monthly_name_that_has_not_been_reviewed() -> None:
+    from rivretrieve._internal.providers.pa_acp.series import listed_series
+
+    lists = _series_lists()
+    lists["CAN"].append(_series("CAN", "Discharge", "Discharge", "QAVGMCAN_NUEVO"))
+    with pytest.raises(FatalContractError, match="QAVGMCAN_NUEVO"):
+        listed_series(lists)
 
 
 def test_subdaily_series_share_a_selector_and_leave_interval_and_statistic_unknown() -> None:
@@ -243,9 +280,8 @@ def test_stage_keeps_its_sensor_name_and_an_unknown_datum() -> None:
         assert getattr(facts, name).state is EvidenceState.NOT_ESTABLISHED
 
 
-@pytest.mark.parametrize("name", ["Stage.Telemetria_BUBBLER AMAZON 4110@GTC", "Discharge.Qmensual@CDL"])
-def test_series_without_an_established_unit_are_listed_but_unsupported(name: str) -> None:
-    _, facts = _facts(name)
+def test_gtc_stage_is_listed_but_unsupported_while_its_unit_is_in_doubt() -> None:
+    _, facts = _facts("Stage.Telemetria_BUBBLER AMAZON 4110@GTC")
     assert facts.quantity.state is EvidenceState.KNOWN
     assert facts.source_unit.state is EvidenceState.NOT_ESTABLISHED
     assert admission(facts).status == "unsupported"
@@ -260,6 +296,9 @@ def test_export_units_must_match_the_declared_units() -> None:
         verify_export_header(series, "Stage.Telemetria@ALA", "Timestamp (UTC-05:00),Value (m)")
     with pytest.raises(FatalContractError, match="Stage.Telemetria@ALA"):
         verify_export_header(series, "Stage.Telemetria@ALA", "Timestamp (UTC+00:00),Value (ft)")
+    verify_export_header(series, "Discharge.Qmensual@CDL", "Timestamp (UTC-05:00),Value (ft^3/s)")
+    with pytest.raises(FatalContractError, match="Discharge.Qmensual@CDL"):
+        verify_export_header(series, "Discharge.Qmensual@CDL", "Timestamp (UTC-05:00),Value (m^3/s)")
 
 
 def test_products_state_shared_facts_and_station_products_claim_no_coverage() -> None:
@@ -269,9 +308,9 @@ def test_products_state_shared_facts_and_station_products_claim_no_coverage() ->
     columns = ("unit", "frequency", "statistic", "period_type", "period_anchor")
     products = {row["product_id"]: tuple(row[name] for name in columns) for row in catalogue_products().to_dicts()}
     assert products == {
-        "discharge": ("unknown",) * 5,
         # Qdiario and QPD label opposite ends of the day, so the product states no anchor.
         "discharge_daily_mean": ("m3/s", "P1D", "mean", "interval", "unknown"),
+        "discharge_monthly_mean": ("m3/s", "P1M", "mean", "interval", "end"),
         "discharge_subdaily": ("m3/s", "unknown", "unknown", "unknown", "unknown"),
         "stage": ("m", "unknown", "unknown", "unknown", "unknown"),
         "water_temperature": ("degC", "unknown", "unknown", "unknown", "unknown"),
@@ -322,12 +361,12 @@ def test_packaged_series_and_terms_match_the_retained_source() -> None:
     series = pl.read_parquet(CATALOGUE / "source_series.parquet")
     assert dict(series.group_by("product_id").len().iter_rows()) == {
         "stage": 24,
-        "discharge": 19,
+        "discharge_monthly_mean": 19,
         "discharge_subdaily": 12,
         "discharge_daily_mean": 3,
         "water_temperature": 1,
     }
-    variants = series.filter(pl.col("product_id").is_in(["discharge_subdaily", "discharge_daily_mean"]))
+    variants = series.filter(pl.col("product_id").str.starts_with("discharge"))
     gauges = dict(variants.group_by("variant").agg(pl.col("station_id").sort()).iter_rows())
     assert gauges == {
         "Q": ["CAN", "CDL", "CHI", "CHR", "CNT", "CQA", "GRM", "PEL"],
@@ -335,7 +374,15 @@ def test_packaged_series_and_terms_match_the_retained_source() -> None:
         "Q15min.Calc": ["CDL", "PEL"],
         "Qdiario": ["CDL", "CHI"],
         "QPD": ["CHR"],
+        "QAVGM": ["CAN", "CDL", "CHI", "CHR", "CNT", "PEL"],
+        "QAVGM_CONTINUO": ["CAN", "CDL", "CHI", "CHR", "CNT", "PEL"],
+        "QAVGM_CALC": ["CDL", "CHR", "CQA", "GRM", "PEL"],
+        "Qmensual": ["CDL", "CHI"],
     }
+    monthly = rr.find(provider="pa_acp", quantity="discharge", frequency="P1M", statistic="mean")
+    assert len(monthly.series) == 19
+    record = rr.find(provider="pa_acp", variant="QAVGM")
+    assert sorted(item.station_id for item in record.series) == ["CAN", "CDL", "CHI", "CHR", "CNT", "PEL"]
     names = set(series["identity_published_id"])
     assert {"Stage.Telemetría_Bubbler 711@CQA", "Stage.Telemetria_ Radar 4511@PEL"} <= names
     assert "Discharge.Qmax_mensual@CDL" not in names

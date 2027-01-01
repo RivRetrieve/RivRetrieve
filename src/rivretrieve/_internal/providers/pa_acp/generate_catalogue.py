@@ -47,7 +47,6 @@ from rivretrieve._internal.issues import FatalContractError
 from .origins import build_acquisition_provenance
 from .plugin import PROVIDER_ID
 from .series import (
-    MONTHLY_PROVISIONAL,
     PRODUCT_SPECS,
     describe_series,
     listed_series,
@@ -173,17 +172,9 @@ def build_stations(native_table: NativeTable) -> StationCatalog:
 
 
 def catalogue_products() -> ProductCatalog:
-    """State what all series of a product share; monthly discharge stays provisional."""
+    """State what all series of a product share."""
     rows = [
-        product_row(
-            str(PROVIDER_ID),
-            spec.product_id,
-            spec.parameter_name,
-            observed_property=spec.observed_property,
-            unit="unknown",
-        )
-        if spec is MONTHLY_PROVISIONAL
-        else product_row(str(PROVIDER_ID), spec.product_id, spec.parameter_name, physical_facts(spec))
+        product_row(str(PROVIDER_ID), spec.product_id, spec.parameter_name, physical_facts(spec))
         for spec in PRODUCT_SPECS
     ]
     return pl.DataFrame(rows, schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
@@ -255,11 +246,8 @@ def _export_header(body: bytes) -> str:
 
 
 def _verify_exports(series: pl.DataFrame, exports: Mapping[str, bytes]) -> None:
-    reviewed = series.filter(pl.col("product_id") != MONTHLY_PROVISIONAL.product_id)["DisplayText"]
-    if exports.keys() != set(reviewed):
-        raise FatalContractError(
-            f"{PROVIDER_ID} selection needs one export per reviewed series: {sorted(exports.keys() ^ set(reviewed))}"
-        )
+    if unmatched := sorted(exports.keys() ^ set(series["DisplayText"])):
+        raise FatalContractError(f"{PROVIDER_ID} selection needs one export per series: {unmatched}")
     for display_text, body in exports.items():
         verify_export_header(series, display_text, _export_header(body))
 
@@ -287,7 +275,7 @@ def _read_originals(
                 series_lists[capture["station_id"]] = json.loads(body)
             case "series_export" if capture["display_text"] not in exports:
                 exports[capture["display_text"]] = body
-            case "yearbook" | "terms" | "daily_mean_comparison":
+            case "yearbook" | "terms" | "daily_mean_comparison" | "monthly_mean_comparison":
                 pass
             case kind:
                 raise FatalContractError(f"{PROVIDER_ID} selection has an unexpected or repeated {kind!r} capture")

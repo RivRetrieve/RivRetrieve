@@ -34,7 +34,7 @@ from rivretrieve._internal.catalogues.selected_provenance import (
 from rivretrieve._internal.catalogues.station_metadata import StationMetadataField
 
 from .plugin import PROVIDER_ID
-from .series import DAILY_EXPORT_FACT, DAILY_YEARBOOK_FACT, EXPORT_FACT, LISTING_FACT
+from .series import DAILY_EXPORT_FACT, DAILY_YEARBOOK_FACT, EXPORT_FACT, LISTING_FACT, MONTHLY_EXPORT_FACT
 
 PORTAL_URL = "https://panama.aquaticinformatics.net/"
 YEARBOOK_URL = "https://pancanal.com/wp-content/uploads/2021/09/Anuario-Hidrologico-2024.pdf"
@@ -103,7 +103,7 @@ NATIVE_TABLE_ACQUISITION_IDS: tuple[str, ...] = (
     "pa-acp-catalogue-yearbook-2026-12-31",
 )
 
-SERIES_FACTS = (LISTING_FACT, EXPORT_FACT, DAILY_EXPORT_FACT, DAILY_YEARBOOK_FACT)
+SERIES_FACTS = (LISTING_FACT, EXPORT_FACT, DAILY_EXPORT_FACT, DAILY_YEARBOOK_FACT, MONTHLY_EXPORT_FACT)
 
 _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     provider_id=str(PROVIDER_ID),
@@ -122,9 +122,7 @@ _PROVENANCE_SPEC = SelectedAcquisitionProvenanceSpec(
     terms_source_facts=("source.provider.terms",),
     required_statements=(StatementRequirement("terms", require_fact=True),),
     forbidden_statement_kinds=("license", "citation"),
-    carrier_transformation_name=(
-        "ACP source facts to canonical {carrier}; monthly discharge remains provisional and coverage unestablished"
-    ),
+    carrier_transformation_name="ACP source facts to canonical {carrier}; coverage unestablished",
     terms_transformation_name="ACP terms of use; no licence or data citation request found",
     provider_transformation_name=f"RivRetrieve {PROVIDER_ID} identity and offline catalogue capabilities",
 )
