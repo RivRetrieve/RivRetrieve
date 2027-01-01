@@ -684,6 +684,7 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "de_niwis",
         "de_pegelonline",
         "de_rlp",
+        "de_sh",
         "dk_vanda",
         "ee_est",
         "es_aca",

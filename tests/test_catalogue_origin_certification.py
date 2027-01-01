@@ -459,6 +459,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
         on_missing="unknown",
         require_complete_pair=True,
     )
+    de_sh_crs = ConstantCrsConversion(
+        ConversionName("de_sh_crs_epsg4326"),
+        crs="EPSG:4326",
+        coordinate_columns=(NativeColumn("longitude"), NativeColumn("latitude")),
+        on_missing="unknown",
+        require_complete_pair=True,
+    )
     de_rlp_crs = ConstantCrsConversion(
         ConversionName("utm32_epsg25832_to_wgs84_crs"),
         crs="EPSG:4326",
@@ -672,6 +679,13 @@ def _expected_declarations() -> dict[tuple[ProviderId, str], Mapping[str, Catalo
             "latitude": field("hochwert", de_rlp_proj),
             "longitude": field("rechtswert", de_rlp_proj),
             "crs": field("rechtswert", de_rlp_crs),
+        },
+        (ProviderId("de_sh"), "stations"): {
+            "provider_id": authored("de_sh"),
+            "station_id": field("station_id"),
+            "latitude": field("latitude", NullableFloatConversion()),
+            "longitude": field("longitude", NullableFloatConversion()),
+            "crs": field("latitude", de_sh_crs),
         },
         (ProviderId("fi_syke"), "stations"): {
             "provider_id": authored("fi_syke"),
@@ -1227,6 +1241,18 @@ def _assert_reviewed_crs(
         assert stations.filter(pl.col("crs") == "EPSG:4326").height == 253
         assert stations.filter(pl.col("crs") == "unknown").height == 2
         assert sorted(stations.filter(pl.col("crs") == "unknown")["station_id"].to_list()) == ["1118", "1462"]
+        expected_crs = [
+            "EPSG:4326" if val is not None else "unknown"
+            for val in case_native.data.sort("station_id")["latitude"].to_list()
+        ]
+        assert stations.sort("station_id")["crs"].to_list() == expected_crs
+    elif adapter.provider_id == ProviderId("de_sh"):
+        assert isinstance(origin, Field)
+        assert str(origin.native_column) == "latitude"
+        assert stations.height == 514
+        assert stations.filter(pl.col("crs") == "EPSG:4326").height == 513
+        assert stations.filter(pl.col("crs") == "unknown").height == 1
+        assert stations.filter(pl.col("crs") == "unknown")["station_id"].to_list() == ["114511"]
         expected_crs = [
             "EPSG:4326" if val is not None else "unknown"
             for val in case_native.data.sort("station_id")["latitude"].to_list()

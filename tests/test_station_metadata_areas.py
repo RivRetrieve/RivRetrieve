@@ -43,6 +43,7 @@ SOURCE_FIELDS = {
     "de_niwis": ("station_id", {"ezgGroesse": "km²"}),
     "de_pegelonline": ("uuid", {}),
     "de_rlp": ("station_id", {}),
+    "de_sh": ("station_id", {"einzugsgebiet": "km²"}),
     "dk_vanda": ("stationId", {"catchmentAreaKm2": "km2"}),
     "ee_est": ("kkr_kood", {"area": "km2"}),
     "es_aca": ("COD_ESTACION_USR", {"Superfície de conca drenada": None}),

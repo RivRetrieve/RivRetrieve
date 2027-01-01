@@ -1387,3 +1387,79 @@ def test_it_lombardia_numeric_values_fail_closed_and_preserve_nulls_and_finite_v
         assert changed.rows.height == 2
         assert changed.rows["value"][0] == {"zero": 0.0, "finite": 1.25}[mutation]
         assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
+
+
+@pytest.mark.parametrize("product_id", ["abfluss", "wasserstand"])
+@pytest.mark.parametrize("mutation", (*BAD, "huge_5000_integer", "null", "zero", "finite"))
+def test_de_sh_numeric_values_fail_closed_and_preserve_nulls_and_finite_values(
+    product_id: str,
+    mutation: str,
+) -> None:
+    from datetime import UTC
+    from typing import Literal
+
+    from rivretrieve._internal.providers.de_sh.config import DeShRouteCoordinates
+    from rivretrieve._internal.providers.de_sh.config import config as de_sh_config
+    from rivretrieve._internal.providers.de_sh.parse import parse as de_sh_parse
+    from rivretrieve._internal.source_series import OutcomeStatus
+
+    cfg = de_sh_config()
+    win = _make_fetch_window(
+        WindowEndpoint.from_datetime(datetime(2020, 5, 1, 0, 0)),
+        WindowEndpoint.from_datetime(datetime(2020, 5, 2, 23, 59, 59, 999999)),
+    )
+    suffix: Literal["q", "w"] = "q" if product_id == "abfluss" else "w"
+    header = (
+        "Zeit;abfluss;abfluss_status;valueType"
+        if product_id == "abfluss"
+        else "Zeit[MEZ];wasserstand;wasserstand_status;valueType"
+    )
+    origin = SourceCallOrigin(
+        f"https://hsi-sh.de/pegel/download/114069_{suffix}_messwerte.csv",
+        {},
+        200,
+        datetime(2026, 12, 31, 12, 0, tzinfo=UTC),
+        "text/csv",
+        UnknownOriginFact(),
+        UnknownOriginFact(),
+    )
+    coords = SourceCoordinates(DeShRouteCoordinates(product_id=product_id, suffix=suffix))
+    second_val = "7.125" if product_id == "abfluss" else "2675"
+
+    def _payload(raw_token: str) -> Payload:
+        body = (f"{header}\n2020-05-01 00:00:00;{raw_token};1;mw\n2020-05-02 00:00:00;{second_val};0;mw\n").encode(
+            "iso-8859-1"
+        )
+        return Payload(coords, (("114069", ProductId(product_id)),), win, body, origin, ())
+
+    baseline_token = "6.933" if product_id == "abfluss" else "686"
+    baseline = de_sh_parse(_payload(baseline_token), cfg)
+    assert baseline.rows.height == 2
+
+    token = {
+        **TOKENS,
+        "huge_5000_integer": "9" * 5000,
+        "null": "null",
+        "zero": "0",
+        "finite": "1.25" if product_id == "abfluss" else "2675",
+    }[mutation]
+    changed = de_sh_parse(_payload(token), cfg)
+
+    if mutation in (*BAD, "huge_5000_integer"):
+        assert changed.rows.height == 0
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.FAILED]
+        assert any(issue.code == "source.unsupported_structure" for issue in changed.issues)
+    elif mutation == "null":
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 1
+        assert_frame_equal(changed.rows, baseline.rows.slice(1))
+        assert changed.annotations is not None
+        ann = changed.annotations.observation_tables[f"de_sh.{product_id}_observations"]
+        assert ann.rows.height == 2
+        assert sum(1 for idx in ann.measurement_indices if idx is None) == 1
+    else:
+        assert [o.status for o in changed.outcomes] == [OutcomeStatus.SUCCESS]
+        assert changed.rows.height == 2
+        expected = 0.0 if mutation == "zero" else (1.25 if product_id == "abfluss" else 2675.0)
+        assert changed.rows["value"][0] == expected
+        assert_frame_equal(changed.rows.slice(1), baseline.rows.slice(1))
