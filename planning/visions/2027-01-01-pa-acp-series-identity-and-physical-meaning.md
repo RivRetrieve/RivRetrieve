@@ -19,8 +19,8 @@ Give each series a `variant` shared across gauges, so one selector works for the
 | `variant` | Meaning | Source unit | Timestamp marks | Gauges |
 |---|---|---|---|---|
 | `Q` | Current 15-minute series (`*_Q`) | `ft^3/s` | Reading time | `CAN`, `CDL`, `CHI`, `CHR`, `CNT`, `CQA`, `GRM`, `PEL` |
-| `Q15min` | Older 15-minute series | `ft^3/s` | Reading time | `CDL`, `CHI` |
-| `Q15min.Calc` | 15-minute series ACP names as calculated | `ft^3/s` | Reading time | `CDL`, `PEL` |
+| `Q15min` | Older 15-minute series | `ft^3/s` | Unknown | `CDL`, `CHI` |
+| `Q15min.Calc` | 15-minute series ACP names as calculated | `ft^3/s` | Unknown | `CDL`, `PEL` |
 | `Qdiario` | Daily mean | `ft^3/s` | End: the following day | `CDL`, `CHI` |
 | `QPD` | Daily mean | `ft^3/s` | Start: the same day | `CHR` |
 | `QAVGM` | Long monthly mean record | `m^3/s` | End: first of the following month | `CAN`, `CDL`, `CHI`, `CHR`, `CNT`, `PEL` |
@@ -46,11 +46,11 @@ Support for these meanings: daily and monthly means computed from the finer seri
 
 Timestamps are in fixed `UTC-05:00`. Never change them, including end labels.
 
-**ACP changed the monthly labels on 2026-12-31.** At 12:50 UTC, `QAVGMCAN` gave January 2024 as `2024-01-01`; by about 15:15 UTC the same request gave it as `2024-02-01`. The listed dates of all six `QAVGM` series changed the same way, and the exports inside `QAVGM_CONTINUO` now use the new labels too. The values compared were unchanged apart from rounding. `QAVGM_CALC` and `Qmensual` did not move: their listed dates were the same before and after, and their end labels were checked after the change. Include them in the recheck. Step 1's retained `QAVGMCAN` samples hold the old labels.
+**ACP changed the monthly labels on 2026-12-31.** At 12:50 UTC, `QAVGMCAN` gave January 2024 as `2024-01-01`; by about 15:15 UTC the same request gave it as `2024-02-01`. The listed dates of all six `QAVGM` series changed the same way, and the exports inside `QAVGM_CONTINUO` now use the new labels too. The values compared were unchanged apart from rounding. `QAVGM_CALC` and `Qmensual` did not move: their listed dates were the same before and after, and their end labels were checked after the change. Step 1's retained `QAVGMCAN` samples hold the old labels.
 
-- **Recheck before admitting any monthly series.** Repeat the exports several days after the change, preferably after the portal maintenance announced for 2027-01-07, 00:00 to 06:00 UTC. If the labels have moved again, stop and bring it to the maintainer.
+- **Admit the monthly series on the labels exported on 2027-01-01.** The maintainer decided on 2027-01-01 not to wait for a later recheck. It is enough to know that ACP can change these labels. Leave a note beside the provider's series definitions telling anyone who changes how monthly series are described, requested or parsed to export some again and check their format first.
 - **Follow [`it_arpae`](../../docs/providers/it_arpae.md) for end labels.** Record the timestamp as marking the end of the period and document it. Requests still select on ACP's label, so a request for January 2024 returns the row labelled `2024-01-01`, which is December 2023's mean.
-- **Keep the leftover row.** At `CHI`, `CDL`, `PEL` and `CHR`, January 1934's value appears at both `1934-02-01` and `1934-01-01`, in `QAVGM` and `QAVGM_CONTINUO`. The earlier row is a known exception to the end label, not a value for December 1933. If ACP still publishes it at the recheck, return it unchanged.
+- **Keep the leftover row.** At all six `QAVGM` gauges, January 1934's value appears at both `1934-02-01` and `1934-01-01`, in `QAVGM` and `QAVGM_CONTINUO`. The earlier row is a known exception to the end label, not a value for December 1933. Return it unchanged.
 
 ## Early monthly records
 
@@ -60,7 +60,7 @@ ACP's yearbooks date level records from September 1947 at `CAN` and `CHR` and Ap
 
 Capture and retain in `RivRetrieve/verification-evidence`, extending `research/pa-acp-source-access.md`:
 
-- exports that support each adopted unit, time zone, statistic, label position and series relationship, plus the later recheck;
+- exports that support each adopted unit, time zone, statistic, label position and series relationship;
 - the yearbooks for 2006, 2014, 2021, 2022, 2023 and 2025; 2024 is already retained;
 - `GTC` stage and field visits over a common period.
 
@@ -91,7 +91,7 @@ Step 4 must also keep `GTC` stage unsupported while its export states metres. Re
 
 #1799 is complete when:
 
-- the recheck confirms the monthly labels, or the maintainer has settled what to do instead;
+- retained exports support the monthly labels, and the provider code carries the note about checking them;
 - the research record supports each adopted fact and lists the remaining unknowns;
 - new evidence passes `archive validate`, and an independent `archive fetch` returns identical bytes;
 - the packaged catalogue is rebuilt reproducibly from verified inputs with the 59 series, their variants and established facts, and the same 14 gauges;

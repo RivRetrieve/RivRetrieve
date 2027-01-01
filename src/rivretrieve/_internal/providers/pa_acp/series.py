@@ -4,8 +4,13 @@ Each portal series stays separate under its exact ``DisplayText``. ``variant`` g
 discharge series ACP publishes in parallel, so one selector works across gauges; stage and
 water-temperature series keep ACP's own sensor name.
 
-Monthly discharge series are still provisional. ACP moved some of their labels on
-2026-12-31, so until the labels are rechecked only their quantity is stated.
+ACP can change monthly labels without notice. On 2026-12-31 it moved every ``QAVGM`` label from
+the first of the month averaged to the first of the following month, keeping the values. The facts
+here describe the labels as exported on 2027-01-01. Before changing how monthly series are
+described, requested or parsed, export some again and check the labels, units and column names:
+a moved label puts every value in the wrong month without causing an error. In ``QAVGM`` and
+``QAVGM_CONTINUO``, January 1934 appears twice, at ``1934-02-01`` and at a leftover
+``1934-01-01``; the earlier row is not a mean for December 1933.
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ LISTING_FACT = "source.series.portal_series_lists"
 EXPORT_FACT = "source.series.portal_exports"
 DAILY_EXPORT_FACT = "source.series.daily_mean_comparison"
 DAILY_YEARBOOK_FACT = "source.series.yearbook_daily_means"
+MONTHLY_EXPORT_FACT = "source.series.monthly_mean_comparison"
 
 # Spot measurements, and the monthly and annual extremes, are outside the provider's scope.
 _FIELD_VISITS = "Field Visits"
@@ -63,59 +69,60 @@ class ProductSpec:
     product_id: str
     parameter_name: str
     quantity: Literal["discharge", "stage", "temperature"]
-    observed_property: str
-    source_unit: str | None = None
-    normalized_unit: str | None = None
+    source_unit: str
     frequency: str | None = None
     statistic: str | None = None
     temporal_support: str | None = None
     day_definition: str | None = None
 
 
-MONTHLY_PROVISIONAL = ProductSpec("discharge", "Discharge", "discharge", "discharge")
-DISCHARGE_SUBDAILY = ProductSpec(
-    "discharge_subdaily",
-    "Discharge",
-    "discharge",
-    "discharge",
-    source_unit="ft^3/s",
-    normalized_unit="ft3/s",
-)
+DISCHARGE_SUBDAILY = ProductSpec("discharge_subdaily", "Discharge", "discharge", "ft^3/s")
 DISCHARGE_DAILY = ProductSpec(
     "discharge_daily_mean",
     "Discharge",
     "discharge",
-    "discharge",
-    source_unit="ft^3/s",
-    normalized_unit="ft3/s",
+    "ft^3/s",
     frequency="P1D",
     statistic="mean",
     temporal_support="interval",
     day_definition=TIME_ZONE,
 )
-STAGE = ProductSpec("stage", "Height of Gauge (River Stage)", "stage", "stage", source_unit="ft", normalized_unit="ft")
-WATER_TEMPERATURE = ProductSpec(
-    "water_temperature",
-    "Temperature of Water",
-    "temperature",
-    "water_temperature",
-    source_unit="°C",
-    normalized_unit="degC",
+DISCHARGE_MONTHLY = ProductSpec(
+    "discharge_monthly_mean",
+    "Discharge",
+    "discharge",
+    "m^3/s",
+    frequency="P1M",
+    statistic="mean",
+    temporal_support="interval",
 )
+STAGE = ProductSpec("stage", "Height of Gauge (River Stage)", "stage", "ft")
+WATER_TEMPERATURE = ProductSpec("water_temperature", "Temperature of Water", "temperature", "°C")
 PRODUCT_SPECS: tuple[ProductSpec, ...] = (
-    MONTHLY_PROVISIONAL,
     DISCHARGE_SUBDAILY,
     DISCHARGE_DAILY,
+    DISCHARGE_MONTHLY,
     STAGE,
     WATER_TEMPERATURE,
 )
 _SPEC_BY_PRODUCT = {spec.product_id: spec for spec in PRODUCT_SPECS}
 _PARAMETERS = frozenset(spec.parameter_name for spec in PRODUCT_SPECS)
+_NORMALIZED_UNITS = {"ft^3/s": "ft3/s", "m^3/s": "m3/s", "ft": "ft", "°C": "degC"}
 
 # The same daily mean is labelled with the following day in Qdiario and with its own day in QPD.
 _DAILY_ANCHORS: Mapping[str, Literal["start", "end"]] = {"Qdiario": "end", "QPD": "start"}
 _SUBDAILY_IDENTIFIERS = frozenset({"Q15min", "Q15min.Calc"})
-_MONTHLY_PREFIXES = ("QAVGM", "QAVGCALC", "Qmensual")
+_MONTHLY_MEAN_OF_DAILY = "Qmensual"
+# ACP spells the calculated monthly means differently at each gauge.
+_MONTHLY_CALCULATED = frozenset(
+    {
+        "Discharge.QAVGMCDL_CALC_m3/s@CDL",
+        "Discharge.QAVGMCHR_CAL(m3/s)@CHR",
+        "Discharge.QAVGMPEL_CALC@PEL",
+        "Discharge.QAVGMCQB_CALC_m3/s@CQA",
+        "Discharge.QAVGCALC_m3/s@GRM",
+    }
+)
 
 
 def _series_label(display_text: str) -> str:
@@ -128,6 +135,18 @@ def _is_current_discharge(display_text: str) -> bool:
     return _series_label(display_text) == f"{display_text.rsplit('@', 1)[1]}_Q"
 
 
+def _monthly_variant(display_text: str) -> str | None:
+    """Return the selector of a reviewed monthly mean, or ``None`` for any other series."""
+    label, station_id = _series_label(display_text), display_text.rsplit("@", 1)[1]
+    if display_text in _MONTHLY_CALCULATED:
+        return "QAVGM_CALC"
+    return {
+        f"QAVGM{station_id}": "QAVGM",
+        f"QAVGM{station_id}_CONTINUO": "QAVGM_CONTINUO",
+        _MONTHLY_MEAN_OF_DAILY: _MONTHLY_MEAN_OF_DAILY,
+    }.get(label)
+
+
 def _product(parameter: str, display_text: str) -> ProductSpec:
     if parameter != DISCHARGE_SUBDAILY.parameter_name:
         return STAGE if parameter == STAGE.parameter_name else WATER_TEMPERATURE
@@ -136,8 +155,8 @@ def _product(parameter: str, display_text: str) -> ProductSpec:
         return DISCHARGE_SUBDAILY
     if label in _DAILY_ANCHORS:
         return DISCHARGE_DAILY
-    if label.startswith(_MONTHLY_PREFIXES):
-        return MONTHLY_PROVISIONAL
+    if _monthly_variant(display_text) is not None:
+        return DISCHARGE_MONTHLY
     raise FatalContractError(f"{PROVIDER_ID} lists an unreviewed discharge series: {display_text}")
 
 
@@ -177,14 +196,19 @@ def listed_series(series_lists: Mapping[str, Sequence[Mapping[str, Any]]]) -> pl
     return frame
 
 
+def _source_unit(spec: ProductSpec, display_text: str | None) -> str:
+    """Return the unit ACP prints; ``Qmensual`` keeps the cubic feet of the daily means behind it."""
+    if spec is DISCHARGE_MONTHLY and display_text is not None and _series_label(display_text) == _MONTHLY_MEAN_OF_DAILY:
+        return DISCHARGE_DAILY.source_unit
+    return spec.source_unit
+
+
 def verify_export_header(series: pl.DataFrame, display_text: str, header: str) -> None:
     """Check a retained export's column header against the unit and time zone stated for its series."""
     product_ids = series.filter(pl.col("DisplayText") == display_text)["product_id"].to_list()
     if len(product_ids) != 1:
         raise FatalContractError(f"{PROVIDER_ID} export names a series outside the catalogue: {display_text}")
-    unit = "m" if display_text in UNIT_CONFLICT_SERIES else _SPEC_BY_PRODUCT[product_ids[0]].source_unit
-    if unit is None:
-        raise FatalContractError(f"{PROVIDER_ID} has no reviewed unit for the export of {display_text}")
+    unit = "m" if display_text in UNIT_CONFLICT_SERIES else _source_unit(_SPEC_BY_PRODUCT[product_ids[0]], display_text)
     columns = header.strip().split(",")[:2]
     if columns != [f"Timestamp (UTC{TIME_ZONE})", f"Value ({unit})"]:
         raise FatalContractError(f"{PROVIDER_ID} export of {display_text} has an unexpected header: {columns}")
@@ -199,27 +223,28 @@ def _fact(value: str | None, *facts: str) -> EvidenceFact:
 
 def physical_facts(spec: ProductSpec, display_text: str | None = None) -> PhysicalFacts:
     """State the facts of a product, or of one of its series, and leave the rest unestablished."""
-    exported = spec.source_unit is not None
-    unit_known = exported and display_text not in UNIT_CONFLICT_SERIES
-    daily = (DAILY_YEARBOOK_FACT, DAILY_EXPORT_FACT)
+    unit = None if display_text in UNIT_CONFLICT_SERIES else _source_unit(spec, display_text)
+    means = (DAILY_YEARBOOK_FACT, MONTHLY_EXPORT_FACT if spec is DISCHARGE_MONTHLY else DAILY_EXPORT_FACT)
     anchor = EvidenceFact()
-    if spec is DISCHARGE_DAILY and display_text is not None:
-        anchor = _fact(_DAILY_ANCHORS[_series_label(display_text)], *daily)
+    if spec is DISCHARGE_MONTHLY:
+        anchor = _fact("end", *means)
+    elif spec is DISCHARGE_DAILY and display_text is not None:
+        anchor = _fact(_DAILY_ANCHORS[_series_label(display_text)], *means)
     elif spec is DISCHARGE_SUBDAILY and display_text is not None and _is_current_discharge(display_text):
         # The Q15min series can repeat an earlier reading on a regular grid, so their labels stay unexplained.
         anchor = _fact("measurement_time", EXPORT_FACT)
-    # No label time is stated for daily means: gap rows at 23:59:59 and 00:00:01 would contradict it.
+    # No label time is stated for the means: gap rows at 23:59:59 and 00:00:01 would contradict it.
     facts = PhysicalFacts(
         facts_id="unidentified",
         quantity=_fact(spec.quantity, LISTING_FACT),
-        source_unit=_fact(spec.source_unit if unit_known else None, EXPORT_FACT),
-        normalized_unit=spec.normalized_unit if unit_known else None,
-        frequency=_fact(spec.frequency, *daily),
-        statistic=_fact(spec.statistic, *daily),
-        temporal_support=_fact(spec.temporal_support, *daily),
+        source_unit=_fact(unit, EXPORT_FACT),
+        normalized_unit=None if unit is None else _NORMALIZED_UNITS[unit],
+        frequency=_fact(spec.frequency, *means),
+        statistic=_fact(spec.statistic, *means),
+        temporal_support=_fact(spec.temporal_support, *means),
         day_definition=_fact(spec.day_definition, DAILY_EXPORT_FACT),
         timestamp_anchor=anchor,
-        time_zone=_fact(TIME_ZONE if exported else None, EXPORT_FACT),
+        time_zone=_fact(TIME_ZONE, EXPORT_FACT),
         clipping_axis=ClippingAxis.CALENDAR_DATE if spec.frequency == "P1D" else ClippingAxis.SOURCE_TIMESTAMP,
     )
     return facts.model_copy(update={"facts_id": stable_id(facts.model_dump_json(exclude={"facts_id"}))})
@@ -227,8 +252,8 @@ def physical_facts(spec: ProductSpec, display_text: str | None = None) -> Physic
 
 def series_variant(product_id: str, display_text: str) -> str:
     """Return the selector: shared across gauges for reviewed discharge, ACP's own name otherwise."""
-    if product_id == MONTHLY_PROVISIONAL.product_id:
-        return display_text
+    if product_id == DISCHARGE_MONTHLY.product_id and (variant := _monthly_variant(display_text)) is not None:
+        return variant
     return "Q" if _is_current_discharge(display_text) else _series_label(display_text)
 
 
