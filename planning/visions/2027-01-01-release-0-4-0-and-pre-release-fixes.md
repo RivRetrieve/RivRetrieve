@@ -1,6 +1,6 @@
 # Release 0.4.0 and Pre-Release Fixes
 
-This is a standalone release-execution vision with no single parent discussion issue. Referenced issues (`#1630`, `#1808`, `#1866`, `#870`) remain open upon publication of this vision; delivery of Step 1 below is intended to complete `#1630`.
+This is a standalone release-execution vision with no single parent discussion issue. Open referenced issues (`#1630`, `#1866`, `#870`) remain open upon publication of this vision (`#1808` is already closed); delivery of Step 1 below is intended to complete `#1630`.
 
 ## Desired Outcome
 
@@ -19,7 +19,7 @@ Execute the **`0.4.0` minor release end-to-end** from `main` in three sequential
    - Publishing immediately triggers:
      - `.github/workflows/publish-pypi.yml`: (`test` (locked + fresh PyPI) + `build` in parallel) → `publish-pypi` (irreversible PyPI upload) → `deploy-docs` (live `RivRetrieve.github.io` update including Station Explorer, coverage map, `/providers/` directory, and SEO metadata);
      - **Zenodo's GitHub webhook**: archives the `v0.4.0` release tarball (applying `.gitattributes` and reading `CITATION.cff`) and mints a new version DOI under Concept DOI `10.5281/zenodo.25577404`.
-   - Monitor `.github/workflows/publish-pypi.yml` until all jobs complete green, then hand off completion details and the remaining manual `#1808` post-release steps.
+   - Monitor `.github/workflows/publish-pypi.yml` until all jobs complete green, then hand off completion details and a brief Search Console reminder for the newly deployed `0.4.0` docs.
 
 The maintainer explicitly authorized end-to-end execution across Steps 1–3 without an intermediate manual stop gate before merging the release PR or publishing `v0.4.0`.
 
@@ -41,17 +41,17 @@ Inspected at `origin/main` (`590427ee`, version `0.3.2`) on 2027-01-01:
     - `de_bw` — Germany (Baden-Württemberg), LUBW Landesanstalt für Umwelt Baden-Württemberg (UDO 4.0) (discharge, stage; 255 stations)
     - `de_nrw` — Germany (North Rhine-Westphalia), Landesamt für Natur, Umwelt und Klima Nordrhein-Westfalen (LANUK NRW) (discharge, stage; 251 stations; bulk download)
     - `de_sh` — Germany (Schleswig-Holstein), Landesamt für Umwelt des Landes Schleswig-Holstein (LfU SH) (discharge, stage; 514 stations)
-    - `it_lombardia` — Italy (Lombardy), ARPA Lombardia — Servizio IdroNivoMeteoClima (discharge, stage; 80 stations)
-    - `it_umbria` — Italy (Umbria), Regione Umbria, Servizio Idrografico (discharge, stage; 52 stations)
+    - `it_lombardia` — Italy (Lombardy), ARPA Lombardia — Servizio IdroNivoMeteoClima (discharge, stage; 80 stations; open, optional API key `IT_LOMBARDIA_APP_TOKEN`)
+    - `it_umbria` — Italy (Umbria), Regione Umbria, Servizio Idrografico (discharge, stage; 52 stations; bulk download)
     - `za_iucma` — South Africa, Inkomati-Usuthu Catchment Management Agency (IUCMA) (discharge; 48 stations)
   - **Breaking API change — USGS provider rename & pure-WDFN migration (`#1664`):**
     - `usgs_nwis` renamed to `us_usgs`, migrating fully to WDFN and retiring legacy NWIS/WaterServices code.
   - **Breaking API change — First-class optional credentials (`#1652`):**
-    - `rr.providers()` renames `credentials` to `required_credentials`, adds `optional_credentials`, and introduces `"open (anonymous)"` and `"open (keyed)"` access statuses (e.g., `us_usgs` with `USGS_API_KEY`).
+    - `rr.providers()` renames `credentials` to `required_credentials`, adds `optional_credentials`, and introduces `"open (anonymous)"` and `"open (keyed)"` access statuses (e.g., `us_usgs` with `USGS_API_KEY`, `it_lombardia` with `IT_LOMBARDIA_APP_TOKEN`).
     - Runtime 401/403 credential diagnostics and Station Explorer code generation updated accordingly.
   - **Cache & bundle upgrade note (`#1664`, `#1666`):**
-    - Removing `publication_service` and `usgs_publication_service` from `src/rivretrieve/_internal/store/manifest.schema.json` (where `$defs.accumulated` enforces `additionalProperties: false`) means existing `0.3.x` `fr_hubeau` local caches should be cleared (`rr.clear_cache("fr_hubeau")`) and existing `usgs_nwis` caches/bundles are superseded by `us_usgs`.
-    - Shared observation-store and bundle format versions did not change; other providers' format-11/12 local caches and format-6 bundles remain compatible.
+    - Removing `publication_service` and `usgs_publication_service` from `src/rivretrieve/_internal/store/manifest.schema.json` (where `$defs.accumulated` enforces `additionalProperties: false`) and from `src/rivretrieve/_internal/export_bundle.py` (where selection and result bundle manifest validation enforces exact key-set equality) means existing `0.3.x` `fr_hubeau` **local caches and bundles** must be cleared (`rr.clear_cache("fr_hubeau")`) or re-exported, and existing `usgs_nwis` caches and bundles are superseded by `us_usgs`.
+    - Shared observation-store (`11`/`12`) and bundle (`6`) format versions did not change; all other providers' format-11/12 local caches and format-6 bundles remain compatible.
   - **Internal architecture & discoverability improvements:**
     - Two-surface `ProviderPlugin` / `CatalogueBuildPlugin` contract migration across all built-in providers, removal of legacy shims and dead code, unified offline catalogue builds, and synthetic test harness (`#1648`–`#1666`).
     - Google Search indexing, `robots.txt`, Search Console verification file, `/providers/` directory page, per-page metadata/JSON-LD, and PyPI `keywords` / `[project.urls]` (`#1811`).
@@ -68,7 +68,7 @@ Inspected at `origin/main` (`590427ee`, version `0.3.2`) on 2027-01-01:
      - `pyarrow>=26.0.1` in `[project.dependencies]`.
      - `uv_build>=0.14.0,<0.15` in `[build-system].requires` and `uv-build>=0.14.0,<0.15` in `[dependency-groups].dev`.
    - Refresh `uv.lock` targeting only the affected packages/resolutions, preserving public PyPI URLs (`https://pypi.org/simple` and `https://files.pythonhosted.org/`).
-   - Verify locally (`ruff format --check`, `ruff check`, `ty check src`, `pytest --logic-only --extra map`, `uv lock --check --default-index https://pypi.org/simple`, `scripts/check_lockfile_sources.py`, and `uv build --sdist` inspecting the generated `.tar.gz` to confirm POSIX `pax` tar headers: `ustar\x0000` / typeflag `x`).
+   - Verify locally (`uv run --frozen ruff format --check`, `uv run --frozen ruff check`, `uv run --frozen ty check src`, `uv run --frozen --extra map pytest --logic-only`, `uv lock --check --default-index https://pypi.org/simple`, `uv run --no-project --python 3.13 python -B scripts/check_lockfile_sources.py`, and `uv build --sdist --out-dir <temp-dir>` inspecting the generated `.tar.gz` to confirm POSIX `pax` tar headers: `ustar\x0000` / typeflag `x`).
    - Open PR against `main` (referencing `#1630` to close it on merge, and noting Dependabot alert `#99` / `GHSA-9v8h-qqgm-4m35`), wait for PR checks to pass, merge to `main`, and wait for `main` CI (`Test` locked + fresh, `Check Documentation`, `Check Lockfile`) to pass.
 2. **Step 2 — Clean-cut `release: prepare version 0.4.0` PR:**
    - Branch from freshly fetched `origin/main` strictly *after* Step 1 is merged and green.
@@ -85,11 +85,11 @@ Inspected at `origin/main` (`590427ee`, version `0.3.2`) on 2027-01-01:
    - Release notes follow the `v0.3.0` / `v0.2.0` minor-release structure:
      - Short opening summary (9 new providers → 52 providers across 34 countries, adding South Africa; `us_usgs` rename; first-class optional credentials; plugin architecture; docs/SEO & PyPI metadata; `pyarrow>=26.0.1` security floor; PAX sdist compliance).
      - **New providers** Markdown table (provider, country, agency, quantities, stations).
-     - **Breaking changes & upgrade notes** (`usgs_nwis` → `us_usgs`; `rr.providers()` `required_credentials` / `optional_credentials` and access states; `fr_hubeau` `rr.clear_cache("fr_hubeau")` and `usgs_nwis` cache/bundle note alongside compatibility of other providers' format-11/12 caches and format-6 bundles; `pyarrow>=26.0.1` for `GHSA-9v8h-qqgm-4m35`).
+     - **Breaking changes & upgrade notes** (`usgs_nwis` → `us_usgs`; `rr.providers()` `required_credentials` / `optional_credentials` and access states; `fr_hubeau` `0.3.x` local caches and bundles requiring `rr.clear_cache("fr_hubeau")` / re-export alongside `usgs_nwis` caches/bundles, while all other providers' format-11/12 caches and format-6 bundles remain compatible; `pyarrow>=26.0.1` for `GHSA-9v8h-qqgm-4m35`).
      - **Other highlights** (provider plugin architecture & shim removal, Google Search indexing / `/providers/` directory / PyPI metadata, Shields.io Zenodo badge, PAX sdist headers).
      - Full changelog compare link (`https://github.com/RivRetrieve/RivRetrieve/compare/v0.3.2...v0.4.0`).
    - Monitor `.github/workflows/publish-pypi.yml` until all jobs (`test`, `build`, `publish-pypi`, `deploy-docs`) succeed.
-   - In the final completion report, include the release URL, workflow run URL, confirmation that `#1630` is closed, and a brief reminder for the manual `#1808` post-release steps (Google Search Console ownership verification, `sitemap.xml` submission, priority URL indexing, and setting GitHub repository topics).
+   - In the final completion report, include the release URL, workflow run URL, confirmation that `#1630` is closed, and a brief reminder to submit `sitemap.xml` / inspect live URLs / request indexing in Google Search Console for the newly deployed `0.4.0` docs (GitHub repository topics and Search Console verification files were already completed under `#1808`).
 
 ## Scope Boundaries and Explicit Exclusions
 
@@ -98,7 +98,7 @@ Inspected at `origin/main` (`590427ee`, version `0.3.2`) on 2027-01-01:
   - In-progress or backlog provider ports (`de_ni`, `pa_acp`, `it_fvg`, etc.).
   - Dependabot alert `#97` (`pillow`, dev-only, no patched release available).
   - GitHub issue housekeeping (such as refreshing `#870`).
-  - Manual `#1808` browser/admin steps (Google Search Console verification/indexing and GitHub repository topics).
+  - Manual Google Search Console browser steps (`sitemap.xml` submission / URL inspection / indexing requests).
 - **No TestPyPI dry run:** `main` already runs locked + fresh PyPI CI, and `publish-pypi.yml` re-runs `test.yml` before uploading.
 - **Do not touch** `tests/typecheck/nominal_window_misuse.py`.
 - **Preserve unrelated local state:** Do not commit or delete unrelated untracked files (such as `landing/`) or stale local `dist/` files; run `uv build` cleanly into an isolated output directory when verifying locally.
@@ -135,7 +135,7 @@ Inspected at `origin/main` (`590427ee`, version `0.3.2`) on 2027-01-01:
 4. **Step 3 complete:**
    - GitHub Release `RivRetrieve 0.4.0` (`v0.4.0`) is published as a non-draft, non-prerelease release pinned to the verified `0.4.0` commit on `main`.
    - Triggered `.github/workflows/publish-pypi.yml` succeeds across `test`, `build`, `publish-pypi`, and `deploy-docs`.
-   - Final report provides the release URL, workflow run URL, `#1630` closure confirmation, and `#1808` post-release handoff reminder.
+   - Final report provides the release URL, workflow run URL, `#1630` closure confirmation, and Search Console indexing reminder.
 
 ## Material Risks and Caveats
 
