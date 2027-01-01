@@ -224,7 +224,9 @@ def _fact(value: str | None, *facts: str) -> EvidenceFact:
 def physical_facts(spec: ProductSpec, display_text: str | None = None) -> PhysicalFacts:
     """State the facts of a product, or of one of its series, and leave the rest unestablished."""
     unit = None if display_text in UNIT_CONFLICT_SERIES else _source_unit(spec, display_text)
-    means = (DAILY_YEARBOOK_FACT, MONTHLY_EXPORT_FACT if spec is DISCHARGE_MONTHLY else DAILY_EXPORT_FACT)
+    means = (DAILY_YEARBOOK_FACT, DAILY_EXPORT_FACT)
+    if spec is DISCHARGE_MONTHLY:
+        means = (DAILY_YEARBOOK_FACT, MONTHLY_EXPORT_FACT, EXPORT_FACT)
     anchor = EvidenceFact()
     if spec is DISCHARGE_MONTHLY:
         anchor = _fact("end", *means)
