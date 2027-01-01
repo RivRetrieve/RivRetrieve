@@ -158,7 +158,7 @@ def parse_hydro_index_json(
         raise ValueError(f"{PROVIDER_ID} {product_id} index.json body is empty")
     try:
         payload = json.loads(content.decode("utf-8", errors="strict"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+    except (UnicodeDecodeError, ValueError) as error:
         raise ValueError(f"{PROVIDER_ID} {product_id} index.json is not valid UTF-8 JSON") from error
     if not isinstance(payload, dict):
         raise ValueError(f"{PROVIDER_ID} {product_id} index.json root must be a JSON object")

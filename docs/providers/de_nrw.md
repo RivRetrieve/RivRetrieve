@@ -261,7 +261,10 @@ behaviors distinct when reading retrieved series:
   `1977-04-12T15:36:00+01:00`, where `-77.7` cm is immediately followed by
   `NA`) are preserved verbatim without dropping or merging rows. Exact
   byte-identical CSV files repeated across adjacent decade ZIPs are
-  deduplicated.
+  deduplicated, and when a New-Year archive rollover leaves both a stale and
+  a wider superseding same-start-year CSV for one station inside the same
+  decade ZIP (such as `2020-2025` alongside `2020-2026`), RivRetrieve
+  compiles only the wider-range file.
 
 LANUK NRW `hydro/` CSVs carry no per-observation quality or approval columns
 and no series-level note tables, so `rr.annotations(result)` is empty and

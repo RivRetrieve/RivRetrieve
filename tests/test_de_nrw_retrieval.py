@@ -882,3 +882,126 @@ def test_classify_path_strips_dotless_hyphenated_prefix_and_preserves_hyphenated
         2029,
         "Siegeinzugsgebiet-Oestl-NRW-Q_2020-2029_EPSG25832_CSV.zip",
     )
+
+
+def test_parse_hydro_index_json_rejects_oversized_json_integer() -> None:
+    from rivretrieve._internal.providers.de_nrw.discovery import parse_hydro_index_json
+
+    huge_int_payload = (
+        '{"datasets": [{"name": "A", "files": [{"name": "x", "size": ' + ("9" * 5000) + "}]}]}"
+    ).encode()
+    with pytest.raises(ValueError, match="not valid UTF-8 JSON"):
+        parse_hydro_index_json(huge_int_payload, product_id="discharge")
+
+
+def test_compile_de_nrw_deduplicates_nested_rollover_csvs_and_rejects_ambiguous_overlaps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real LANUK New-Year rollover (2027-01-01) retains both 2020-2025 and 2020-2026 CSVs in one ZIP.
+
+    Keep only the widest-end-year superseding CSV for nested same-start-year rollovers,
+    and fail closed on different start years, duplicate ranges, unit conflicts, or duplicate member names.
+    """
+    import rivretrieve as rr
+    from rivretrieve._internal.providers.de_nrw.bulk import DeNrwCompileRequest, compile_de_nrw
+
+    w_name = "Ahreinzugsgebiet-NRW-W_2020-2029_EPSG25832_CSV.zip"
+    w_zip = _make_zip(
+        tmp_path / w_name,
+        {
+            "2718193000100_Ahrhuette-Neuhof_2020-2025_Wasserstand_cm.csv": (
+                b"station_name;station_no;dateTime;value[cm]\n"
+                b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2024-01-01T00:00:00+01:00;31.23\n"
+                b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2026-12-24T01:00:00+01:00;NA\n"
+            ),
+            "2718193000100_Ahrhuette-Neuhof_2020-2026_Wasserstand_cm.csv": (
+                b"station_name;station_no;dateTime;value[cm]\n"
+                b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2024-01-01T00:00:00+01:00;31.23\n"
+                b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2026-12-30T00:00:00+01:00;NA\n"
+                b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2026-12-31T01:00:00+01:00;NA\n"
+            ),
+        },
+    )
+
+    cache_dir = tmp_path / "cache"
+    store_dir = cache_dir / "de_nrw" / "store"
+    monkeypatch.setenv("RIVRETRIEVE_CACHE_DIR", str(cache_dir))
+
+    validated = compile_de_nrw(
+        DeNrwCompileRequest(
+            publisher_artifacts=(
+                DownloadedBulkArtifact(path=w_zip, url=_hydro_url("stage", w_name), source_vintage=None),
+            ),
+            destination=StoreRoot(store_dir),
+            built_at=datetime(2027, 1, 1, 10, 0, tzinfo=UTC),
+            compiler_version="0.1.0",
+            require_complete_catchments=False,
+        )
+    )
+    assert sum(validated.manifest.partition_row_counts.values()) == 3
+    assert rr.audit_cache("de_nrw").rows_checked == 3
+
+    sel = rr.find(provider="de_nrw", station="2718193000100", quantity="stage")
+    res = rr.fetch(sel, start="2024-01-01", end="2027-01-01", on_issue="raise")
+    assert res.data.height == 3
+    assert res.data.sort("time")["time"].to_list() == [
+        datetime(2024, 1, 1, 0, 0),
+        datetime(2026, 12, 30, 0, 0),
+        datetime(2026, 12, 31, 1, 0),
+    ]
+
+    # Ambiguous multi-CSV cases must fail closed
+    for tag, members in [
+        (
+            "partial_overlap",
+            {
+                "2718193000100_Ahrhuette-Neuhof_2020-2024_Wasserstand_cm.csv": (
+                    b"station_name;station_no;dateTime;value[cm]\n"
+                    b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2023-01-01T00:00:00+01:00;30\n"
+                ),
+                "2718193000100_Ahrhuette-Neuhof_2023-2026_Wasserstand_cm.csv": (
+                    b"station_name;station_no;dateTime;value[cm]\n"
+                    b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2024-01-01T00:00:00+01:00;31\n"
+                ),
+            },
+        ),
+        (
+            "same_range",
+            {
+                "2718193000100_Ahrhuette-Neuhof_2020-2026_Wasserstand_cm.csv": (
+                    b"station_name;station_no;dateTime;value[cm]\n"
+                    b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2024-01-01T00:00:00+01:00;31\n"
+                ),
+                "2718193000100_Ahrhuette_Neuhof_2020-2026_Wasserstand_cm.csv": (
+                    b"station_name;station_no;dateTime;value[cm]\n"
+                    b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2024-01-01T00:00:00+01:00;31\n"
+                ),
+            },
+        ),
+        (
+            "unit_conflict",
+            {
+                "2718193000100_Ahrhuette-Neuhof_2020-2025_Wasserstand_cm.csv": (
+                    b"station_name;station_no;dateTime;value[cm]\n"
+                    b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2024-01-01T00:00:00+01:00;31\n"
+                ),
+                "2718193000100_Ahrhuette-Neuhof_2020-2026_Wasserstand_mm.csv": (
+                    b"station_name;station_no;dateTime;value[mm]\n"
+                    b"Ahrh\xc3\xbctte-Neuhof;2718193000100;2024-01-01T00:00:00+01:00;310\n"
+                ),
+            },
+        ),
+    ]:
+        bad_zip = _make_zip(tmp_path / f"{tag}-{w_name}", members)
+        with pytest.raises(ValueError):
+            compile_de_nrw(
+                DeNrwCompileRequest(
+                    publisher_artifacts=(
+                        DownloadedBulkArtifact(path=bad_zip, url=_hydro_url("stage", w_name), source_vintage=None),
+                    ),
+                    destination=StoreRoot(tmp_path / f"bad-{tag}"),
+                    built_at=datetime(2027, 1, 1, 10, 0, tzinfo=UTC),
+                    compiler_version="0.1.0",
+                    require_complete_catchments=False,
+                )
+            )

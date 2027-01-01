@@ -84,6 +84,7 @@ from .discovery import (
 )
 from .plugin import PROVIDER_ID
 from .series import (
+    ParsedHydroCsvFilename,
     ProductName,
     UnitCode,
     parse_hydro_csv_filename,
@@ -321,6 +322,7 @@ def _validate_zip_members(archive: zipfile.ZipFile, *, label: str) -> list[zipfi
     infos = sorted(archive.infolist(), key=lambda item: item.filename.encode("utf-8"))
     if not infos:
         raise ValueError(f"{PROVIDER_ID} ZIP archive {label!r} contains no members")
+    seen_names: set[str] = set()
     for info in infos:
         if info.is_dir():
             raise ValueError(f"{PROVIDER_ID} ZIP archive {label!r} contains unexpected directory {info.filename!r}")
@@ -329,7 +331,76 @@ def _validate_zip_members(archive: zipfile.ZipFile, *, label: str) -> list[zipfi
             raise ValueError(f"{PROVIDER_ID} refused symlink member {info.filename!r} in ZIP {label!r}")
         if "/" in info.filename or "\\" in info.filename or not info.filename.endswith(".csv"):
             raise ValueError(f"{PROVIDER_ID} ZIP archive {label!r} contains unsupported member {info.filename!r}")
+        if info.filename in seen_names:
+            raise ValueError(f"{PROVIDER_ID} ZIP archive {label!r} contains duplicate member {info.filename!r}")
+        seen_names.add(info.filename)
     return infos
+
+
+def _parse_csv_year_range(year_range: str, *, label: str) -> tuple[int, int]:
+    start_s, end_s = year_range.split("-", 1)
+    start_y, end_y = int(start_s), int(end_s)
+    if start_y > end_y:
+        raise ValueError(f"{PROVIDER_ID} invalid CSV year range {year_range!r} in {label!r}")
+    return start_y, end_y
+
+
+def _select_active_zip_members(
+    infos: list[zipfile.ZipInfo], *, product_id: ProductName, label: str
+) -> list[tuple[zipfile.ZipInfo, ParsedHydroCsvFilename]]:
+    """Select active CSV members inside one ZIP, deduplicating nested same-start-year rollovers.
+
+    When LANUK's New-Year rollover leaves both a stale snapshot (e.g. ``2020-2025``)
+    and its wider superseding file (e.g. ``2020-2026``) for the same station inside one
+    decade ZIP, keep only the widest-end-year member. Fail closed on different start
+    years, duplicate ranges, or unit conflicts.
+    """
+    grouped: dict[str, list[tuple[zipfile.ZipInfo, ParsedHydroCsvFilename]]] = {}
+    for info in infos:
+        parsed_name = parse_hydro_csv_filename(info.filename)
+        if parsed_name.product_id != product_id:
+            raise ValueError(
+                f"{PROVIDER_ID} CSV member {info.filename!r} in {label!r} "
+                f"targets {parsed_name.product_id!r}, expected {product_id!r}"
+            )
+        grouped.setdefault(parsed_name.station_id, []).append((info, parsed_name))
+
+    selected: list[tuple[zipfile.ZipInfo, ParsedHydroCsvFilename]] = []
+    for station_id, members in grouped.items():
+        if len(members) == 1:
+            selected.append(members[0])
+            continue
+        units = {parsed.source_unit for _info, parsed in members}
+        if len(units) != 1:
+            raise ValueError(
+                f"{PROVIDER_ID} conflicting units for station {station_id!r} inside ZIP {label!r}: {sorted(units)!r}"
+            )
+        by_start: dict[int, list[tuple[int, zipfile.ZipInfo, ParsedHydroCsvFilename]]] = {}
+        for info, parsed in members:
+            start_y, end_y = _parse_csv_year_range(parsed.year_range, label=f"{label}:{info.filename}")
+            by_start.setdefault(start_y, []).append((end_y, info, parsed))
+
+        winners: list[tuple[int, int, zipfile.ZipInfo, ParsedHydroCsvFilename]] = []
+        for start_y, entries in sorted(by_start.items()):
+            end_years = [end_y for end_y, _info, _parsed in entries]
+            if len(set(end_years)) != len(end_years):
+                names = [info.filename for _end_y, info, _parsed in entries]
+                raise ValueError(
+                    f"{PROVIDER_ID} duplicate CSV year range for station {station_id!r} inside ZIP {label!r}: {names!r}"
+                )
+            best_end, best_info, best_parsed = max(entries, key=lambda item: item[0])
+            winners.append((start_y, best_end, best_info, best_parsed))
+
+        for prev, curr in zip(winners, winners[1:], strict=False):
+            if curr[0] <= prev[1]:
+                raise ValueError(
+                    f"{PROVIDER_ID} overlapping non-nested CSV year ranges for station {station_id!r} "
+                    f"inside ZIP {label!r}: {prev[2].filename!r} vs {curr[2].filename!r}"
+                )
+        selected.extend((info, parsed) for _s, _e, info, parsed in winners)
+
+    selected.sort(key=lambda item: item[0].filename.encode("utf-8"))
+    return selected
 
 
 def _hash_zip_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> str:
@@ -459,13 +530,9 @@ def decode_de_nrw_batches(
 
             with zf:
                 infos = _validate_zip_members(zf, label=artifact_path.name)
-                for info in infos:
-                    parsed_name = parse_hydro_csv_filename(info.filename)
-                    if parsed_name.product_id != product_id:
-                        raise ValueError(
-                            f"{PROVIDER_ID} CSV member {info.filename!r} in {artifact_path.name!r} "
-                            f"targets {parsed_name.product_id!r}, expected {product_id!r}"
-                        )
+                for info, parsed_name in _select_active_zip_members(
+                    infos, product_id=product_id, label=artifact_path.name
+                ):
                     csv_key = (product_id, info.filename)
                     prior_sha = seen_csv_sha256.get(csv_key)
                     if prior_sha is not None:
@@ -642,10 +709,12 @@ def decode_de_nrw_batches(
             try:
                 for artifact_idx, artifact_path in group_artifacts:
                     with zipfile.ZipFile(artifact_path) as zf:
-                        for info in _validate_zip_members(zf, label=artifact_path.name):
+                        infos = _validate_zip_members(zf, label=artifact_path.name)
+                        for info, parsed_name in _select_active_zip_members(
+                            infos, product_id=product_id, label=artifact_path.name
+                        ):
                             if (artifact_idx, info.filename) in skipped_duplicates:
                                 continue
-                            parsed_name = parse_hydro_csv_filename(info.filename)
                             station_id = parsed_name.station_id
                             unit_code = parsed_name.source_unit
                             station_key = station_id.encode("ascii")
