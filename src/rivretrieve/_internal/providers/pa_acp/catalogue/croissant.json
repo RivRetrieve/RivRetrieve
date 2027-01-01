@@ -76,8 +76,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "9d4a811ec02e27e7e3d5fc4ad42312ccb01584d8aa04e6cb18c2d867d1cbab1b",
-      "contentSize": "166495 B"
+      "sha256": "1108b4b21f72e08ed3b8325992153be2d1d73d258e7f84855ee6a8da75451779",
+      "contentSize": "176337 B"
     },
     {
       "@id": "provenance_facts.parquet",
@@ -92,8 +92,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance_acquisitions.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "d449a45313479602260ca0aa7cd2d4ac4dc4be518d3d0ae8d60446d2b23b2d02",
-      "contentSize": "8879 B"
+      "sha256": "7acea565d7c15f0f209d33f5c5b300a5bcd0751bc0750f9dd318863f422c8399",
+      "contentSize": "8908 B"
     },
     {
       "@id": "provenance_bindings.parquet",
@@ -124,7 +124,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "eb7676767364e7d97d12012977833b1b2ccd4203b06ab85cc364ce4e586e17f0",
+      "sha256": "cd7453f4a88d62a845087761316f1c7ddf115c571a9f79436ec33f139585edd6",
       "contentSize": "118 B"
     },
     {
@@ -132,16 +132,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "physical_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "42862a134896826c276188c03b3937036aee720f1fb9f421c660c21287be39dc",
-      "contentSize": "20365 B"
+      "sha256": "b8c30334f7d0a3be412879656273072cf48c4fe6fd80b10daa67e2b6e4f27864",
+      "contentSize": "20447 B"
     },
     {
       "@id": "source_series.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "source_series.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ee0c29b52f92f6688626e26c4297e12aa25234bdd16780effc095c633ccd041c",
-      "contentSize": "9034 B"
+      "sha256": "d3225f8d4ec0abfa8a71fe17e65be8446ccd9be8af32d5c25411dda64f3cb247",
+      "contentSize": "9111 B"
     },
     {
       "@id": "series_claims.parquet",
