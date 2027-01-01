@@ -314,7 +314,9 @@ _PYPROJ_COORDINATE_PROVIDERS = frozenset(
     for provider, cases in DECLARATIONS.items()
     if any(
         isinstance(origin, Field)
-        and isinstance(origin.conversion, (PyprojCrsConversion, SirMixedCoordinateConversion, DeNrwMixedCoordinateConversion))
+        and isinstance(
+            origin.conversion, (PyprojCrsConversion, SirMixedCoordinateConversion, DeNrwMixedCoordinateConversion)
+        )
         for case in cases
         for origin in case.declarations.values()
     )
