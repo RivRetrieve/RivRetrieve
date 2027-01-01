@@ -189,16 +189,15 @@ Because single station records mix historical daily `00:00:00` readings,
 irregular chart breakpoints, and modern 5- to 15-minute logger observations
 with inserted off-grid daily maxima, `frequency`, `statistic`, and
 `temporal_support` remain `unknown`. Select series with `quantity="discharge"`
-or `quantity="stage"` rather than filtering on `frequency` or `statistic`.
+or `quantity="stage"`, without filtering on `frequency` or `statistic`.
 
 A station being listed in the catalogue does not guarantee data for every
 quantity or requested period. In the verified 2026-12-31 snapshot, the
 packaged catalogue retains 251 stations (246 discharge, 243 stage; 238 both,
 8 discharge-only, and 5 stage-only), spanning 1900 through late 2026. Start
 and end dates vary widely across stations, and some decade archives contain
-only `NA` placeholder rows for a given station. Treat these counts and dates
-as observations from the verified snapshot rather than permanent availability
-guarantees.
+only `NA` placeholder rows for a given station. These counts and dates
+reflect the verified snapshot and can change as LANUK updates the archive.
 
 Station coordinates in the packaged catalogue come from three sources: 232
 stations reprojected from LANUK's `Hydrologische-Stationen-NRW` table
@@ -220,7 +219,7 @@ mind:
   `2850000000200`), literal `0.0 m` gauge-zero elevation on two gauges
   (`2721421000100`, `2764590000200`), and `9999.9 m` on one gauge
   (`2766424000100`, Rehringhausen). RivRetrieve preserves these published
-  numbers verbatim rather than masking them.
+  numbers verbatim without masking them.
 - **Extra attributes:** Passing `extra=True` to `rr.metadata` exposes nine
   additional attributes (`Name`, `Betreiber`, `Datenpfleger`, `Zweck`,
   `Meldepegel`, `Errichtung`, `Kommune`, `Kreis`, and `GewS`, whose unit is
@@ -240,9 +239,8 @@ with `time_zone="unknown"`. Always read `time` and `time_zone` together.
 Because LANUK NRW archives combine 5- to 15-minute logger steps with inserted
 off-grid peak breakpoints and sparser baseflow points, sampling density varies
 with flow regime. When aggregating sub-daily `de_nrw` series to daily means,
-use time-weighted (trapezoidal) integration over fixed `+01:00` calendar days
-rather than a simple arithmetic mean of raw rows; unweighted arithmetic means
-bias high during storm peaks.
+use time-weighted (trapezoidal) integration over fixed `+01:00` calendar days;
+unweighted arithmetic means of raw rows bias high during storm peaks.
 
 Stage values represent water level above gauge zero
 (`vertical_reference="gauge_zero"`, vertical datum unknown). Keep five value
@@ -312,8 +310,8 @@ Publisher pages and endpoints checked for the `de_nrw` port on 2026-12-31:
 - [GovData Datenlizenz Deutschland – Zero – Version 2.0](https://www.govdata.de/dl-de/zero-2-0): licence text.
 
 The station counts, archive sizes, and worked example describe the verified
-2026-12-31 archive snapshot. The worked example checks one station and two
-days rather than continuous history or statewide coverage. The
+2026-12-31 archive snapshot. The worked example covers one station and two
+days and does not certify continuous history or statewide coverage. The
 [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
 retains the source recordings, witness replay checks, independent E-STREAMS
 comparison, and verification limits.

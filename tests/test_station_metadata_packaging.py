@@ -196,6 +196,19 @@ assert de_niwis_mv["elevation_datum"] == "SNN76"
 assert de_niwis_mv["landcode"] == "DEMV"
 assert de_niwis_mv["lizenz"] == "cc by-sa 3.0"
 
+de_nrw_ahr = rr.metadata(rr.find(provider="de_nrw", station="2718193000100"), extra=True).row(0, named=True)
+assert de_nrw_ahr["station_name"] == "Ahrhütte-Neuhof"
+assert de_nrw_ahr["water_body_name"] is None
+assert de_nrw_ahr["elevation_datum"] is None
+assert de_nrw_ahr["crs"] == "EPSG:4326"
+assert de_nrw_ahr["Name"] == "Ahreinzugsgebiet_NRW"
+de_nrw_sentinel = rr.metadata(rr.find(provider="de_nrw", station="2766424000100"), extra=True).row(0, named=True)
+assert de_nrw_sentinel["station_name"] == "Rehringhausen"
+assert de_nrw_sentinel["elevation_m"] == 9999.9
+de_nrw_archive_only = rr.metadata(rr.find(provider="de_nrw", station="4611900000100"), extra=True).row(0, named=True)
+assert de_nrw_archive_only["crs"] == "unknown"
+assert de_nrw_archive_only["latitude"] is None
+
 it_bolzano_active = rr.metadata(rr.find(provider="it_bolzano", station="89940PG"), extra=True).row(0, named=True)
 assert it_bolzano_active["station_name"] == "ADIGE A SALORNO"
 assert it_bolzano_active["ALT"] == 205.57

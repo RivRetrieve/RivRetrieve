@@ -45,7 +45,8 @@ BASELINE_CATCHMENT_PREFIXES: Final[frozenset[str]] = frozenset(
 )
 
 _ZIP_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
-    r"^(?P<catchment>[A-Za-z0-9_-]+)-NRW-(?P<letter>Q|W)_(?P<start>\d{4})-(?P<end>\d{4})_EPSG25832_CSV\.zip$"
+    r"^(?P<catchment>[A-Za-z0-9_-]+)-NRW-(?P<letter>Q|W)_(?P<start>\d{4})-(?P<end>\d{4})_EPSG25832_CSV\.zip$",
+    re.ASCII,
 )
 
 _DATASET_SUFFIX_BY_PRODUCT: Final[dict[ProductName, str]] = {

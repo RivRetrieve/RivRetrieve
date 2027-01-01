@@ -53,8 +53,7 @@ def _zip_bytes(members: dict[str, bytes]) -> bytes:
 def _hydro_url(product: str, filename: str) -> str:
     folder = "q" if product == "discharge" else "w"
     return (
-        f"https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/"
-        f"oberflaechengewaesser/hydro/{folder}/{filename}"
+        f"https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/{folder}/{filename}"
     )
 
 
@@ -121,9 +120,10 @@ def _sample_opengeodata_payloads() -> dict[str, bytes]:
             w_1910s_zip = _zip_bytes(
                 {
                     "3448310000300_Gravenhorst-Ostfeld_1900-1910_Wasserstand_cm.csv": gravenhorst_naive,
-                    "3448310000300_Gravenhorst-Ostfeld_1911-1919_Wasserstand_cm.csv": (
+                    "2783990000100_Lippstadt 2_1911-1919_Wasserstand_cm.csv": (
                         b"station_name;station_no;dateTime;value[cm]\n"
-                        b"Gravenhorst-Ostfeld;3448310000300;1912-06-15T00:00:00+01:00;42.5\n"
+                        b"Lippstadt 2;2783990000100;1912-06-15 00:00:00;42.5\n"
+                        b"Lippstadt 2;2783990000100;1912-06-16T00:00:00+01:00;43.5\n"
                     ),
                 }
             )
@@ -223,8 +223,8 @@ def test_de_nrw_public_bulk_lifecycle_two_segment_tz_and_failure_isolation(
     status = rr.cache_status("de_nrw")
     assert status.presence is StorePresence.PRESENT
     assert status.source_vintage is None
-    # 17 discharge (Ahr 2 + Sieg 1 + 14 others) + 20 stage (Ems 4 deduped + Lippe 2 + Sieg 1 + 13 others) = 37
-    assert rr.audit_cache("de_nrw").rows_checked == 37
+    # 17 discharge (Ahr 2 + Sieg 1 + 14 others) + 21 stage (Ems 5 deduped + Lippe 2 + Sieg 1 + 13 others) = 38
+    assert rr.audit_cache("de_nrw").rows_checked == 38
 
     # Multi-unit discharge (m³/s + l/s) + published NA + StoreExcerptReceipt
     q_sel = rr.find(provider="de_nrw", station=["2718193000100", "2721230000100"], quantity="discharge")
@@ -257,16 +257,35 @@ def test_de_nrw_public_bulk_lifecycle_two_segment_tz_and_failure_isolation(
     assert w_by_st["2721221000100"] == (pytest.approx(0.45), "m", "mm")
     assert w_by_st["2783990000100"] == (None, "m", "cm")
 
-    # Two-segment time_zone filtering through public rr.fetch (Gravenhorst-Ostfeld)
+    # Explicit rr.pick(..., series_id=...) round-trip parity
+    picked_q = rr.pick(q_sel, series_id=[q_sel.series[0].series_id])
+    picked_res = rr.fetch(picked_q, start="2025-01-01", end="2026-12-31", on_issue="raise")
+    assert picked_res.data.height > 0
+    assert set(picked_res.data["series_id"].to_list()) == {q_sel.series[0].series_id}
+
+    # Naive-only Gravenhorst-Ostfeld returns 3 deduplicated unknown-tz rows and is excluded from time_zone="+01:00"
     grav_all_sel = rr.find(provider="de_nrw", station="3448310000300", quantity="stage")
     grav_all_res = rr.fetch(grav_all_sel, start="1900-01-01", end="1915-12-31", on_issue="raise")
-    assert grav_all_res.data.sort("time")["time_zone"].to_list() == ["unknown", "unknown", "unknown", "+01:00"]
-    assert grav_all_res.data.sort("time")["value"].to_list() == [None, pytest.approx(-0.04), None, pytest.approx(0.425)]
+    assert grav_all_res.data.sort("time")["time_zone"].to_list() == ["unknown", "unknown", "unknown"]
+    assert grav_all_res.data.sort("time")["value"].to_list() == [None, pytest.approx(-0.04), None]
+    assert len(rr.find(provider="de_nrw", station="3448310000300", quantity="stage", time_zone="+01:00").series) == 0
 
-    grav_cet_sel = rr.find(provider="de_nrw", station="3448310000300", quantity="stage", time_zone="+01:00")
-    grav_cet_res = rr.fetch(grav_cet_sel, start="1900-01-01", end="1915-12-31", on_issue="raise")
-    assert grav_cet_res.data["time_zone"].to_list() == ["+01:00"]
-    assert grav_cet_res.data["value"].to_list() == [pytest.approx(0.425)]
+    # Two-segment time_zone filtering through public rr.fetch on a +01:00 catalogue station
+    two_seg_all = rr.fetch(
+        rr.find(provider="de_nrw", station="2783990000100", quantity="stage"),
+        start="1912-06-01",
+        end="1912-06-30",
+        on_issue="raise",
+    )
+    assert two_seg_all.data.sort("time")["time_zone"].to_list() == ["unknown", "+01:00"]
+    two_seg_cet = rr.fetch(
+        rr.find(provider="de_nrw", station="2783990000100", quantity="stage", time_zone="+01:00"),
+        start="1912-06-01",
+        end="1912-06-30",
+        on_issue="raise",
+    )
+    assert two_seg_cet.data["time_zone"].to_list() == ["+01:00"]
+    assert two_seg_cet.data["value"].to_list() == [pytest.approx(0.435)]
 
     # Empty date window returns OutcomeStatus.EMPTY
     empty_res = rr.fetch(q_sel, start="1950-01-01", end="1950-01-31", on_issue="ignore")

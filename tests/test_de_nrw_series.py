@@ -116,9 +116,19 @@ def test_source_identity_and_products_table_keep_unknown_cadence_and_statistic()
     assert s_w.identity.published_id == "hydro/w"
     assert s_q.variant is None
 
-    descs = describe_associations([("2718193000100", "discharge", "m3/s"), ("2785710000100", "stage", "m")])
-    assert len(descs.descriptions) == 2
-    assert all(d.facts[0].time_zone.value == "+01:00" for d in descs.descriptions)
+    descs = describe_associations(
+        [
+            ("2718193000100", "discharge", "m3/s"),
+            ("2785710000100", "stage", "m"),
+            ("3448310000300", "stage", "cm"),
+        ]
+    )
+    assert len(descs.descriptions) == 3
+    by_station = {sid: d.facts[0] for d in descs.descriptions for sid in d.station_ids}
+    assert by_station["2718193000100"].time_zone.value == "+01:00"
+    assert by_station["2785710000100"].time_zone.value == "+01:00"
+    assert by_station["3448310000300"].time_zone.state is EvidenceState.SOURCE_SILENT
+    assert by_station["3448310000300"].time_zone.value is None
 
 
 @pytest.mark.parametrize(
@@ -212,16 +222,31 @@ def test_parse_hydro_csv_value_handles_na_negatives_and_rejects_commas_or_non_fi
     assert parse_hydro_csv_value("-5.9") == pytest.approx(-5.9)
     assert parse_hydro_csv_value("1068.838") == pytest.approx(1068.838)
 
-    for bad in ("", "1,23", "NaN", "inf", "-inf", "#NV", "abc"):
+    for bad in ("", "1,23", "1_000", "NaN", "inf", "-inf", "#NV", "abc", "9" * 5000):
         with pytest.raises(UnsupportedSourceStructureError):
             parse_hydro_csv_value(bad)
+
+
+def test_series_parsers_reject_non_ascii_digits() -> None:
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.providers.de_nrw.series import parse_hydro_csv_filename
+
+    with pytest.raises(FatalContractError):
+        parse_hydro_csv_filename("2718193000100_Ahr_٢٠٢٠-2025_Abfluss_m3s.csv")
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse_hydro_csv_timestamp("٢٠٢٠-01-01T00:00:00+01:00")
+    with pytest.raises(UnsupportedSourceStructureError):
+        parse_hydro_csv_timestamp("١٩٠٢-01-21 00:15:00")
 
 
 def test_packaged_de_nrw_catalogue_exposes_step3_timezone_and_vertical_filters() -> None:
     import rivretrieve as rr
 
     tz_sel = rr.find(provider="de_nrw", time_zone="+01:00")
-    assert len(tz_sel.series) == 489
+    assert len(tz_sel.series) == 488
+    assert len(rr.find(provider="de_nrw", station="3448310000300", time_zone="+01:00").series) == 0
+    grav_series = rr.series(rr.find(provider="de_nrw", station="3448310000300"))
+    assert grav_series["time_zone"].to_list() == [None]
 
     stage_sel = rr.find(provider="de_nrw", vertical_reference="gauge_zero")
     assert len(stage_sel.series) == 243
@@ -234,7 +259,7 @@ def test_packaged_de_nrw_catalogue_exposes_step3_timezone_and_vertical_filters()
     from importlib.resources import files
 
     pf = pl.read_parquet(files("rivretrieve._internal.providers.de_nrw.catalogue").joinpath("physical_facts.parquet"))
-    assert pf.height == 5
+    assert pf.height == 6
     assert set(pf["source_unit"].to_list()) == {"m³/s", "l/s", "cm", "mm", "m"}
     assert set(pf["normalized_unit"].to_list()) == {"m3/s", "l/s", "cm", "mm", "m"}
-    assert set(pf["time_zone"].to_list()) == {"+01:00"}
+    assert set(pf["time_zone"].to_list()) == {"+01:00", "unknown"}

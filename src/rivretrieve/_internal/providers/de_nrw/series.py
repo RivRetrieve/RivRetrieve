@@ -36,7 +36,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
-from typing import Literal
+from typing import Final, Literal
 
 from rivretrieve._internal.catalogues.products import product_row
 from rivretrieve._internal.catalogues.source_series import SourceDescription, SourceDescriptions
@@ -82,7 +82,8 @@ ProductName = Literal["discharge", "stage"]
 
 _CSV_FILENAME_RE = re.compile(
     r"^(?P<station_id>[0-9]+)_(?P<station_name>.+?)_(?P<year_range>\d{4}-\d{4})_"
-    r"(?P<suffix>Abfluss_m3s|Abfluss_ls|Wasserstand_cm|Wasserstand_mm|Wasserstand_m)\.csv$"
+    r"(?P<suffix>Abfluss_m3s|Abfluss_ls|Wasserstand_cm|Wasserstand_mm|Wasserstand_m)\.csv$",
+    re.ASCII,
 )
 
 # Keep ASCII unit codes here so Step 2 native.parquet reconstruction stays byte-identical.
@@ -110,8 +111,11 @@ _HEADER_TO_PRODUCT_UNIT: dict[str, tuple[ProductName, UnitCode, SourceUnitLabel]
     "station_name;station_no;dateTime;value[m]": ("stage", "m", "m"),
 }
 
-_ISO_FIXED_CET_RE = re.compile(r"^(?P<date_part>\d{4}-\d{2}-\d{2})T(?P<time_part>\d{2}:\d{2}:\d{2})\+01:00$")
-_SPACE_NAIVE_RE = re.compile(r"^(?P<date_part>\d{4}-\d{2}-\d{2}) (?P<time_part>\d{2}:\d{2}:\d{2})$")
+_ISO_FIXED_CET_RE = re.compile(
+    r"^(?P<date_part>\d{4}-\d{2}-\d{2})T(?P<time_part>\d{2}:\d{2}:\d{2})\+01:00$",
+    re.ASCII,
+)
+_SPACE_NAIVE_RE = re.compile(r"^(?P<date_part>\d{4}-\d{2}-\d{2}) (?P<time_part>\d{2}:\d{2}:\d{2})$", re.ASCII)
 
 
 def _known(value: str, *evidence: str) -> EvidenceFact:
@@ -183,9 +187,7 @@ def parse_hydro_csv_header(
 def validate_hydro_csv_row_columns(parts: Sequence[str]) -> tuple[str, str, str, str]:
     """Require strictly 4 semicolon-delimited columns on every LANUK ``hydro/`` CSV row."""
     if len(parts) != 4:
-        raise UnsupportedSourceStructureError(
-            f"{PROVIDER_ID} expected 4 columns in hydro CSV row, got {len(parts)}"
-        )
+        raise UnsupportedSourceStructureError(f"{PROVIDER_ID} expected 4 columns in hydro CSV row, got {len(parts)}")
     return parts[0], parts[1], parts[2], parts[3]
 
 
@@ -225,11 +227,11 @@ def parse_hydro_csv_value(raw: str) -> float | None:
     text = raw.strip()
     if text == "NA":
         return None
-    if not text or "," in text or "_" in text:
+    if not text or not text.isascii() or "," in text or "_" in text:
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} unsupported hydro CSV value token: {raw!r}")
     try:
         value = float(text)
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} non-numeric hydro CSV value token: {raw!r}") from exc
     if not math.isfinite(value):
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} non-finite hydro CSV value token: {raw!r}")
@@ -284,6 +286,10 @@ PRODUCT_SPECS: tuple[ProductSpec, ...] = (
 
 PRODUCT_BY_ID: dict[str, ProductSpec] = {spec.product_id: spec for spec in PRODUCT_SPECS}
 
+# Live 262-ZIP full-archive audit confirmed 3448310000300 (Gravenhorst-Ostfeld) publishes
+# only the legacy 1900-1902 space-separated naive stage rows (zero +01:00 rows).
+NAIVE_ONLY_STAGE_STATION_IDS: Final[frozenset[str]] = frozenset({"3448310000300"})
+
 
 @cache
 def product_identity(product_id: str) -> SourceIdentity:
@@ -317,9 +323,7 @@ def physical_facts(product_id: str, unit_code: str, *, time_zone_known: bool = T
         vertical_reference = EvidenceFact()
         vertical_datum = EvidenceFact()
 
-    time_zone = (
-        _known("+01:00", *_TIMEZONE_EVIDENCE) if time_zone_known else _source_silent(*_TIMEZONE_EVIDENCE)
-    )
+    time_zone = _known("+01:00", *_TIMEZONE_EVIDENCE) if time_zone_known else _source_silent(*_TIMEZONE_EVIDENCE)
     facts = PhysicalFacts(
         facts_id="unidentified",
         quantity=_known(spec.quantity, *_UNIT_EVIDENCE),
@@ -387,16 +391,17 @@ def catalogue_product_rows() -> list[dict[str, object]]:
 
 
 def describe_associations(associations: Sequence[tuple[str, str, str]]) -> SourceDescriptions:
-    """Build offline ``SourceDescriptions`` grouped by ``(product_id, unit_code)``."""
-    grouped: dict[tuple[str, str], list[str]] = defaultdict(list)
+    """Build offline ``SourceDescriptions`` grouped by ``(product_id, unit_code, time_zone_known)``."""
+    grouped: dict[tuple[str, str, bool], list[str]] = defaultdict(list)
     for station_id, product_id, unit_code in associations:
-        grouped[(product_id, unit_code)].append(station_id)
+        tz_known = not (product_id == "stage" and station_id in NAIVE_ONLY_STAGE_STATION_IDS)
+        grouped[(product_id, unit_code, tz_known)].append(station_id)
 
     descriptions: list[SourceDescription] = []
-    for (product_id, unit_code), station_ids in sorted(grouped.items()):
+    for (product_id, unit_code, tz_known), station_ids in sorted(grouped.items()):
         spec = PRODUCT_BY_ID[product_id]
         identity = product_identity(product_id)
-        facts = physical_facts(product_id, unit_code, time_zone_known=True)
+        facts = physical_facts(product_id, unit_code, time_zone_known=tz_known)
         descriptions.append(
             SourceDescription(
                 product_id=product_id,

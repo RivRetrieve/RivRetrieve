@@ -87,8 +87,7 @@ def _make_zip_bytes(members: dict[str, bytes]) -> bytes:
 def _hydro_url(product: str, filename: str) -> str:
     folder = "q" if product == "discharge" else "w"
     return (
-        f"https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/"
-        f"oberflaechengewaesser/hydro/{folder}/{filename}"
+        f"https://www.opengeodata.nrw.de/produkte/umwelt_klima/wasser/oberflaechengewaesser/hydro/{folder}/{filename}"
     )
 
 
@@ -325,16 +324,13 @@ def test_compile_de_nrw_multi_unit_two_segment_tz_dedup_na_and_read_back(tmp_pat
         tmp_path / w_2020s_name,
         {
             "2785710000100_Hovestadt_2020-2025_Wasserstand_m.csv": (
-                b"station_name;station_no;dateTime;value[m]\n"
-                b"Hovestadt;2785710000100;2025-07-01T12:00:00+01:00;1.234\n"
+                b"station_name;station_no;dateTime;value[m]\nHovestadt;2785710000100;2025-07-01T12:00:00+01:00;1.234\n"
             ),
             "2721221000100_Netphen_2020-2025_Wasserstand_mm.csv": (
-                b"station_name;station_no;dateTime;value[mm]\n"
-                b"Netphen;2721221000100;2025-07-01T12:00:00+01:00;450\n"
+                b"station_name;station_no;dateTime;value[mm]\nNetphen;2721221000100;2025-07-01T12:00:00+01:00;450\n"
             ),
             "2783990000100_Lippstadt 2_2020-2025_Wasserstand_cm.csv": (
-                b"station_name;station_no;dateTime;value[cm]\n"
-                b"Lippstadt 2;2783990000100;2025-01-01T00:00:00+01:00;NA\n"
+                b"station_name;station_no;dateTime;value[cm]\nLippstadt 2;2783990000100;2025-01-01T00:00:00+01:00;NA\n"
             ),
         },
     )
@@ -767,8 +763,7 @@ def test_compile_merges_cross_decade_boundary_year_in_strict_order(tmp_path: Pat
         tmp_path / w50_diemel_name,
         {
             "4433000000100_Westheim_1950-1959_Wasserstand_cm.csv": (
-                b"station_name;station_no;dateTime;value[cm]\n"
-                b"Westheim;4433000000100;1950-01-01T00:00:00+01:00;55\n"
+                b"station_name;station_no;dateTime;value[cm]\nWestheim;4433000000100;1950-01-01T00:00:00+01:00;55\n"
             ),
         },
     )
@@ -861,3 +856,29 @@ def test_compile_preserves_published_duplicate_timestamps_verbatim(
     assert any(v is not None and v == pytest.approx(-0.777) for v in values)
 
 
+def test_classify_path_strips_dotless_hyphenated_prefix_and_preserves_hyphenated_catchments() -> None:
+    from rivretrieve._internal.providers.de_nrw.bulk import _classify_path
+
+    # Dotless prefix before a standard catchment filename
+    prod, catchment, start_year, end_year, fname = _classify_path(
+        Path("u1-Ahreinzugsgebiet-NRW-Q_2020-2029_EPSG25832_CSV.zip")
+    )
+    assert (prod, catchment, start_year, end_year, fname) == (
+        "discharge",
+        "Ahreinzugsgebiet",
+        2020,
+        2029,
+        "Ahreinzugsgebiet-NRW-Q_2020-2029_EPSG25832_CSV.zip",
+    )
+
+    # Dotless prefix before a hyphenated catchment name (Siegeinzugsgebiet-Oestl)
+    prod2, catchment2, start_year2, end_year2, fname2 = _classify_path(
+        Path("u1-Siegeinzugsgebiet-Oestl-NRW-Q_2020-2029_EPSG25832_CSV.zip")
+    )
+    assert (prod2, catchment2, start_year2, end_year2, fname2) == (
+        "discharge",
+        "Siegeinzugsgebiet-Oestl",
+        2020,
+        2029,
+        "Siegeinzugsgebiet-Oestl-NRW-Q_2020-2029_EPSG25832_CSV.zip",
+    )

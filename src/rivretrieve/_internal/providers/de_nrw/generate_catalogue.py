@@ -29,7 +29,6 @@ from rivretrieve._internal.catalogues.inputs import (
     read_selection_document,
     read_verified_input_bytes,
     require_selection_native_revision,
-    selected_supporting_inputs_from_captures,
 )
 from rivretrieve._internal.catalogues.native import NativeTable, RetrievedAt, read_native_table, stamp_native_table
 from rivretrieve._internal.catalogues.schemas import (
@@ -63,11 +62,11 @@ __all__ = [
     "DeNrwCatalogueSources",
     "GeneratedDeNrwCatalogue",
     "build_catalogue",
+    "build_products",
     "main",
     "parse_hydro_zip_cd_members",
     "read_catalogue_sources",
     "read_native_sources",
-    "selected_supporting_inputs",
     "station_native_table",
 ]
 
@@ -135,9 +134,11 @@ def _parse_float(value: str | None, *, field_name: str, context: str) -> float |
     cleaned = _clean_text(value)
     if cleaned is None:
         return None
+    if not cleaned.isascii() or "_" in cleaned:
+        raise FatalContractError(f"{PROVIDER_ID} invalid float {cleaned!r} for {field_name} in {context}")
     try:
         parsed = float(cleaned.replace(",", "."))
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise FatalContractError(f"{PROVIDER_ID} invalid float {cleaned!r} for {field_name} in {context}") from exc
     if not math.isfinite(parsed):
         raise FatalContractError(f"{PROVIDER_ID} non-finite float {cleaned!r} for {field_name} in {context}")
@@ -149,7 +150,7 @@ def _parse_yyyymmdd(value: str | None, *, context: str) -> date | None:
     if cleaned is None:
         return None
     digits = cleaned.split(".")[0]
-    if len(digits) != 8 or not digits.isdigit():
+    if len(digits) != 8 or not (digits.isascii() and digits.isdigit()):
         raise FatalContractError(f"{PROVIDER_ID} invalid YYYYMMDD date {cleaned!r} in {context}")
     return date(int(digits[0:4]), int(digits[4:6]), int(digits[6:8]))
 
@@ -201,7 +202,9 @@ def _read_hydro_shape_zip(raw_zip: bytes) -> dict[str, dict[str, str]]:
     with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
         dbf_members = [name for name in zf.namelist() if name.lower().endswith(".dbf")]
         if len(dbf_members) != 1:
-            raise FatalContractError(f"{PROVIDER_ID} expected 1 DBF in hydro station Shapefile ZIP, found {dbf_members!r}")
+            raise FatalContractError(
+                f"{PROVIDER_ID} expected 1 DBF in hydro station Shapefile ZIP, found {dbf_members!r}"
+            )
         dbf = zf.read(dbf_members[0])
     num_rec = struct.unpack("<I", dbf[4:8])[0]
     hdr_len = struct.unpack("<H", dbf[8:10])[0]
@@ -227,7 +230,7 @@ def _read_hydro_shape_zip(raw_zip: bytes) -> dict[str, dict[str, str]]:
             row[fname] = rec[p : p + flen].decode("cp1252", errors="replace").strip()
             p += flen
         raw_sid = row.get("statn_d", "").split(".")[0].strip()
-        if not raw_sid or not raw_sid.isdigit():
+        if not raw_sid or not (raw_sid.isascii() and raw_sid.isdigit()):
             raise FatalContractError(f"{PROVIDER_ID} invalid statn_d {row.get('statn_d')!r} in hydro station DBF")
         if raw_sid in rows_by_id:
             raise FatalContractError(f"{PROVIDER_ID} duplicate statn_d {raw_sid!r} in hydro station DBF")
@@ -462,6 +465,11 @@ def _station_products_from_native(native: NativeTable, *, checked_on: date) -> S
     return frame
 
 
+def build_products() -> ProductCatalog:
+    """Return the canonical ``de_nrw`` product catalog table."""
+    return pl.DataFrame(catalogue_product_rows(), schema=PRODUCT_CATALOG_SCHEMA.polars_schema).sort("product_id")
+
+
 def build_catalogue(
     native: NativeTable,
     origins: OriginDeclarations = STATION_CATALOGUE_ORIGINS,
@@ -471,9 +479,7 @@ def build_catalogue(
 ) -> GeneratedDeNrwCatalogue:
     """Build canonical ``de_nrw`` Format v4 catalogue tables from a verified native table."""
     stations = _stations_from_native(native, origins)
-    products: ProductCatalog = pl.DataFrame(
-        catalogue_product_rows(), schema=PRODUCT_CATALOG_SCHEMA.polars_schema
-    ).sort("product_id")
+    products = build_products()
     station_products = _station_products_from_native(native, checked_on=checked_on)
 
     associations: list[tuple[str, str, str]] = []
@@ -649,17 +655,6 @@ def read_catalogue_sources(
     verify_provenance_statement_recordings(provenance, evidence_root)
     checked_on = date.fromisoformat(cast("str", selection["checked_on"]))
     return DeNrwCatalogueSources(native_table=native, provenance=provenance, checked_on=checked_on)
-
-
-def selected_supporting_inputs(
-    provenance: AcquisitionProvenance, selection: dict[str, object]
-) -> dict[str, tuple[str, ...]]:
-    """Associate selected ``de_nrw`` acquisition receipts with the facts of their original bodies."""
-    return selected_supporting_inputs_from_captures(
-        provenance,
-        cast("list[dict[str, object]]", selection["captures"]),
-        require_receipt=False,
-    )
 
 
 def main(argv: list[str] | None = None) -> int:

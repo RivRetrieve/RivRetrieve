@@ -465,3 +465,24 @@ def test_packaged_de_nrw_catalogue_public_api_contract() -> None:
     sm_record = next(rec for rec in desc["recordSet"] if rec["@id"] == "station_metadata")
     assert sm_record["description"] == CATALOGUE_PLUGIN.station_metadata_notice
 
+
+def test_catalogue_parsers_and_build_reject_underscores_non_ascii_and_missing_checked_on() -> None:
+    from types import SimpleNamespace
+
+    from rivretrieve._internal.providers.de_nrw import catalogue_build, generate_catalogue
+
+    for bad_float in ("1_000.5", "١٢٣.4", "9" * 5000):
+        with pytest.raises(FatalContractError):
+            generate_catalogue._parse_float(bad_float, field_name="EZG", context="test")
+
+    with pytest.raises(FatalContractError):
+        generate_catalogue._parse_yyyymmdd("١٩٨٦١١٠١", context="test")
+
+    bad_dbf_zip = _make_minimal_shapefile_zip([{"statn_d": "271819300010²"}])
+    with pytest.raises(FatalContractError):
+        generate_catalogue._read_hydro_shape_zip(bad_dbf_zip)
+
+    with pytest.raises(FatalContractError, match="checked_on"):
+        catalogue_build._build(SimpleNamespace(checked_on=None), {})
+
+    assert not hasattr(generate_catalogue, "selected_supporting_inputs")

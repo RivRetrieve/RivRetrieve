@@ -147,6 +147,7 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     from rivretrieve._internal.providers.ch_foen import official_series as ch_foen_series
     from rivretrieve._internal.providers.co_ideam import series as co_ideam_series
     from rivretrieve._internal.providers.de_bw import series as de_bw_series
+    from rivretrieve._internal.providers.de_nrw import series as de_nrw_series
     from rivretrieve._internal.providers.de_pegelonline import series as de_pegelonline_series
     from rivretrieve._internal.providers.de_rlp import series as de_rlp_series
     from rivretrieve._internal.providers.dk_vanda import series as dk_vanda_series
@@ -222,6 +223,19 @@ def test_provider_static_series_constructors_are_memoized_without_shared_mutable
     bw_b = de_bw_series.source_series("1137", "daily_discharge")
     assert bw_a.facts[0] is bw_b.facts[0]
     assert bw_a.identity is bw_b.identity
+
+    for nrw_spec in de_nrw_series.PRODUCT_SPECS:
+        assert de_nrw_series.product_identity(nrw_spec.product_id) is de_nrw_series.product_identity(
+            nrw_spec.product_id
+        )
+    assert de_nrw_series.physical_facts("discharge", "m3/s") is de_nrw_series.physical_facts("discharge", "m3/s")
+    assert de_nrw_series.physical_facts("stage", "cm", time_zone_known=False) is de_nrw_series.physical_facts(
+        "stage", "cm", time_zone_known=False
+    )
+    nrw_a = de_nrw_series.source_series("2718193000100", "discharge", "m3/s")
+    nrw_b = de_nrw_series.source_series("2785790000300", "discharge", "m3/s")
+    assert nrw_a.facts[0] is nrw_b.facts[0]
+    assert nrw_a.identity is nrw_b.identity
 
     de_a = de_pegelonline_series.source_series("s1", "Q", unit="m³/s", equidistance=15, origin="catalogue")
     de_b = de_pegelonline_series.source_series("s2", "Q", unit="m³/s", equidistance=15, origin="catalogue")

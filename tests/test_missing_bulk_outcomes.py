@@ -18,6 +18,7 @@ pytestmark = pytest.mark.usefixtures("reuse_packaged_catalogues")
         ("ca_eccc", "02GA010", "stage", "P1D", None),
         ("pl_imgw", "154210010", "stage", "P1D", None),
         ("cl_dga", "01001002", "discharge", "P1D", None),
+        ("de_nrw", "2718193000100", "discharge", None, None),
         ("es_cedex", "9002", "discharge", "P1D", None),
         ("it_umbria", "25300", "discharge", "P1D", "min"),
     ],

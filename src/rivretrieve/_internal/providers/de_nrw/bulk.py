@@ -32,10 +32,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 import polars as pl
 
+from rivretrieve._internal.issues import FatalContractError
 from rivretrieve._internal.providers.registration import (
     BulkProbe,
     BulkTransfer,
@@ -228,7 +229,7 @@ def _classify_artifact(artifact: DownloadedBulkArtifact) -> _ClassifiedArtifact:
 def _classify_path(path: Path) -> tuple[ProductName, str, int, int, str]:
     name = path.name
     # Strip optional "<prefix>-" added by download_de_nrw_history or tests.
-    match_filename = name
+    first_match: tuple[ProductName, str, int, int, str] | None = None
     for idx in range(len(name)):
         candidate = name[idx:]
         if idx == 0 or name[idx - 1] == "-":
@@ -236,8 +237,14 @@ def _classify_path(path: Path) -> tuple[ProductName, str, int, int, str]:
                 product_id, catchment, start_year, end_year = parse_hydro_zip_filename(candidate)
             except ValueError:
                 continue
-            return product_id, catchment, start_year, end_year, candidate
-    raise ValueError(f"{PROVIDER_ID} artifact path {match_filename!r} does not contain a valid hydro ZIP filename")
+            parsed = (product_id, catchment, start_year, end_year, candidate)
+            if catchment in BASELINE_CATCHMENT_PREFIXES:
+                return parsed
+            if first_match is None:
+                first_match = parsed
+    if first_match is not None:
+        return first_match
+    raise ValueError(f"{PROVIDER_ID} artifact path {name!r} does not contain a valid hydro ZIP filename")
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,7 +416,9 @@ def decode_de_nrw_batches(
         if not artifact_path.is_file():
             raise FileNotFoundError(f'{PROVIDER_ID} publisher artifact does not exist: "{artifact_path}"')
         product_id, catchment, start_year, end_year, filename = _classify_path(artifact_path)
-        indexed.append(((product_id, start_year, end_year, catchment, filename), product_id, start_year, end_year, artifact_path))
+        indexed.append(
+            ((product_id, start_year, end_year, catchment, filename), product_id, start_year, end_year, artifact_path)
+        )
     indexed.sort(key=lambda item: item[0])
 
     # Group artifacts by (product_id, start_year, end_year) in strictly increasing order.
@@ -444,7 +453,9 @@ def decode_de_nrw_batches(
             try:
                 zf = zipfile.ZipFile(artifact_path)
             except zipfile.BadZipFile as error:
-                raise ValueError(f"{PROVIDER_ID} publisher artifact {artifact_path.name!r} is not a valid ZIP") from error
+                raise ValueError(
+                    f"{PROVIDER_ID} publisher artifact {artifact_path.name!r} is not a valid ZIP"
+                ) from error
 
             with zf:
                 infos = _validate_zip_members(zf, label=artifact_path.name)
@@ -618,7 +629,8 @@ def decode_de_nrw_batches(
             if cached is not None:
                 return cached
             facts = physical_facts(product_id, unit_code, time_zone_known=tz_known)
-            assert facts.source_unit.value is not None
+            if facts.source_unit.value is None:
+                raise FatalContractError(f"{PROVIDER_ID} physical_facts missing source_unit for {key!r}")
             val = (facts.facts_id, facts.source_unit.value)
             facts_id_cache[key] = val
             return val
@@ -700,7 +712,7 @@ def decode_de_nrw_batches(
                         fetch_size=DE_NRW_SORT_ROWS_PER_FETCH,
                     ):
                         station_id, unit_code_raw, raw_ts, raw_val, station_name = line.split(";", 4)
-                        unit_code: UnitCode = unit_code_raw  # type: ignore[assignment]
+                        unit_code = cast("UnitCode", unit_code_raw)
                         _yr, naive_dt, tz_str, tz_known = _parse_ts_cached(
                             raw_ts, ts_cache, label=f"{product_id}/{year:04d}"
                         )

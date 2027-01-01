@@ -682,6 +682,7 @@ def test_fresh_subprocess_discovery_and_metadata_never_import_heavy_pilot_or_mai
         "cz_chmi",
         "de_bw",
         "de_niwis",
+        "de_nrw",
         "de_pegelonline",
         "de_rlp",
         "dk_vanda",
