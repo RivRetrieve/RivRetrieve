@@ -63,14 +63,13 @@ def _xml_stage(points: list[tuple[str, str]]) -> bytes:
     )
     return (
         "<?xml version='1.0' encoding='UTF-8'?>\n"
-        "<wml2:Collection xmlns:wml2='http://www.opengis.net/waterml/2.0' "
+        "<wml2:MeasurementTimeseries xmlns:wml2='http://www.opengis.net/waterml/2.0' "
         "xmlns:xlink='http://www.w3.org/1999/xlink'>"
-        "<wml2:observationMember><wml2:MeasurementTimeseries>"
         "<wml2:defaultPointMetadata><wml2:DefaultTVPMeasurementMetadata>"
         "<wml2:uom uom='m+NHN'/>"
         "</wml2:DefaultTVPMeasurementMetadata></wml2:defaultPointMetadata>"
         f"{pts}"
-        "</wml2:MeasurementTimeseries></wml2:observationMember></wml2:Collection>"
+        "</wml2:MeasurementTimeseries>"
     ).encode("iso-8859-15")
 
 
