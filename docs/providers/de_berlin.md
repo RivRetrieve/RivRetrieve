@@ -207,8 +207,7 @@ or read the annotation table directly with
   the source table.
 - **Discharge (`m³/s` to `m3/s`) and water temperature (`°C` to `degC`):** Numeric
   values are preserved with factor `1.0`. Genuine negative discharge values on
-  regulated canals subject to reverse flow (for example at station `5811000`,
-  *Bolt OP* on *Bolter Kanal*) are preserved verbatim.
+  regulated canals subject to reverse flow are preserved verbatim.
 - **Missing-value sentinels:** Wasserportal Berlin marks missing discharge and
   water-temperature readings with `-777`. For stage, the portal adds each
   station's `Pegelnullpunkt` to `-7.77 m`, producing a station-specific missing
