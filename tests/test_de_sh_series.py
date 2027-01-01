@@ -275,8 +275,24 @@ def test_parse_discharge_preserves_zero_and_all_null_and_header_only_and_skips_p
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;NaN;0;mw"]), "numeric"),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;inf;0;mw"]), "numeric"),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;1,5;0;mw"]), "numeric"),
+        (
+            "abfluss",
+            _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;1_000.5;0;mw"]),
+            "numeric",
+        ),
+        ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00; 1.5 ;0;mw"]), "numeric"),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;;0;mw"]), "numeric"),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;abc;0;mw"]), "numeric"),
+        (
+            "abfluss",
+            b"Zeit;abfluss;abfluss_status;valueType\n2020-01-01 00:00:00;1.0;0;mw\x852020-01-02 00:00:00;1.2;0;mw\n",
+            "columns",
+        ),
+        (
+            "abfluss",
+            b"Zeit;abfluss;abfluss_status;valueType\n2020-01-01 00:00:00;1.0;0;mw\r2020-01-02 00:00:00;1.2;0;mw\n",
+            "carriage return",
+        ),
         ("abfluss", _csv_bytes("Zeit;abfluss;abfluss_status;valueType", ["2020-01-01 00:00:00;1.0;2;mw"]), "status"),
         (
             "abfluss",

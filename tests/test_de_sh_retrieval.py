@@ -733,3 +733,27 @@ def test_recorded_de_sh_retrieval_boundary_and_multi_office_replay(
             parsed.rows.with_columns(pl.lit("de_sh").alias("provider_id")),
             source_series=parsed.series,
         )
+
+
+def test_parse_max_date_mw_row_does_not_overflow_post_tail() -> None:
+    from rivretrieve._internal.providers.de_sh.config import config as de_sh_config
+    from rivretrieve._internal.providers.de_sh.parse import parse
+
+    cfg = de_sh_config()
+    csv_bytes = (
+        "Zeit;abfluss;abfluss_status;valueType\n2020-01-02 00:00:00;4.5;1;mw\n9999-12-31 00:00:00;1.5;1;mw\n"
+    ).encode("iso-8859-1")
+    parsed = parse(
+        _make_payload(
+            station_id="114069",
+            product_id="abfluss",
+            content=csv_bytes,
+            start=datetime(2020, 1, 1, 0, 0),
+            end=datetime(2020, 1, 5, 23, 59, 59),
+        ),
+        cfg,
+    )
+    assert parsed.rows.height == 1
+    assert parsed.rows["value"].to_list() == [4.5]
+    assert [o.status for o in parsed.outcomes] == [OutcomeStatus.SUCCESS]
+    assert parsed.issues == ()

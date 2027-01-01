@@ -53,8 +53,10 @@ The request returned five daily mean discharge values in `m3/s`. The
 `time_zone` column is `"unknown"` because LfU SH's discharge CSV schema omits a
 time zone. The two informational issues (`provenance.license_not_established` and
 `provenance.citation_not_established`) reflect that `de_sh` combines two open
-licences across its catalogue and leaves scalar `license` and `citation` unset on
-`rr.describe("de_sh")`; they do not indicate a retrieval failure. `cache="bypass"`
+licences across its catalogue and omits the `license` and `citation` keys from
+`rr.describe("de_sh")` (`result.provenance.license` and
+`result.provenance.citation` are `None`); they do not indicate a retrieval
+failure. `cache="bypass"`
 queries `hsi-sh.de` directly without reading or writing a local cache. This output
 was checked on 2026-12-31 against a retained response; a successful example does
 not guarantee continuous coverage at other dates or stations. See
@@ -75,7 +77,7 @@ code (`mstnr`, such as `"114069"` for *Treia*). Native coordinates come directly
 from CKAN `extras.spatial` in WGS84 (`EPSG:4326`), so RivRetrieve performs no
 coordinate reprojection. Station `114511` (*Bottschlotter See*) publishes a
 Null-Island `(0.0, 0.0)` sentinel in CKAN, so RivRetrieve masks its `latitude` and
-`longitude` to null while keeping `crs="EPSG:4326"`.
+`longitude` to null and sets `crs="unknown"`.
 
 The packaged catalogue holds 514 state gauges (221 with discharge and 514 with
 stage, totaling 735 station-quantity pairs) after metadata-only exclusion of 106
@@ -242,9 +244,9 @@ catalogue and runtime observations:
   Attribution must credit `LLUR-SH`, link to `dl-by-de/2.0`, and indicate changes.
 
 Because two open licences apply across the catalogue and neither defines a single
-fixed citation string, `rr.describe("de_sh")` leaves scalar `license` and
-`citation` as `None`, which triggers the two informational provenance issues on
-`rr.fetch(...)`.
+fixed citation string, `rr.describe("de_sh")` omits the `license` and `citation`
+keys (`result.provenance.license` and `result.provenance.citation` are `None`),
+which triggers the two informational provenance issues on `rr.fetch(...)`.
 
 Suggested citation composed by RivRetrieve (fill in the bracketed date):
 

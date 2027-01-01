@@ -24,9 +24,8 @@ from rivretrieve._internal.acquisition_provenance import (
 from rivretrieve._internal.catalogue_origins import (
     Authored,
     AuthoredValue,
-    Documented,
-    DocumentedValue,
-    Evidence,
+    ConstantCrsConversion,
+    ConversionName,
     Field,
     NativeColumn,
     NullableFloatConversion,
@@ -48,15 +47,23 @@ LLUR_STAMMDATEN_SCHEMA_URL = (
     "resource/40cfad89-b3cc-4d6c-9b6d-465c271366cb/download/pegel-stammdaten.json"
 )
 
+_LAT_COL = NativeColumn("latitude")
+_LON_COL = NativeColumn("longitude")
+
+CRS_CONVERSION = ConstantCrsConversion(
+    ConversionName("de_sh_crs_epsg4326"),
+    crs="EPSG:4326",
+    coordinate_columns=(_LON_COL, _LAT_COL),
+    on_missing="unknown",
+    require_complete_pair=True,
+)
+
 STATION_CATALOGUE_ORIGINS = {
     "provider_id": Authored(AuthoredValue(str(PROVIDER_ID))),
     "station_id": Field(NativeColumn("station_id")),
-    "latitude": Field(NativeColumn("latitude"), NullableFloatConversion()),
-    "longitude": Field(NativeColumn("longitude"), NullableFloatConversion()),
-    "crs": Documented(
-        DocumentedValue("EPSG:4326"),
-        Evidence(CKAN_PEGEL_SEARCH_URL),
-    ),
+    "latitude": Field(_LAT_COL, NullableFloatConversion()),
+    "longitude": Field(_LON_COL, NullableFloatConversion()),
+    "crs": Field(_LAT_COL, CRS_CONVERSION),
 }
 
 STATION_METADATA_NOTICE = (
@@ -234,6 +241,7 @@ CATALOGUE_BUILD_DECLARATIONS = (
     (f"maintenance/catalogue/{PROVIDER_ID}/official/selection.json", None),
     (f"maintenance/catalogue/{PROVIDER_ID}/station_metadata.json", None),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "build_acquisition_provenance"),
+    (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_CATALOGUE_ORIGINS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_FIELDS"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/origins.py", "STATION_METADATA_NOTICE"),
     (f"src/rivretrieve/_internal/providers/{PROVIDER_ID}/annotations.py", "DE_SH_ABFLUSS_OBSERVATION_SCHEMA"),

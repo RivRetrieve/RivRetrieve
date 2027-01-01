@@ -37,6 +37,7 @@ VALUE_TYPES: Final[tuple[ValueType, ...]] = ("mw", "ew", "thw", "tlw")
 _VALUE_TYPE_SET: Final[frozenset[str]] = frozenset(VALUE_TYPES)
 _VALUE_TYPE_ORDER: Final[dict[str, int]] = {vt: idx for idx, vt in enumerate(VALUE_TYPES)}
 _TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+_DECIMAL_VALUE_RE = re.compile(r"\A-?[0-9]+(?:\.[0-9]+)?\Z")
 
 _LISTING_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.ckan_pegel_listings"
 _SCHEMA_EVIDENCE = f"catalogue:{PROVIDER_ID}:source.product.frictionless_schemas"
@@ -278,7 +279,12 @@ def parse_observation_csv(
     if not payload or not payload.strip():
         raise UnsupportedSourceStructureError(f"{PROVIDER_ID} {product_id} CSV for station {station_id} is empty")
     text = payload.decode("iso-8859-1")
-    lines = text.splitlines()
+    normalized_text = text.replace("\r\n", "\n")
+    if "\r" in normalized_text:
+        raise UnsupportedSourceStructureError(
+            f"{PROVIDER_ID} {product_id} CSV for station {station_id} contains stray carriage return"
+        )
+    lines = normalized_text.split("\n")
     while lines and not lines[-1].strip():
         lines.pop()
     if not lines:
@@ -337,6 +343,10 @@ def parse_observation_csv(
         if raw_val == "null":
             num_val: float | None = None
         else:
+            if _DECIMAL_VALUE_RE.fullmatch(raw_val) is None:
+                raise UnsupportedSourceStructureError(
+                    f"{PROVIDER_ID} {product_id} CSV station {station_id} line {line_no} has invalid numeric value {raw_val!r}"
+                )
             try:
                 parsed_float = float(raw_val)
             except ValueError as exc:

@@ -109,8 +109,12 @@ def test_de_sh_guide_is_linked_plain_and_matches_packaged_catalogue() -> None:
     )
     assert "[LfU SH's terms](providers/de_sh.md#terms-and-citation)" in metadata_doc
     assert (
-        "| Germany | Landesamt für Umwelt des Landes Schleswig-Holstein (LfU SH) | `de_sh` | 514 | Open |" in readme_doc
+        "| Germany | [Landesamt für Umwelt des Landes Schleswig-Holstein (LfU SH)]"
+        "(https://rivretrieve.github.io/providers/de_sh/) | `de_sh` | 514 | Open |" in readme_doc
     )
+    de_niwis_doc = (ROOT / "docs/providers/de_niwis.md").read_text(encoding="utf-8")
+    assert "](de_sh.md)" in de_niwis_doc
+    assert "omits the `license` and `citation` keys" in guide
 
     selected = rr.find(provider="de_sh")
     catalogue_root = ROOT / "src/rivretrieve/_internal/providers/de_sh/catalogue"
@@ -132,7 +136,7 @@ def test_de_sh_guide_is_linked_plain_and_matches_packaged_catalogue() -> None:
     # Station 114511 (Bottschlotter See) carries a Null-Island sentinel masked to null coordinates.
     null_coords = stations.filter(pl.col("latitude").is_null() | pl.col("longitude").is_null())
     assert null_coords["station_id"].to_list() == ["114511"]
-    assert null_coords["crs"].to_list() == ["EPSG:4326"]
+    assert null_coords["crs"].to_list() == ["unknown"]
 
     meta_extra = rr.metadata(selected, extra=True)
     assert meta_extra.filter(pl.col("source_scopes").list.contains("llur_stammdaten")).height == 465

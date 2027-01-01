@@ -76,7 +76,8 @@ def _build(
     prepared: PreparedCatalogueInputs,
     origins: Mapping[str, OriginDeclarations],
 ) -> BuiltCatalogue:
-    assert prepared.checked_on is not None
+    if prepared.checked_on is None:
+        raise FatalContractError(f"{PROVIDER_ID} catalogue build requires prepared.checked_on")
     field_catalog = (
         [dict(entry) for entry in prepared.metadata_field_catalog]
         if prepared.metadata_field_catalog is not None

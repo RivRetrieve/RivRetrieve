@@ -476,7 +476,10 @@ def test_build_and_publish_format_v4_catalogue_roundtrip(tmp_path: Path) -> None
     )
     assert catalogue.provider_info["license"] is None
     assert catalogue.provider_info["citation"] is None
-    assert catalogue.stations["crs"].unique().to_list() == ["EPSG:4326"]
+    crs_by_station = dict(
+        zip(catalogue.stations["station_id"].to_list(), catalogue.stations["crs"].to_list(), strict=True)
+    )
+    assert crs_by_station == {"114069": "EPSG:4326", "114396": "EPSG:4326", "114511": "unknown"}
     assert catalogue.products["product_id"].to_list() == ["abfluss", "wasserstand"]
     assert catalogue.products["frequency"].unique().to_list() == ["unknown"]
     assert catalogue.station_products.height == 4
@@ -684,10 +687,11 @@ def test_packaged_de_sh_offline_discovery_format_v4_metadata_and_dual_licence() 
 
     sel = rr.find(provider="de_sh")
     assert len(sel.locations) == 514
-    assert {loc.crs for loc in sel.locations} == {"EPSG:4326"}
+    assert {loc.crs for loc in sel.locations} == {"EPSG:4326", "unknown"}
 
     missing_coords = [loc for loc in sel.locations if loc.latitude is None or loc.longitude is None]
     assert [loc.station_id for loc in missing_coords] == ["114511"]
+    assert [loc.crs for loc in missing_coords] == ["unknown"]
 
     packaged_sp = pl.read_parquet(
         Path(__file__).parents[1] / "src/rivretrieve/_internal/providers/de_sh/catalogue/station_products.parquet"
@@ -781,3 +785,13 @@ def test_selected_supporting_inputs_maps_capture_receipts_and_requires_them() ->
 
     with pytest.raises(KeyError):
         gen.selected_supporting_inputs(provenance, {"captures": [{"body": first_body}]})
+
+
+def test_parse_optional_float_rejects_underscore_literals() -> None:
+    from rivretrieve._internal.issues import FatalContractError
+    from rivretrieve._internal.providers.de_sh.generate_catalogue import _parse_optional_float
+
+    assert _parse_optional_float("480.72", field="einzugsgebiet", station_id="114069") == pytest.approx(480.72)
+    assert _parse_optional_float("", field="einzugsgebiet", station_id="114069") is None
+    with pytest.raises(FatalContractError, match="invalid float"):
+        _parse_optional_float("1_000.5", field="einzugsgebiet", station_id="114069")

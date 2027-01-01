@@ -124,10 +124,15 @@ def _as_dict(value: object) -> dict[str, Any] | None:
     return None
 
 
+_DECIMAL_RE = re.compile(r"\A-?[0-9]+(?:\.[0-9]+)?\Z")
+
+
 def _parse_optional_float(raw: str, *, field: str, station_id: str) -> float | None:
     text = raw.strip()
     if not text:
         return None
+    if _DECIMAL_RE.fullmatch(text) is None:
+        raise FatalContractError(f"{PROVIDER_ID} station {station_id} invalid float {field!r}: {raw!r}")
     try:
         value = float(text)
     except ValueError as exc:
@@ -438,7 +443,10 @@ def _build_stations(native_table: NativeTable) -> StationCatalog:
         pl.col("station_id").cast(pl.String),
         pl.col("latitude").cast(pl.Float64),
         pl.col("longitude").cast(pl.Float64),
-        pl.lit("EPSG:4326").alias("crs"),
+        pl.when(pl.col("latitude").is_not_null() & pl.col("longitude").is_not_null())
+        .then(pl.lit("EPSG:4326"))
+        .otherwise(pl.lit("unknown"))
+        .alias("crs"),
     ).sort("station_id")
 
 

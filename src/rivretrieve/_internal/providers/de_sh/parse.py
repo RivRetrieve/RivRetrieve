@@ -78,7 +78,8 @@ def _file_archive_bounds(streams: tuple[ParsedDeShStream, ...]) -> tuple[datetim
             first_start = stream_first
         if last_end is None or stream_last > last_end:
             last_end = stream_last
-    assert first_start is not None and last_end is not None
+    if first_start is None or last_end is None:
+        raise FatalContractError(f"{PROVIDER_ID} archive bounds require at least one parsed stream")
     return first_start, last_end
 
 
@@ -91,7 +92,8 @@ def _build_rows_frame(
         return pl.DataFrame(schema=RowsSchema.polars_schema)
     fact = series.facts[0]
     source_unit = fact.source_unit.value
-    assert source_unit is not None
+    if source_unit is None:
+        raise FatalContractError(f"{PROVIDER_ID} series {series.series_id!r} lacks known source_unit")
     return build_rows_frame(
         station_id=series.station_id,
         product_id=series.product_id,
@@ -236,8 +238,8 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
         end=file_last_end,
         axis=TimeAxis.NATIVE,
     )
-    post_start = max(window.start, file_last_end + _ONE_US)
-    has_post_tail = window.end > file_last_end and post_start <= window.end
+    post_start = max(window.start, file_last_end + _ONE_US) if window.end > file_last_end else None
+    has_post_tail = post_start is not None and post_start <= window.end
 
     row_frames: list[pl.DataFrame] = []
     stream_bundles: list[AnnotationBundle] = []
@@ -270,7 +272,10 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
                     local_idx += 1
                 else:
                     slot_indices.append(None)
-            assert local_idx == clipped_native.height
+            if local_idx != clipped_native.height:
+                raise FatalContractError(
+                    f"{PROVIDER_ID} measured slot count ({local_idx}) disagrees with clipped rows ({clipped_native.height})"
+                )
             ann_table = build_observation_annotations(
                 product_str,
                 series_id=item.series_id,
@@ -300,7 +305,7 @@ def parse(payload: Payload, provider_config: ProviderConfig) -> ParsedSeries:
                 coverage="interval",
             )
         )
-        if has_post_tail:
+        if has_post_tail and post_start is not None:
             outcomes.append(
                 RetrievalOutcome(
                     outcome_id=stable_id(payload.acquisition_id, item.series_id, fact.facts_id, "post"),
