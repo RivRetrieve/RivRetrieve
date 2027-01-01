@@ -14,7 +14,7 @@
 | Credentials | None |
 | Request policy | No published numeric rate limit (`robots.txt` returns HTTP 404). Inspect with `rr.policy("de_berlin")`; see [Policies by provider](../request-policies.md#policies-by-provider) |
 | Licence stated by the publisher | [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0) (`dl-de/by-2-0`) |
-| Agency documentation | [Wasserportal Berlin](https://wasserportal.berlin.de/start.php), [Berlin Open Data CKAN record](https://datenregister.berlin.de/api/3/action/package_show?id=wasserportal-berlin-gewasserdaten) |
+| Agency documentation | [Wasserportal Berlin](https://wasserportal.berlin.de/start.php), [Berlin Open Data CKAN record](https://datenregister.berlin.de/api/3/action/package_show?id=wasserportal-berlin) |
 
 Retrieve five days of daily mean discharge at station `5827700`, Sophienwerder on
 the Spree:
@@ -120,7 +120,7 @@ authorities (`Betreiber` in `rr.metadata(..., extra=True)`):
   temperature (`owt`) without stage or gauge-zero elevation.
 - 40 federal Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV) waterway
   gauges (`wws` / `wdf`) hosted directly on Wasserportal Berlin.
-- 1 Land Mecklenburg-Vorpommern gauge (`5811000`, *Bolt OP* on the *Havel*,
+- 1 Land Mecklenburg-Vorpommern gauge (`5811000`, *Bolt OP* on the *Bolter Kanal*,
   `wws` / `wdf`).
 
 Several portal categories are outside `de_berlin`'s current scope:
@@ -169,8 +169,9 @@ retrieved from WaterML 2.0 XML (`smode=x`) at `0.01 m` precision, and 15-minute
 stage is retrieved from CSV (`smode=c`) at `0.01 m` precision.
 
 All 15-minute (`ew`) series carry `statistic="mean"`, matching Berlin's CKAN
-dataset description (*15-Minuten-Mittelwerte*) and WaterML 2.0 `ConstPrec`
-(*Average in preceding interval*) metadata.
+dataset description (*arithmetisches Mittel der Messwerte über das Zeitintervall
+von 15 Minuten*) and WaterML 2.0 `ConstPrec` (*Average in preceding interval*)
+metadata.
 
 When multiple statistics from the same multi-column CSV are requested for one
 station (daily water temperature min/mean/max, monthly discharge min/mean/max, or
@@ -198,9 +199,12 @@ or read the annotation table directly with
 - **Stage (`m+NHN` to `m`):** Wasserportal Berlin reports water levels as
   water-surface elevation in metres above the German height reference `NHN`
   (`vertical_reference="above_sea_level"`, `vertical_datum="NHN"`). All 106 stage
-  gauges also publish their numeric `Pegelnullpunkt (m +NHN)` in `elevation_m`
-  with `elevation_datum="NHN"` (null on the 12 `owq` water-temperature-only
-  stations).
+  gauges also publish their numeric gauge-zero altitude (`Pegelnullpunkt (m +NHN)`,
+  not ground elevation) in `elevation_m` with `elevation_datum="NHN"` (null on the
+  12 `owq` water-temperature-only stations). Catchment drainage area
+  (`drainage_area_km2`) is not published by Wasserportal Berlin and remains null
+  across all stations, and `Flusskilometer` carries no published unit suffix in
+  the source table.
 - **Discharge (`m³/s` to `m3/s`) and water temperature (`°C` to `degC`):** Numeric
   values are preserved with factor `1.0`. Genuine negative discharge values on
   regulated canals subject to reverse flow (for example `-4.246 m³/s` on
@@ -289,11 +293,12 @@ Publisher pages checked on 2026-12-31:
 
 - [Wasserportal Berlin](https://wasserportal.berlin.de/start.php): portal overview, station inventories (`messwerte.php`), station metadata pages, and `station.php` CSV / WaterML 2.0 XML observation downloads.
 - [Wasserportal Berlin Impressum](https://wasserportal.berlin.de/impressum.php): publisher and technical-operator identification (SenMVKU / SenSBW).
-- [Berlin Open Data CKAN record](https://datenregister.berlin.de/api/3/action/package_show?id=wasserportal-berlin-gewasserdaten): official `dl-de/by-2-0` licence declaration, attribution text, and 15-minute mean description.
+- [Berlin Open Data CKAN record](https://datenregister.berlin.de/api/3/action/package_show?id=wasserportal-berlin): official `dl-de/by-2-0` licence declaration, attribution text, and 15-minute mean description.
 - [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0): licence text on GovData.
 
 The station count describes the packaged catalogue. The opening examples were
-checked live on 2027-01-01 and verified against Step 6 retained responses. The
+checked live on 2027-01-01 and verified against retained Wasserportal Berlin
+responses. The
 [private verification archive](https://github.com/RivRetrieve/verification-evidence#readme)
 and the [provider port record](https://github.com/RivRetrieve/RivRetrieve/issues/338)
 retain source checks, E-STREAMS hydrological comparisons, and scope limits.

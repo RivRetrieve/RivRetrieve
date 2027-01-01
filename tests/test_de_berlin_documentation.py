@@ -13,6 +13,7 @@ import pytest
 
 import rivretrieve as rr
 import rivretrieve._internal.discovery as discovery
+from rivretrieve._internal.providers.de_berlin.origins import CKAN_PACKAGE_URL
 from rivretrieve._internal.providers.de_berlin.series import PRODUCT_SPECS
 from rivretrieve._internal.transport import HttpMethod, TransportRequest, TransportResponse
 
@@ -72,6 +73,8 @@ def test_de_berlin_guide_is_linked_plain_and_matches_packaged_catalogue() -> Non
     assert "../station-metadata.md#fields-by-provider" in guide
     assert "de_berlin.observation" in guide
     assert "occurrence_timestamp" in guide
+    assert CKAN_PACKAGE_URL in guide
+    assert "Step 6" not in guide
     assert "dl-de/by-2-0" in vision
 
     docs_index = (ROOT / "docs/README.md").read_text(encoding="utf-8")
