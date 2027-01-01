@@ -60,8 +60,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "stations.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "8f9a56cf9b4747b40f131b59326579c2b51611ee96738b5b4d9691b7a11ef6fa",
-      "contentSize": "10142 B"
+      "sha256": "9321500088931240b6d9e3aded7077bb2546529a646e32b74d592db346c8ee54",
+      "contentSize": "10152 B"
     },
     {
       "@id": "station_products.parquet",
@@ -76,8 +76,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "b9e8795ffc0414efc4fe558559f934932a24d4c86795c113d3736ff5e7484801",
-      "contentSize": "22084 B"
+      "sha256": "8a4bf43a24882c55a1bde9fdb3d80db1f2516a61cd3c17df5cf3e5fe52a4cee4",
+      "contentSize": "22308 B"
     },
     {
       "@id": "provenance_facts.parquet",
@@ -124,7 +124,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "228a9cda37d259e39bad98f4d1f86ade54f834ed6e45f8d64fca0634a63ec6b0",
+      "sha256": "b0e9fd313f614541600a38be53f5162894f41d33e698eb3786f27a66113f0546",
       "contentSize": "118 B"
     },
     {
@@ -662,7 +662,7 @@
             "conformsTo": "https://github.com/RivRetrieve/RivRetrieve/blob/main/docs/catalogue-evidence.md#profile-3",
             "description": "Select the exact name key in provenance_facts."
           },
-          "description": "Documented value EPSG:4326; evidence https://opendata.schleswig-holstein.de/api/3/action/package_search?fq=organization:lfu+AND+tags:Pegel&rows=1000."
+          "description": "Native column latitude; conversion de_sh_crs_epsg4326."
         }
       ],
       "subjectOf": {
