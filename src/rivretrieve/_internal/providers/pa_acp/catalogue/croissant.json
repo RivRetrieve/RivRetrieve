@@ -52,8 +52,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "products.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "643eb42801144f325a6b681c5f5f7192ae804e5d4c2bcf056c04c3faf8669bb3",
-      "contentSize": "3889 B"
+      "sha256": "30cb16645f4b51aa11ed4a56f8777808d430c2c3da03d03f493ff7905cb96119",
+      "contentSize": "3831 B"
     },
     {
       "@id": "stations.parquet",
@@ -76,8 +76,8 @@
       "@type": "cr:FileObject",
       "contentUrl": "provenance.json",
       "encodingFormat": "application/json",
-      "sha256": "b71a6e36975e9be839da74a0f2dec0a5a997f7e92b285f2072bf683cd88fd021",
-      "contentSize": "123087 B"
+      "sha256": "a383adfe0e6d2832e71867404ed2165e87f346b4063e414b4ec1b0a419ebb821",
+      "contentSize": "123175 B"
     },
     {
       "@id": "provenance_facts.parquet",
@@ -124,7 +124,7 @@
       "@type": "cr:FileObject",
       "contentUrl": "format.json",
       "encodingFormat": "application/json",
-      "sha256": "7e0e553631760c3906b4a80af30964eae75697c5eec71957620e2419ea1db3be",
+      "sha256": "5dd91630a8bd14f004fa8bf05ea5a4cb1496e121d6df1b5505352a6d86b959e0",
       "contentSize": "118 B"
     },
     {
@@ -132,16 +132,16 @@
       "@type": "cr:FileObject",
       "contentUrl": "physical_facts.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "bb4ebb1356253999f9e11108ac0607bd1dd4af35c0150f920ec9de3e9c56e4ac",
-      "contentSize": "20146 B"
+      "sha256": "fe22d076d34effd67cefd4336d2fb99286585a6fb4b82a91674c892d6974b156",
+      "contentSize": "20172 B"
     },
     {
       "@id": "source_series.parquet",
       "@type": "cr:FileObject",
       "contentUrl": "source_series.parquet",
       "encodingFormat": "application/x-parquet",
-      "sha256": "ef7c2ffd5b26cdc7774e3fcf912aaaca4e62bea2ec52e771fbb9dabf103702cb",
-      "contentSize": "9072 B"
+      "sha256": "5b84973667da29da09524f0ab8131ecde62c2f157f7d0ecddc377e7f7f979645",
+      "contentSize": "9111 B"
     },
     {
       "@id": "series_claims.parquet",
