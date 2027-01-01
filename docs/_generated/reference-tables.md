@@ -665,8 +665,8 @@ Access coordinates and declared units come from products.parquet. These are inte
 | `no_nve` | `water_temperature_daily_mean` | `degC` |
 | `no_nve` | `water_temperature_hourly_mean` | `degC` |
 | `no_nve` | `water_temperature_instantaneous` | `degC` |
-| `pa_acp` | `discharge` | `unknown` |
 | `pa_acp` | `discharge_daily_mean` | `m3/s` |
+| `pa_acp` | `discharge_monthly_mean` | `m3/s` |
 | `pa_acp` | `discharge_subdaily` | `m3/s` |
 | `pa_acp` | `stage` | `m` |
 | `pa_acp` | `water_temperature` | `degC` |
