@@ -1,3 +1,7 @@
+---
+description: "Offline station metadata in RivRetrieve: coordinates, drainage area, elevation, provider-specific extra fields, units, datums, and data rights."
+---
+
 # Station metadata
 
 `rr.metadata(selection)` returns one row per selected gauge in a fixed ten-column
@@ -1493,6 +1497,10 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [LfU RLP's terms](providers/de_rlp.md#terms-and-citation) apply CC BY 4.0 across
   Wasserportal RLP and require attribution to `Landesamt für Umwelt RLP`, a link to
   the licence and data, access/status dates, and an indication of any modifications.
+- [LUBW's UIS terms](providers/de_bw.md#terms-and-citation) (`UIS-Nutzungsvereinbarung`)
+  permit free reuse with mandatory attribution (`Grundlage: Daten aus dem
+  Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg`)
+  and leave a short SPDX licence identifier unestablished (`license` is `None`).
 - [LfU SH's terms](providers/de_sh.md#terms-and-citation) combine CC BY 4.0 (`LfU-SH`)
   for CKAN `Pegel` datasets and observation CSVs with Datenlizenz Deutschland
   Namensnennung 2.0 (`dl-by-de/2.0`, `LLUR-SH`) for the frozen 2020-01-22
@@ -1517,6 +1525,9 @@ packaged catalogue descriptor offline; metadata notices appear in its
 - [Arpa Piemonte's terms](providers/it_piemonte.md#terms-and-citation) apply CC BY 4.0 and
   require attribution (`Fonte: Arpa Piemonte - www.arpa.piemonte.it`, and
   `Arpa Piemonte - Geoportale` for FLORA/RESBA).
+- [Regione Umbria's terms](providers/it_umbria.md#terms-and-citation) apply CC-BY 4.0 and
+  require citing the source and linking the original portal page where possible
+  (`https://dati.regione.umbria.it/notelegali/`).
 - [LHMT's terms](providers/lt_lhmt.md#terms-and-citation) require source attribution
   and apply CC BY-SA 4.0 unless stated otherwise. Adaptations must follow the licence's share-alike conditions.
 - [Waterinfo HIC's terms](providers/be_hic.md#terms-and-citation) reserve all intellectual
