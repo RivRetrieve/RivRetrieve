@@ -97,7 +97,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
 
     covered_providers = {pid for service in effective.services for pid in service.provider_ids}
     assert covered_providers == set(BUILTIN_PROVIDER_IDS)
-    assert len(covered_providers) == 47
+    assert len(covered_providers) == 50
 
     df = effective.to_polars()
     assert not df.is_empty()
@@ -118,6 +118,7 @@ def test_builtin_providers_all_registered_in_rr_policy() -> None:
         ("es_aca", "es_aca.socrata", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("fi_syke", "fi_syke.odata", ServicePolicyOverride(page_size=501)),
         ("fr_hubeau", "fr_hubeau.api", ServicePolicyOverride(page_size=20_001)),
+        ("it_lombardia", "it_lombardia.socrata", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(minimum_interval_seconds=0.5)),
         ("pe_senamhi", "pe_senamhi.api", ServicePolicyOverride(max_in_flight=2)),
         ("us_usgs", "us_usgs.waterdata", ServicePolicyOverride(page_size=50_001)),
@@ -1109,6 +1110,29 @@ def test_bg_nimh_service_policy_uses_overridable_recommendation() -> None:
     )
     assert relaxed.services[0].minimum_interval_seconds == 0.5
     assert relaxed.services[0].max_in_flight == 4
+
+
+def test_de_bw_service_policy_uses_overridable_recommendation() -> None:
+    effective = rr.policy("de_bw")
+    assert len(effective.services) == 1
+    svc = effective.services[0]
+    assert svc.service_id == "de_bw.udo"
+    assert svc.host_origins == ("https://umweltdaten.lubw.baden-wuerttemberg.de",)
+    assert svc.operations == ("observations", "catalogue_capture")
+    assert svc.minimum_interval_seconds == 1.0
+    assert svc.max_in_flight == 1
+    assert svc.timeout_seconds == 60.0
+    assert svc.request_window_days is None
+    assert "no numeric rate limit" in (svc.notes or "")
+
+    relaxed = rr.policy(
+        "de_bw",
+        policy=RequestPolicy(
+            services={"de_bw.udo": ServicePolicyOverride(minimum_interval_seconds=0.5, max_in_flight=2)}
+        ),
+    )
+    assert relaxed.services[0].minimum_interval_seconds == 0.5
+    assert relaxed.services[0].max_in_flight == 2
 
 
 def test_de_rlp_service_policy_uses_overridable_recommendation() -> None:

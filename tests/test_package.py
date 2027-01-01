@@ -95,6 +95,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "co_ideam": (27_440, 0, 0),
         "cz_chmi": (4_155, 0, 0),
         "de_bayern": (7_116, 0, 0),
+        "de_bw": (1_020, 0, 0),
         "de_niwis": (790, 0, 0),
         "de_pegelonline": (3_820, 0, 0),
         "de_rlp": (552, 0, 0),
@@ -111,8 +112,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "il_iwa": (2_295, 0, 0),
         "is_imo": (198, 187, 187),
         "it_arpae": (525, 496, 525),
+        "it_lombardia": (230, 0, 0),
         "it_piemonte": (1_334, 1_219, 1_219),
         "it_sir": (370, 0, 0),
+        "it_umbria": (285, 0, 0),
         "lt_lhmt": (194, 0, 0),
         "lv_lvgmc": (148, 0, 0),
         "nl_rws": (5_512, 0, 0),
@@ -190,6 +193,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Namensnennung 4.0 International (CC BY 4.0)",
             "Datenquelle: Bayerisches Landesamt für Umwelt, www.lfu.bayern.de",
         ),
+        "de_bw": (
+            None,
+            'Bei der Weiterverwendung der Daten ist an geeigneter Stelle wie folgt auf die LUBW hinzuweisen: „Grundlage: Daten aus dem Umweltinformationssystem (UIS) der LUBW Landesanstalt für Umwelt Baden-Württemberg".',
+        ),
         "de_niwis": (None, None),
         "de_pegelonline": (
             "Informationen, Produkte oder Dienste, die Sie von dieser Website erhalten, dürfen übernommen werden. Dies geschieht auf der Grundlage der Lizenz DL-DE->Zero-2.0",
@@ -239,6 +246,7 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
             "Creative Commons CC0 1.0 Universale - Public Domain Dedication (CC0 1.0)",
             None,
         ),
+        "it_lombardia": (None, None),
         "it_piemonte": (
             "Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0)",
             "Fonte: Arpa Piemonte - www.arpa.piemonte.it",
@@ -246,6 +254,10 @@ def test_all_packaged_catalogues_expose_exact_reduced_carriers() -> None:
         "it_sir": (
             "Creative Commons Attribuzione-CondividiAlloStessoModo 4.0 Internazionale (CC BY-SA 4.0)",
             "Settore Idrologico e Geologico Regionale (SIR) - Regione Toscana. Dati distribuiti con licenza Creative Commons CC BY-SA 4.0.",
+        ),
+        "it_umbria": (
+            "CC-BY 4.0",
+            "Questo significa che, ove non diversamente specificato, i contenuti di questo sito sono liberamente distribuibili e riutilizzabili, a patto che sia sempre citata la fonte e – ove possibile – riportato l’indirizzo web della pagina originale.",
         ),
         "lt_lhmt": (
             "Per Meteo LT API teikiami duomenys (toliau – duomenys) yra viešai prieinami ir nemokami visuomeniniam naudojimui, platinimui ir tolimesniam apdorojimui, laikantis šių duomenų naudojimo sąlygų: 1) duomenys, jeigu nenustatyta kitaip, teikiami pagal Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0) tarptautinę duomenų naudojimo licenciją, būtina susipažinti su licencijos sąlygomis;",

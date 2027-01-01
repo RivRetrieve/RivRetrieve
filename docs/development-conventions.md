@@ -1,3 +1,7 @@
+---
+description: Developer setup, uv commands, testing, linting, documentation builds, and release publishing workflow for RivRetrieve.
+---
+
 # Development
 
 Start with an [agreed change](contributing.md). Read the repository's
@@ -49,9 +53,11 @@ The homepage comes from the root README through `docs/hooks.py`. Edit that sourc
 not the generated `docs/index.md`. Schema, provider, and service-policy tables
 (`docs/_generated/reference-tables.md` and the marked table in
 `docs/request-policies.md`) come from `scripts/generate_reference.py`; regenerate
-them only when their underlying facts change and commit the updated tables. The coverage map (`docs/assets/coverage-map.png`)
-and station explorer (`docs/assets/station-explorer/`) are generated during documentation
-builds rather than committed; render the map locally before running `mkdocs build --strict`.
+them only when their underlying facts change and commit the updated tables. The coverage map (`docs/assets/coverage-map.png`), social preview card
+(`docs/assets/social-card.png`), and station explorer
+(`docs/assets/station-explorer/`) are generated during documentation builds
+rather than committed; render the maps locally before running
+`mkdocs build --strict`.
 
 ```sh
 uv run python scripts/generate_reference.py --check
